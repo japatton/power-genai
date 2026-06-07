@@ -1,0 +1,129 @@
+function Start-GenAIChat {
+    <#
+    .SYNOPSIS
+        Starts the PowerGenAI interactive chat REPL.
+    .DESCRIPTION
+        The main entry point. Renders the banner, then loops: read a line (with Tab-completion via
+        Read-GenAILine), dispatch slash commands (/help, /models, /buildfeature, …), run native
+        PowerShell via the '!' prefix, or send the input to the AI as a chat turn. Conversation
+        history is kept for the session and committed only on a successful gateway response.
+    .PARAMETER Model
+        Model id for the conversation; defaults to (Get-GenAIDefaultModel).
+    .EXAMPLE
+        Start-GenAIChat
+    .EXAMPLE
+        Start-GenAIChat -Model 'gemini-3.1-pro-preview'
+    .NOTES
+        Windows PowerShell 5.1. The module's exported entry point. Type /help inside the REPL.
+    #>
+    param ([string]$Model = (Get-GenAIDefaultModel))
+
+    Clear-Host
+    Write-Host ""
+    Write-Host "  [~_~]  " -ForegroundColor Red -NoNewline
+    Write-Host "  PowerGenAI v1.1.0 (Modular)" -ForegroundColor White
+    Write-Host "  /| |\  " -ForegroundColor Red -NoNewline
+    Write-Host "  Model: $Model" -ForegroundColor DarkGray
+    Write-Host "  /   \  " -ForegroundColor Red -NoNewline
+    Write-Host "  Path: $PWD" -ForegroundColor DarkGray
+    Write-Host ""
+
+    $script:genAIChatHistory = @()
+
+    while ($true) {
+        $width = if ($Host.UI.RawUI.WindowSize.Width -gt 0) { $Host.UI.RawUI.WindowSize.Width } else { 80 }
+        $sep = "-" * $width
+        
+        Write-Host $sep -ForegroundColor DarkGray
+        Write-Host "  /help or ?    •    Tab completes /commands    •    !<cmd> runs PowerShell" -ForegroundColor DarkGray
+        Write-Host $sep -ForegroundColor DarkGray
+        
+        $userInput = Read-GenAILine -Prompt ">"
+        if ([string]::IsNullOrWhiteSpace($userInput)) { continue }
+
+        # --- NATIVE POWERSHELL (! prefix runs a local command, never the AI) ---
+        if ($userInput.StartsWith("!")) {
+            Invoke-GenAINativeCommand -CommandLine $userInput.Substring(1) | Out-Host
+            continue
+        }
+
+        # --- COMMAND DISPATCHER ---
+        if ($userInput.StartsWith("/") -or $userInput -eq "?") {
+            $parts = $userInput -split " ", 2
+            $cmdName = $parts[0].Replace("/","").Replace("?","help").ToLower()
+            $cmdArgs = if ($parts.Length -gt 1) { $parts[1] } else { "" }
+
+            if ($cmdName -match "^(exit|quit)$") {
+                Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray
+                break
+            }
+
+            if ($cmdName -eq "help") {
+                Write-Host "`nAvailable commands  (Tab completes /commands):" -ForegroundColor Yellow
+                Write-Host ("  /help, ?".PadRight(17) + ": Show this help") -ForegroundColor Gray
+                Write-Host ("  /exit, /quit".PadRight(17) + ": Exit the chat session") -ForegroundColor Gray
+                Write-Host ("  !<cmd>".PadRight(17) + ": Run a native PowerShell command (also /run)") -ForegroundColor Gray
+                foreach ($key in $script:GenAISlashCommands.Keys | Sort-Object) {
+                    $info = $script:GenAISlashCommands[$key]
+                    $tag  = if ($info.Type -eq "Prompt") { "[AI]" } else { "[cmd]" }
+                    Write-Host ("  /$key".PadRight(17) + ": " + $info.Description + " " + $tag) -ForegroundColor Gray
+                }
+                Write-Host ""
+                Write-Host "  [AI] sends a generated prompt to the model;  [cmd] runs locally." -ForegroundColor DarkGray
+                Write-Host ""
+                continue
+            }
+
+            if ($script:GenAISlashCommands.ContainsKey($cmdName)) {
+                $cmdInfo = $script:GenAISlashCommands[$cmdName]
+                try {
+                    if ($cmdInfo.Type -eq "Prompt") {
+                        # Prompt commands return a string; feed it into the AI stream below.
+                        $userInput = & $cmdInfo.Action $cmdArgs
+                        Write-Host "`n• Processing /$cmdName and sending to AI..." -ForegroundColor Cyan
+                    } else {
+                        # Action commands run for display/side effects. Pipe to Out-Host so
+                        # pipeline output (e.g. /models' Format-Table) reaches the screen instead
+                        # of being captured and discarded by the dispatcher.
+                        & $cmdInfo.Action $cmdArgs | Out-Host
+                        continue
+                    }
+                } catch {
+                    Write-Error "Command failed: $_"
+                    continue
+                }
+            } else {
+                Write-Host "`nUnknown command: /$cmdName. Type /help`n" -ForegroundColor Red
+                continue
+            }
+        }
+
+        # --- AI PROCESSING (For standard text OR "Prompt" type commands) ---
+        # Build the outbound messages with the new user turn, but do NOT commit it to history
+        # until the call succeeds. A failed call would otherwise leave a dangling user turn that
+        # poisons the next request (two user turns in a row).
+        $outbound = @($script:genAIChatHistory) + @{ role = "user"; content = $userInput }
+        $body = @{ model = $Model; messages = $outbound }
+
+        Write-Host "`n• Thinking..." -ForegroundColor DarkGray -NoNewline
+        try {
+            $response = Invoke-GenAIRestCall -Endpoint "chat/completions" -Method "Post" -Body $body
+        } catch {
+            Write-Host "`r               `r" -NoNewline
+            Write-Host ("• Gateway error: " + $_.Exception.Message) -ForegroundColor Red
+            Write-Host ""
+            continue
+        }
+        Write-Host "`r               `r" -NoNewline
+
+        if ($response -and $response.choices) {
+            $aiText = $response.choices[0].message.content
+            # Commit both turns only on success.
+            $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
+            Write-Host "• " -ForegroundColor White -NoNewline
+            Format-AIResponse -Text $aiText
+        } else {
+            Write-Host "• No usable response from the gateway.`n" -ForegroundColor Red
+        }
+    }
+}

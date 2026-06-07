@@ -1,0 +1,9 @@
+# Runtime / generated artifacts
+Logs/
+*.zip
+PowerGenAI-bundle.txt
+
+# Local tooling / session docs (not part of the shipped module)
+.claude/
+PROGRESS.md
+PowerGenAI-bundle-tools.ps1
