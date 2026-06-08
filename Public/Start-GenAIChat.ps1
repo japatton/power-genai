@@ -136,11 +136,27 @@
         if ($script:genAIStreamEnabled) {
             try {
                 Write-Host "• " -ForegroundColor White -NoNewline
+                $script:genAIStreamBuf = ''
+                $script:genAIStreamInCode = $false
                 $aiText = Invoke-GenAIStreamCall -Endpoint "chat/completions" -Body $body -OnChunk {
                     param($t)
-                    Write-Host $t -ForegroundColor White -NoNewline
+                    $script:genAIStreamBuf += $t
+                    while ($script:genAIStreamBuf.Contains("`n")) {
+                        $nl   = $script:genAIStreamBuf.IndexOf("`n")
+                        $line = $script:genAIStreamBuf.Substring(0, $nl).TrimEnd("`r")
+                        $script:genAIStreamBuf = $script:genAIStreamBuf.Substring($nl + 1)
+                        $col  = Get-GenAILineColor -Line $line -InCodeBlock $script:genAIStreamInCode
+                        Write-Host $line -ForegroundColor $col.Color
+                        $script:genAIStreamInCode = $col.InCodeBlock
+                    }
                 }
-                Write-Host ""
+                # Flush the trailing partial line (the stream's final line has no newline).
+                if ($script:genAIStreamBuf.Length -gt 0) {
+                    $col = Get-GenAILineColor -Line $script:genAIStreamBuf -InCodeBlock $script:genAIStreamInCode
+                    Write-Host $script:genAIStreamBuf -ForegroundColor $col.Color
+                } else {
+                    Write-Host ""
+                }
                 $streamed = $true
             } catch {
                 Write-Host "`n• (streaming unavailable, using a standard request)" -ForegroundColor DarkGray
