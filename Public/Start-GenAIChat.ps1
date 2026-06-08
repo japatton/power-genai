@@ -18,7 +18,8 @@
     #>
     param (
         [string]$Model = (Get-GenAIDefaultModel),
-        [int]$MaxHistoryTokens = 12000
+        [int]$MaxHistoryTokens = 12000,
+        [bool]$Stream = $true
     )
 
     Clear-Host
@@ -33,6 +34,7 @@
 
     $script:genAIChatHistory = @()
     $script:genAIInputHistory = @()   # session input-line history for Up/Down recall in Read-GenAILine
+    $script:genAIStreamEnabled = $Stream
 
     while ($true) {
         $width = 80
@@ -113,25 +115,55 @@
         $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens $MaxHistoryTokens)
         $body = @{ model = $Model; messages = $sendMessages }
 
-        Write-Host "`n• Thinking..." -ForegroundColor DarkGray -NoNewline
-        try {
-            $response = Invoke-GenAIRestCall -Endpoint "chat/completions" -Method "Post" -Body $body
-        } catch {
-            Write-Host "`r               `r" -NoNewline
-            Write-Host ("• Gateway error: " + $_.Exception.Message) -ForegroundColor Red
-            Write-Host ""
-            continue
+        # Stream the reply when enabled; on any streaming failure, fall back to a buffered request.
+        $aiText   = $null
+        $streamed = $false
+        if ($script:genAIStreamEnabled) {
+            try {
+                Write-Host "• " -ForegroundColor White -NoNewline
+                $aiText = Invoke-GenAIStreamCall -Endpoint "chat/completions" -Body $body -OnChunk {
+                    param($t)
+                    Write-Host $t -ForegroundColor White -NoNewline
+                }
+                Write-Host ""
+                $streamed = $true
+            } catch {
+                Write-Host "`n• (streaming unavailable, using a standard request)" -ForegroundColor DarkGray
+                $aiText = $null
+            }
         }
-        Write-Host "`r               `r" -NoNewline
 
-        if ($response -and $response.choices) {
-            $aiText = $response.choices[0].message.content
-            # Commit both turns only on success.
+        if (-not $streamed) {
+            Write-Host "`n• Thinking..." -ForegroundColor DarkGray -NoNewline
+            try {
+                $response = Invoke-GenAIRestCall -Endpoint "chat/completions" -Method "Post" -Body $body
+            } catch {
+                Write-Host "`r               `r" -NoNewline
+                Write-Host ("• Gateway error: " + $_.Exception.Message) -ForegroundColor Red
+                Write-Host ""
+                continue
+            }
+            Write-Host "`r               `r" -NoNewline
+
+            if ($response -and $response.choices) {
+                $aiText = $response.choices[0].message.content
+                Write-Host "• " -ForegroundColor White -NoNewline
+                Format-AIResponse -Text $aiText
+            } else {
+                Write-Host "• No usable response from the gateway.`n" -ForegroundColor Red
+                continue
+            }
+        }
+
+        # Commit both turns only on success (either path).
+        if ($null -ne $aiText) {
             $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
-            Write-Host "• " -ForegroundColor White -NoNewline
-            Format-AIResponse -Text $aiText
-        } else {
-            Write-Host "• No usable response from the gateway.`n" -ForegroundColor Red
         }
     }
+}
+
+Register-GenAISlashCommand -Name 'stream' -Description 'Toggle streaming responses on/off' -Type 'Action' -Action {
+    $script:genAIStreamEnabled = -not $script:genAIStreamEnabled
+    $state = if ($script:genAIStreamEnabled) { 'ON' } else { 'OFF' }
+    Write-Host ("`n• Streaming is now " + $state + ".`n") -ForegroundColor Cyan
 }
