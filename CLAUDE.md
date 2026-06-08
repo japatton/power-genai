@@ -30,10 +30,17 @@ PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL
   `Limit-GenAIHistory` (token-aware history trim), `Format-AIResponse` + `Get-GenAILineColor`
   (markdown colorizer + per-line color, shared with streaming), `Get-GenAIHistoryPath` +
   `Import-GenAIInputHistory` + `Save-GenAIInputHistory` (on-disk input history),
+  `Protect-GenAISensitiveText` + `ConvertTo-GenAITriagePrompt` + `ConvertTo-GenAITextPrompt` (secret
+  redaction + triage/text prompt builders), `Get-GenAIActionFunction` (AST-resolve a command's backing function, for /man),
   `Test-GenAIFeatureBody` (parse+validate generated features), `Get-GenAICommonPrefix` (Tab LCP).
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (colorized streaming on by
   default; Up/Down input history persisted across sessions; arrow-key/Home/End editing). `/stream`
   toggles streaming; `/model` shows or switches the active model.
+- Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
+  `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
+  `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a
+  command without running it), `/explain-error` (last error or pasted text), `/summarize-log <path>`,
+  `/man <cmd>` (print a command's CBH).
 - Dispatcher: `Start-GenAIChat` routes `!` / `/run` to local PowerShell; `/cmd` to the registry
   lookup; anything else to the gateway — streamed token-by-token, with a buffered fallback, and the
   outbound history bounded by `Limit-GenAIHistory`.
