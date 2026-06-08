@@ -35,6 +35,7 @@
     $script:genAIChatHistory = @()
     $script:genAIInputHistory = @()   # session input-line history for Up/Down recall in Read-GenAILine
     $script:genAIStreamEnabled = $Stream
+    $script:genAIActiveModel = $Model   # live model; /model switches it mid-session
 
     while ($true) {
         $width = 80
@@ -113,7 +114,7 @@
         $outbound = @($script:genAIChatHistory) + @{ role = "user"; content = $userInput }
         # Bound what we SEND to fit the context window; the full history stays in $script:genAIChatHistory.
         $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens $MaxHistoryTokens)
-        $body = @{ model = $Model; messages = $sendMessages }
+        $body = @{ model = $script:genAIActiveModel; messages = $sendMessages }
 
         # Stream the reply when enabled; on any streaming failure, fall back to a buffered request.
         $aiText   = $null
