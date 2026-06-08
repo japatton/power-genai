@@ -16,7 +16,10 @@
     .NOTES
         Windows PowerShell 5.1. The module's exported entry point. Type /help inside the REPL.
     #>
-    param ([string]$Model = (Get-GenAIDefaultModel))
+    param (
+        [string]$Model = (Get-GenAIDefaultModel),
+        [int]$MaxHistoryTokens = 12000
+    )
 
     Clear-Host
     Write-Host ""
@@ -106,7 +109,9 @@
         # until the call succeeds. A failed call would otherwise leave a dangling user turn that
         # poisons the next request (two user turns in a row).
         $outbound = @($script:genAIChatHistory) + @{ role = "user"; content = $userInput }
-        $body = @{ model = $Model; messages = $outbound }
+        # Bound what we SEND to fit the context window; the full history stays in $script:genAIChatHistory.
+        $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens $MaxHistoryTokens)
+        $body = @{ model = $Model; messages = $sendMessages }
 
         Write-Host "`n• Thinking..." -ForegroundColor DarkGray -NoNewline
         try {
