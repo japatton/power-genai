@@ -95,8 +95,10 @@ Sets `$ErrorActionPreference = 'Stop'` and returns correct process exit codes.
   `Install-Module Pester -MinimumVersion 5.5 -Scope CurrentUser -Force` and
   `Install-Module PSScriptAnalyzer -Scope CurrentUser -Force` **only if** a suitable version is
   not already present. Idempotent; safe to re-run.
-- **Lint** — `Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1`
-  over the module source (excluding `tests/` if noisy). **Exit non-zero if any result has
+- **Lint** — run `Invoke-ScriptAnalyzer -Settings .\PSScriptAnalyzerSettings.psd1` over the
+  module source and tooling: `Public\`, `Private\`, and the root-level scripts (`*.psm1`,
+  `build.ps1`). **`tests/` is excluded** from linting to avoid false positives on Pester idioms
+  (mock scriptblocks, assigned-but-unused fixture vars). **Exit non-zero if any result has
   severity `Error`.** Print `Warning` results without failing.
 - **Test** — construct a Pester 5 `[PesterConfiguration]`: `Run.Path = ./tests`,
   `Run.Exit = $true`, `TestResult` enabled (NUnit XML to `./testResults.xml`),
@@ -201,8 +203,11 @@ picked up by `/reload` automatically.
   / `Invoke-GenAIWebResearch` (Type `Prompt`, prompt-string construction; missing file throws);
   `Get-GenAIModels` (prints `data` rows — gateway mocked).
 - **Module smoke**: imports cleanly; exports the expected Public functions; the expected slash
-  commands are registered after import; `/reload` (`Invoke-GenAIHotReload`) clears and
-  re-registers (run against a `Get-Module` mock with a temp `ModuleBase`).
+  commands are registered after import; `/reload` (`Invoke-GenAIHotReload`) clears the registry
+  and re-registers from disk. The `/reload` test uses the **real** imported module — reload only
+  reads and re-sources `*.ps1` (it writes nothing), so the real `ModuleBase` is safe and a temp
+  one would be empty. (The temp-`ModuleBase` `Get-Module` mock is used only by the
+  `/buildfeature` E2E in 5.6, which *writes* files.)
 
 **Deliberately deferred (documented as untested in CLAUDE.md):**
 
