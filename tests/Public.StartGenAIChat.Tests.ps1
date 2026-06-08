@@ -15,7 +15,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Invoke-GenAIRestCall { }
             Mock Invoke-GenAIStreamCall { }
 
-            Start-GenAIChat -Stream:$false
+            Start-GenAIChat -Stream:$false -PersistHistory:$false
 
             Should -Invoke Invoke-GenAINativeCommand -Times 1 -Exactly
             Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
@@ -32,7 +32,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Format-AIResponse { }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'hi back' }
 
-            Start-GenAIChat -Stream:$false
+            Start-GenAIChat -Stream:$false -PersistHistory:$false
 
             Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly
             $script:genAIChatHistory.Count | Should -Be 2
@@ -50,7 +50,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Write-Host { }
             Mock Invoke-GenAIRestCall { throw 'gateway down' }
 
-            Start-GenAIChat -Stream:$false
+            Start-GenAIChat -Stream:$false -PersistHistory:$false
 
             $script:genAIChatHistory.Count | Should -Be 0
         }
@@ -67,7 +67,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Invoke-GenAIRestCall { }
             Mock Invoke-GenAIStreamCall { }
 
-            Start-GenAIChat -Stream:$false
+            Start-GenAIChat -Stream:$false -PersistHistory:$false
 
             Should -Invoke Get-GenAIModels -Times 1 -Exactly
             Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
@@ -86,7 +86,7 @@ Describe 'Start-GenAIChat streaming' {
             Mock Invoke-GenAIStreamCall { 'streamed reply' }
             Mock Invoke-GenAIRestCall { }
 
-            Start-GenAIChat -Stream:$true
+            Start-GenAIChat -Stream:$true -PersistHistory:$false
 
             Should -Invoke Invoke-GenAIStreamCall -Times 1 -Exactly
             Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
@@ -106,7 +106,7 @@ Describe 'Start-GenAIChat streaming' {
             Mock Invoke-GenAIStreamCall { throw 'no stream' }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'buffered reply' }
 
-            Start-GenAIChat -Stream:$true
+            Start-GenAIChat -Stream:$true -PersistHistory:$false
 
             Should -Invoke Invoke-GenAIStreamCall -Times 1 -Exactly
             Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly

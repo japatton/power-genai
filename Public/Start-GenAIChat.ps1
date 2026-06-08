@@ -19,7 +19,8 @@
     param (
         [string]$Model = (Get-GenAIDefaultModel),
         [int]$MaxHistoryTokens = 12000,
-        [bool]$Stream = $true
+        [bool]$Stream = $true,
+        [bool]$PersistHistory = $true
     )
 
     Clear-Host
@@ -33,7 +34,15 @@
     Write-Host ""
 
     $script:genAIChatHistory = @()
-    $script:genAIInputHistory = @()   # session input-line history for Up/Down recall in Read-GenAILine
+    # Session input-line history for Up/Down recall; persisted across sessions when -PersistHistory.
+    if ($PersistHistory) {
+        $script:genAIHistoryFile = Get-GenAIHistoryPath
+        $script:genAIInputHistory = @(Import-GenAIInputHistory -Path $script:genAIHistoryFile -Max 500)
+        Save-GenAIInputHistory -Path $script:genAIHistoryFile -History $script:genAIInputHistory -Max 500
+    } else {
+        $script:genAIHistoryFile = $null
+        $script:genAIInputHistory = @()
+    }
     $script:genAIStreamEnabled = $Stream
     $script:genAIActiveModel = $Model   # live model; /model switches it mid-session
 
@@ -48,7 +57,12 @@
         
         $userInput = Read-GenAILine -Prompt ">" -History $script:genAIInputHistory
         if ([string]::IsNullOrWhiteSpace($userInput)) { continue }
-        $script:genAIInputHistory += $userInput
+        if ($script:genAIInputHistory.Count -eq 0 -or $script:genAIInputHistory[-1] -ne $userInput) {
+            $script:genAIInputHistory += $userInput
+            if ($PersistHistory -and $script:genAIHistoryFile) {
+                Save-GenAIInputHistory -Path $script:genAIHistoryFile -History $script:genAIInputHistory -Max 500
+            }
+        }
 
         # --- NATIVE POWERSHELL (! prefix runs a local command, never the AI) ---
         if ($userInput.StartsWith("!")) {
