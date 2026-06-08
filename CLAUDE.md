@@ -27,10 +27,13 @@ PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL
 - `Private/` — internal helpers: `Invoke-GenAIRestCall` (buffered gateway), `Invoke-GenAIStreamCall`
   + `ConvertFrom-GenAIStreamChunk` (SSE streaming + chunk parser), `Register-GenAISlashCommand`,
   `Get-GenAIDefaultModel`, `Read-GenAILine` + `Step-GenAILineEditor` (line editor + its pure reducer),
-  `Limit-GenAIHistory` (token-aware history trim), `Format-AIResponse` (colorizer),
+  `Limit-GenAIHistory` (token-aware history trim), `Format-AIResponse` + `Get-GenAILineColor`
+  (markdown colorizer + per-line color, shared with streaming), `Get-GenAIHistoryPath` +
+  `Import-GenAIInputHistory` + `Save-GenAIInputHistory` (on-disk input history),
   `Test-GenAIFeatureBody` (parse+validate generated features), `Get-GenAICommonPrefix` (Tab LCP).
-- `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (streaming on by default;
-  Up/Down input history + arrow-key/Home/End editing; the `/stream` command toggles streaming).
+- `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (colorized streaming on by
+  default; Up/Down input history persisted across sessions; arrow-key/Home/End editing). `/stream`
+  toggles streaming; `/model` shows or switches the active model.
 - Dispatcher: `Start-GenAIChat` routes `!` / `/run` to local PowerShell; `/cmd` to the registry
   lookup; anything else to the gateway — streamed token-by-token, with a buffered fallback, and the
   outbound history bounded by `Limit-GenAIHistory`.
