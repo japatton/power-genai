@@ -1,4 +1,4 @@
-function Invoke-GenAINativeCommand {
+﻿function Invoke-GenAINativeCommand {
     <#
     .SYNOPSIS
         Runs a human-typed PowerShell command line locally (the /run command and the ! prefix).
@@ -16,6 +16,8 @@ function Invoke-GenAINativeCommand {
         in this function's scope, so variable assignments do NOT persist between calls; use a real
         PowerShell session for stateful work.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '',
+        Justification = 'By design: /run and ! execute ONLY human-typed input (never model output). Documented IL5 control.')]
     param([string]$CommandLine)
 
     if ([string]::IsNullOrWhiteSpace($CommandLine)) {

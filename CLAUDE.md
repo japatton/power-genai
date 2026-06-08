@@ -1,0 +1,61 @@
+# CLAUDE.md — PowerGenAI
+
+PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL) for the DoD
+`api.genai.mil` OpenAI-compatible gateway. Quick start: `Import-Module PowerGenAI; Start-GenAIChat`.
+
+## Golden rules (do not violate)
+
+1. **PowerShell 5.1 only.** No PS7 syntax (`??`, `?:`, ternary, `-Parallel`, `clean {}` blocks).
+2. **One gateway path.** Every AI call goes through `Invoke-GenAIRestCall` (Private). Pass a **raw
+   hashtable** to `-Body` — it serializes; never `ConvertTo-Json` yourself. Never call an external
+   AI endpoint (no `googleapis.com`, no `api.openai.com`).
+3. **Model id from `(Get-GenAIDefaultModel)`** — never hardcode a model string.
+4. **Each `Public\*.ps1` self-registers** its slash command via `Register-GenAISlashCommand` at the
+   bottom of the file. Functions that must survive `/reload` are declared `function global:`.
+5. **IL5 governance:** `/buildfeature` keeps its human confirm-before-save gate and the append-only
+   audit log (`Logs\buildfeature-audit.jsonl`). `/run` and `!` execute **human-typed input only** —
+   never pipe model output into them.
+6. **File encoding:** any `.ps1`/`.psm1` that contains non-ASCII characters (e.g. the bullets/dashes
+   used in console output) MUST be saved as **UTF-8 with a BOM**. Windows PowerShell 5.1 reads
+   BOM-less scripts as ANSI and mis-parses non-ASCII (a parse error can break the whole module
+   import). The `tests/Encoding.Tests.ps1` guard enforces this in CI.
+
+## Architecture
+
+- `PowerGenAI.psd1` / `PowerGenAI.psm1` — manifest + loader (dot-sources Private then Public; each
+  Public file registers its slash command on load; exports Public functions).
+- `Private/` — internal helpers: `Invoke-GenAIRestCall` (gateway), `Register-GenAISlashCommand`,
+  `Get-GenAIDefaultModel`, `Read-GenAILine` (line editor), `Format-AIResponse` (colorizer),
+  `Test-GenAIFeatureBody` (parse+validate generated features), `Get-GenAICommonPrefix` (Tab LCP).
+- `Public/` — exported commands; the REPL entry point is `Start-GenAIChat`.
+- Dispatcher: `Start-GenAIChat` routes `!` / `/run` to local PowerShell; `/cmd` to the registry
+  lookup; anything else to the gateway.
+
+## Develop
+
+```powershell
+./build.ps1 -Task Bootstrap   # install Pester 5 + PSScriptAnalyzer (online dev/CI; outside IL5)
+./build.ps1 -Task Lint        # PSScriptAnalyzer; build fails only on Error severity
+./build.ps1 -Task Test        # Pester 5 suite
+./build.ps1 -Task CI          # Bootstrap + Lint + Test (what the workflow runs)
+```
+
+Run a single test file:
+
+```powershell
+Import-Module Pester -MinimumVersion 5.0; Invoke-Pester -Path ./tests/Module.Tests.ps1 -Output Detailed
+```
+
+## Test conventions
+
+- Pester 5. Reach module-private functions and inject mocks with `InModuleScope PowerGenAI`.
+- **Never hit the network or the real host.** Mock `Invoke-RestMethod` (for the gateway wrapper) or
+  `Invoke-GenAIRestCall` (for anything above it). `tests/_helpers/TestHelpers.psm1` provides
+  `Import-PowerGenAIForTest` and `New-GatewayResponse`.
+- Intentionally untested: `Convert-PDFtoMD` (Word COM), `Invoke-LatencyTest` (ICMP).
+
+## Deploy boundary (IL5)
+
+Only these ship to an IL5 box: `PowerGenAI.psd1`, `PowerGenAI.psm1`, `Public\`, `Private\`.
+Everything else (`build.ps1`, `tests/`, `.forgejo/`, `PSScriptAnalyzerSettings.psd1`, `docs/`,
+`CLAUDE.md`) is **dev-only** and must not be copied to the deployment target.

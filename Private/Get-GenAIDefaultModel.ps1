@@ -1,4 +1,4 @@
-function global:Get-GenAIDefaultModel {
+﻿function global:Get-GenAIDefaultModel {
     <#
     .SYNOPSIS
         Returns the default model id used for all PowerGenAI gateway calls.

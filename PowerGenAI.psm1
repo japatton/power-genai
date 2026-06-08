@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     PowerGenAI module loader.
 .DESCRIPTION

@@ -7,3 +7,7 @@ PowerGenAI-bundle.txt
 .claude/
 PROGRESS.md
 PowerGenAI-bundle-tools.ps1
+
+# Test / build artifacts
+testResults.xml
+coverage.xml

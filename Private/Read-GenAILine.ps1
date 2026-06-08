@@ -1,4 +1,4 @@
-function Read-GenAILine {
+﻿function Read-GenAILine {
     <#
     .SYNOPSIS
         Reads one line of input with Tab-completion for slash commands.
@@ -78,13 +78,7 @@ function Read-GenAILine {
                         }
                         elseif ($hits.Count -gt 1) {
                             # Longest common prefix (case-insensitive), preserving first hit's case.
-                            $common = $hits[0]
-                            foreach ($h in $hits) {
-                                $max = [Math]::Min($common.Length, $h.Length)
-                                $i = 0
-                                while ($i -lt $max -and [char]::ToLower($common[$i]) -eq [char]::ToLower($h[$i])) { $i++ }
-                                $common = $common.Substring(0, $i)
-                            }
+                            $common = Get-GenAICommonPrefix $hits
                             if ($common.Length -gt $partial.Length) {
                                 $new = '/' + $common
                                 & $eraseAndWrite $buffer $new

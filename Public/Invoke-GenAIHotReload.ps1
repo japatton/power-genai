@@ -1,4 +1,4 @@
-function Invoke-GenAIHotReload {
+﻿function Invoke-GenAIHotReload {
     <#
     .SYNOPSIS
         Reloads all Private/Public scripts into the session without restarting the chat (the /reload command).

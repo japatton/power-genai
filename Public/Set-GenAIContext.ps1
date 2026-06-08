@@ -1,4 +1,4 @@
-function Set-GenAIContext {
+﻿function Set-GenAIContext {
     <#
     .SYNOPSIS
         Injects a system-role context message into the current conversation (the /context command).

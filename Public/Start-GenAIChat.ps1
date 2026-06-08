@@ -1,4 +1,4 @@
-function Start-GenAIChat {
+﻿function Start-GenAIChat {
     <#
     .SYNOPSIS
         Starts the PowerGenAI interactive chat REPL.
@@ -31,7 +31,8 @@ function Start-GenAIChat {
     $script:genAIChatHistory = @()
 
     while ($true) {
-        $width = if ($Host.UI.RawUI.WindowSize.Width -gt 0) { $Host.UI.RawUI.WindowSize.Width } else { 80 }
+        $width = 80
+        try { if ($Host.UI.RawUI.WindowSize.Width -gt 0) { $width = $Host.UI.RawUI.WindowSize.Width } } catch { $width = 80 }
         $sep = "-" * $width
         
         Write-Host $sep -ForegroundColor DarkGray

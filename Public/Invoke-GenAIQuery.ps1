@@ -1,4 +1,4 @@
-function Invoke-GenAIQuery {
+﻿function Invoke-GenAIQuery {
     <#
     .SYNOPSIS
         Sends a single one-off prompt to the gateway and prints the formatted reply.
