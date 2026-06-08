@@ -24,12 +24,16 @@ PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL
 
 - `PowerGenAI.psd1` / `PowerGenAI.psm1` — manifest + loader (dot-sources Private then Public; each
   Public file registers its slash command on load; exports Public functions).
-- `Private/` — internal helpers: `Invoke-GenAIRestCall` (gateway), `Register-GenAISlashCommand`,
-  `Get-GenAIDefaultModel`, `Read-GenAILine` (line editor), `Format-AIResponse` (colorizer),
+- `Private/` — internal helpers: `Invoke-GenAIRestCall` (buffered gateway), `Invoke-GenAIStreamCall`
+  + `ConvertFrom-GenAIStreamChunk` (SSE streaming + chunk parser), `Register-GenAISlashCommand`,
+  `Get-GenAIDefaultModel`, `Read-GenAILine` + `Step-GenAILineEditor` (line editor + its pure reducer),
+  `Limit-GenAIHistory` (token-aware history trim), `Format-AIResponse` (colorizer),
   `Test-GenAIFeatureBody` (parse+validate generated features), `Get-GenAICommonPrefix` (Tab LCP).
-- `Public/` — exported commands; the REPL entry point is `Start-GenAIChat`.
+- `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (streaming on by default;
+  Up/Down input history + arrow-key/Home/End editing; the `/stream` command toggles streaming).
 - Dispatcher: `Start-GenAIChat` routes `!` / `/run` to local PowerShell; `/cmd` to the registry
-  lookup; anything else to the gateway.
+  lookup; anything else to the gateway — streamed token-by-token, with a buffered fallback, and the
+  outbound history bounded by `Limit-GenAIHistory`.
 
 ## Develop
 
