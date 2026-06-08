@@ -29,6 +29,7 @@
     Write-Host ""
 
     $script:genAIChatHistory = @()
+    $script:genAIInputHistory = @()   # session input-line history for Up/Down recall in Read-GenAILine
 
     while ($true) {
         $width = 80
@@ -39,8 +40,9 @@
         Write-Host "  /help or ?    •    Tab completes /commands    •    !<cmd> runs PowerShell" -ForegroundColor DarkGray
         Write-Host $sep -ForegroundColor DarkGray
         
-        $userInput = Read-GenAILine -Prompt ">"
+        $userInput = Read-GenAILine -Prompt ">" -History $script:genAIInputHistory
         if ([string]::IsNullOrWhiteSpace($userInput)) { continue }
+        $script:genAIInputHistory += $userInput
 
         # --- NATIVE POWERSHELL (! prefix runs a local command, never the AI) ---
         if ($userInput.StartsWith("!")) {
