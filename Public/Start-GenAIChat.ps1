@@ -16,7 +16,12 @@
     .NOTES
         Windows PowerShell 5.1. The module's exported entry point. Type /help inside the REPL.
     #>
-    param ([string]$Model = (Get-GenAIDefaultModel))
+    param (
+        [string]$Model = (Get-GenAIDefaultModel),
+        [int]$MaxHistoryTokens = 12000,
+        [bool]$Stream = $true,
+        [bool]$PersistHistory = $true
+    )
 
     Clear-Host
     Write-Host ""
@@ -29,6 +34,17 @@
     Write-Host ""
 
     $script:genAIChatHistory = @()
+    # Session input-line history for Up/Down recall; persisted across sessions when -PersistHistory.
+    if ($PersistHistory) {
+        $script:genAIHistoryFile = Get-GenAIHistoryPath
+        $script:genAIInputHistory = @(Import-GenAIInputHistory -Path $script:genAIHistoryFile -Max 500)
+        Save-GenAIInputHistory -Path $script:genAIHistoryFile -History $script:genAIInputHistory -Max 500
+    } else {
+        $script:genAIHistoryFile = $null
+        $script:genAIInputHistory = @()
+    }
+    $script:genAIStreamEnabled = $Stream
+    $script:genAIActiveModel = $Model   # live model; /model switches it mid-session
 
     while ($true) {
         $width = 80
@@ -39,8 +55,14 @@
         Write-Host "  /help or ?    •    Tab completes /commands    •    !<cmd> runs PowerShell" -ForegroundColor DarkGray
         Write-Host $sep -ForegroundColor DarkGray
         
-        $userInput = Read-GenAILine -Prompt ">"
+        $userInput = Read-GenAILine -Prompt ">" -History $script:genAIInputHistory
         if ([string]::IsNullOrWhiteSpace($userInput)) { continue }
+        if ($script:genAIInputHistory.Count -eq 0 -or $script:genAIInputHistory[-1] -ne $userInput) {
+            $script:genAIInputHistory += $userInput
+            if ($PersistHistory -and $script:genAIHistoryFile) {
+                Save-GenAIInputHistory -Path $script:genAIHistoryFile -History $script:genAIInputHistory -Max 500
+            }
+        }
 
         # --- NATIVE POWERSHELL (! prefix runs a local command, never the AI) ---
         if ($userInput.StartsWith("!")) {
@@ -104,27 +126,75 @@
         # until the call succeeds. A failed call would otherwise leave a dangling user turn that
         # poisons the next request (two user turns in a row).
         $outbound = @($script:genAIChatHistory) + @{ role = "user"; content = $userInput }
-        $body = @{ model = $Model; messages = $outbound }
+        # Bound what we SEND to fit the context window; the full history stays in $script:genAIChatHistory.
+        $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens $MaxHistoryTokens)
+        $body = @{ model = $script:genAIActiveModel; messages = $sendMessages }
 
-        Write-Host "`n• Thinking..." -ForegroundColor DarkGray -NoNewline
-        try {
-            $response = Invoke-GenAIRestCall -Endpoint "chat/completions" -Method "Post" -Body $body
-        } catch {
-            Write-Host "`r               `r" -NoNewline
-            Write-Host ("• Gateway error: " + $_.Exception.Message) -ForegroundColor Red
-            Write-Host ""
-            continue
+        # Stream the reply when enabled; on any streaming failure, fall back to a buffered request.
+        $aiText   = $null
+        $streamed = $false
+        if ($script:genAIStreamEnabled) {
+            try {
+                Write-Host "• " -ForegroundColor White -NoNewline
+                $script:genAIStreamBuf = ''
+                $script:genAIStreamInCode = $false
+                $aiText = Invoke-GenAIStreamCall -Endpoint "chat/completions" -Body $body -OnChunk {
+                    param($t)
+                    $script:genAIStreamBuf += $t
+                    while ($script:genAIStreamBuf.Contains("`n")) {
+                        $nl   = $script:genAIStreamBuf.IndexOf("`n")
+                        $line = $script:genAIStreamBuf.Substring(0, $nl).TrimEnd("`r")
+                        $script:genAIStreamBuf = $script:genAIStreamBuf.Substring($nl + 1)
+                        $col  = Get-GenAILineColor -Line $line -InCodeBlock $script:genAIStreamInCode
+                        Write-Host $line -ForegroundColor $col.Color
+                        $script:genAIStreamInCode = $col.InCodeBlock
+                    }
+                }
+                # Flush the trailing partial line (the stream's final line has no newline).
+                if ($script:genAIStreamBuf.Length -gt 0) {
+                    $col = Get-GenAILineColor -Line $script:genAIStreamBuf -InCodeBlock $script:genAIStreamInCode
+                    Write-Host $script:genAIStreamBuf -ForegroundColor $col.Color
+                } else {
+                    Write-Host ""
+                }
+                $streamed = $true
+            } catch {
+                Write-Host "`n• (streaming unavailable, using a standard request)" -ForegroundColor DarkGray
+                $aiText = $null
+            }
         }
-        Write-Host "`r               `r" -NoNewline
 
-        if ($response -and $response.choices) {
-            $aiText = $response.choices[0].message.content
-            # Commit both turns only on success.
+        if (-not $streamed) {
+            Write-Host "`n• Thinking..." -ForegroundColor DarkGray -NoNewline
+            try {
+                $response = Invoke-GenAIRestCall -Endpoint "chat/completions" -Method "Post" -Body $body
+            } catch {
+                Write-Host "`r               `r" -NoNewline
+                Write-Host ("• Gateway error: " + $_.Exception.Message) -ForegroundColor Red
+                Write-Host ""
+                continue
+            }
+            Write-Host "`r               `r" -NoNewline
+
+            if ($response -and $response.choices) {
+                $aiText = $response.choices[0].message.content
+                Write-Host "• " -ForegroundColor White -NoNewline
+                Format-AIResponse -Text $aiText
+            } else {
+                Write-Host "• No usable response from the gateway.`n" -ForegroundColor Red
+                continue
+            }
+        }
+
+        # Commit both turns only on success (either path).
+        if ($null -ne $aiText) {
             $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
-            Write-Host "• " -ForegroundColor White -NoNewline
-            Format-AIResponse -Text $aiText
-        } else {
-            Write-Host "• No usable response from the gateway.`n" -ForegroundColor Red
         }
     }
+}
+
+Register-GenAISlashCommand -Name 'stream' -Description 'Toggle streaming responses on/off' -Type 'Action' -Action {
+    $script:genAIStreamEnabled = -not $script:genAIStreamEnabled
+    $state = if ($script:genAIStreamEnabled) { 'ON' } else { 'OFF' }
+    Write-Host ("`n• Streaming is now " + $state + ".`n") -ForegroundColor Cyan
 }

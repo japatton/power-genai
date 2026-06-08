@@ -13,15 +13,16 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Write-Host { }
             Mock Invoke-GenAINativeCommand { }
             Mock Invoke-GenAIRestCall { }
+            Mock Invoke-GenAIStreamCall { }
 
-            Start-GenAIChat
+            Start-GenAIChat -Stream:$false -PersistHistory:$false
 
             Should -Invoke Invoke-GenAINativeCommand -Times 1 -Exactly
             Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
         }
     }
 
-    It 'sends plain text to the gateway and commits both turns to history' {
+    It 'sends plain text to the gateway and commits both turns to history (buffered)' {
         InModuleScope PowerGenAI {
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('hello there'); $script:q.Enqueue('/exit')
@@ -31,7 +32,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Format-AIResponse { }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'hi back' }
 
-            Start-GenAIChat
+            Start-GenAIChat -Stream:$false -PersistHistory:$false
 
             Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly
             $script:genAIChatHistory.Count | Should -Be 2
@@ -40,7 +41,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
         }
     }
 
-    It 'does not poison history when the gateway call fails' {
+    It 'does not poison history when the gateway call fails (buffered)' {
         InModuleScope PowerGenAI {
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('will fail'); $script:q.Enqueue('/exit')
@@ -49,7 +50,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Write-Host { }
             Mock Invoke-GenAIRestCall { throw 'gateway down' }
 
-            Start-GenAIChat
+            Start-GenAIChat -Stream:$false -PersistHistory:$false
 
             $script:genAIChatHistory.Count | Should -Be 0
         }
@@ -64,11 +65,52 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Write-Host { }
             Mock Get-GenAIModels { }
             Mock Invoke-GenAIRestCall { }
+            Mock Invoke-GenAIStreamCall { }
 
-            Start-GenAIChat
+            Start-GenAIChat -Stream:$false -PersistHistory:$false
 
             Should -Invoke Get-GenAIModels -Times 1 -Exactly
             Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
+        }
+    }
+}
+
+Describe 'Start-GenAIChat streaming' {
+    It 'streams the reply when enabled and commits it to history' {
+        InModuleScope PowerGenAI {
+            $script:q = [System.Collections.Queue]::new()
+            $script:q.Enqueue('hello'); $script:q.Enqueue('/exit')
+            Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
+            Mock Clear-Host { }
+            Mock Write-Host { }
+            Mock Invoke-GenAIStreamCall { 'streamed reply' }
+            Mock Invoke-GenAIRestCall { }
+
+            Start-GenAIChat -Stream:$true -PersistHistory:$false
+
+            Should -Invoke Invoke-GenAIStreamCall -Times 1 -Exactly
+            Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
+            $script:genAIChatHistory[-1].role | Should -Be 'assistant'
+            $script:genAIChatHistory[-1].content | Should -Be 'streamed reply'
+        }
+    }
+
+    It 'falls back to the buffered request when streaming throws' {
+        InModuleScope PowerGenAI {
+            $script:q = [System.Collections.Queue]::new()
+            $script:q.Enqueue('hello'); $script:q.Enqueue('/exit')
+            Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
+            Mock Clear-Host { }
+            Mock Write-Host { }
+            Mock Format-AIResponse { }
+            Mock Invoke-GenAIStreamCall { throw 'no stream' }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'buffered reply' }
+
+            Start-GenAIChat -Stream:$true -PersistHistory:$false
+
+            Should -Invoke Invoke-GenAIStreamCall -Times 1 -Exactly
+            Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly
+            $script:genAIChatHistory[-1].content | Should -Be 'buffered reply'
         }
     }
 }

@@ -1,22 +1,32 @@
-﻿function Read-GenAILine {
+function Read-GenAILine {
     <#
     .SYNOPSIS
-        Reads one line of input with Tab-completion for slash commands.
+        Reads one line of input with a single-line editor: history recall, cursor movement, Tab-completion.
     .DESCRIPTION
-        A minimal console line editor used instead of Read-Host so Tab can be intercepted (Read-Host
-        never exposes keystrokes). Reads one key at a time via $Host.UI.RawUI.ReadKey. Tab completes
-        the "/<partial>" token against the registered commands; a second Tab at an ambiguous prefix
-        lists the matches. Handles printable characters, Backspace, Enter, and Esc (clear line).
-        Falls back to Read-Host where raw key reads aren't supported (ISE, VS Code, redirected input)
-        or if a key read throws. v1 has no history or in-line cursor movement — the cursor stays at end.
+        Used instead of Read-Host so keystrokes (Tab, arrows) can be intercepted. Reads one key at a
+        time via $Host.UI.RawUI.ReadKey and applies it through the pure Step-GenAILineEditor reducer,
+        then re-renders the line with the console cursor. Supports: printable insert at the cursor,
+        Backspace/Delete, Left/Right/Home/End, Up/Down to recall previous inputs from -History, Esc to
+        clear the line, and Tab to complete the "/<partial>" slash-command token (a second consecutive
+        Tab at an ambiguous prefix lists the matches). Falls back to Read-Host where raw key reads
+        aren't supported (ISE, VS Code, redirected input) or if a key read throws.
+
+        Limitations: single visual line only (no soft-wrap for input wider than the window); the input
+        history is session-only and owned by the caller via -History.
     .PARAMETER Prompt
         The prompt string shown before input (default ">").
+    .PARAMETER History
+        Session input history (oldest first) for Up/Down recall. The caller appends submitted lines.
     .EXAMPLE
-        $line = Read-GenAILine -Prompt ">"
+        $line = Read-GenAILine -Prompt ">" -History $script:genAIInputHistory
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Needs a real console host for completion.
+        Windows PowerShell 5.1. Private (not exported). Needs a real console host for the editor;
+        the editing logic itself lives in the testable Step-GenAILineEditor reducer.
     #>
-    param([string]$Prompt = ">")
+    param(
+        [string]$Prompt = ">",
+        [string[]]$History = @()
+    )
 
     $useRaw = $true
     try {
@@ -26,90 +36,49 @@
 
     if (-not $useRaw) { return (Read-Host -Prompt $Prompt) }
 
-    # Erase $oldText from the screen (cursor is at its end) and write $newText in its place.
-    $eraseAndWrite = {
-        param($oldText, $newText)
-        $n = $oldText.Length
-        if ($n -gt 0) { Write-Host (("`b" * $n) + (' ' * $n) + ("`b" * $n)) -NoNewline }
-        Write-Host $newText -NoNewline
-    }
-
     try {
+        $names = @($script:GenAISlashCommands.Keys)
+        $width = if ($Host.UI.RawUI.BufferSize.Width -gt 0) { $Host.UI.RawUI.BufferSize.Width } else { 80 }
+
         Write-Host ("{0} " -f $Prompt) -NoNewline
-        $buffer     = ''
-        $tabbedOnce = $false   # a second consecutive Tab at an ambiguous prefix lists matches
+        $start   = $Host.UI.RawUI.CursorPosition
+        $prevLen = 0
+        $state   = @{ Buffer = ''; Cursor = 0; HistoryIndex = @($History).Count; Tabbed = $false }
 
         while ($true) {
-            $key = $Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown')
-            $vk  = $key.VirtualKeyCode
-            $ch  = $key.Character
+            $key   = $Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown')
+            $state = Step-GenAILineEditor -State $state -Vk $key.VirtualKeyCode -Char $key.Character -History $History -CommandNames $names
 
-            switch ($vk) {
-                13 {   # Enter
-                    Write-Host ''
-                    return $buffer
-                }
-                8 {    # Backspace
-                    if ($buffer.Length -gt 0) {
-                        $buffer = $buffer.Substring(0, $buffer.Length - 1)
-                        Write-Host "`b `b" -NoNewline
-                    }
-                    $tabbedOnce = $false
-                }
-                27 {   # Escape clears the current line
-                    & $eraseAndWrite $buffer ''
-                    $buffer = ''
-                    $tabbedOnce = $false
-                }
-                9 {    # Tab → complete the slash-command token (only when typing "/<partial>")
-                    $m = [regex]::Match($buffer, '^/(\S*)$')
-                    if ($m.Success) {
-                        $partial = $m.Groups[1].Value
-                        $pl      = $partial.ToLower()
-                        $names   = @($script:GenAISlashCommands.Keys) + @('help', 'exit', 'quit')
-                        $names   = @($names | Sort-Object -Unique)
-                        $hits    = @($names | Where-Object { $_.ToLower().StartsWith($pl) })
-
-                        if ($hits.Count -eq 1) {
-                            $new = '/' + $hits[0] + ' '
-                            & $eraseAndWrite $buffer $new
-                            $buffer = $new
-                            $tabbedOnce = $false
-                        }
-                        elseif ($hits.Count -gt 1) {
-                            # Longest common prefix (case-insensitive), preserving first hit's case.
-                            $common = Get-GenAICommonPrefix $hits
-                            if ($common.Length -gt $partial.Length) {
-                                $new = '/' + $common
-                                & $eraseAndWrite $buffer $new
-                                $buffer = $new
-                                $tabbedOnce = $false
-                            }
-                            elseif (-not $tabbedOnce) {
-                                $tabbedOnce = $true   # press Tab again to list the matches
-                            }
-                            else {
-                                Write-Host ''
-                                Write-Host ('  ' + (($hits | Sort-Object | ForEach-Object { '/' + $_ }) -join '   ')) -ForegroundColor DarkGray
-                                Write-Host ("{0} " -f $Prompt) -NoNewline
-                                Write-Host $buffer -NoNewline
-                                $tabbedOnce = $false
-                            }
-                        }
-                    }
-                }
-                default {
-                    # Printable character (skip control chars and DEL; allow unicode >= 128).
-                    if ($ch -and [int]$ch -ge 32 -and [int]$ch -ne 127) {
-                        $buffer += $ch
-                        Write-Host $ch -NoNewline
-                        $tabbedOnce = $false
-                    }
-                }
+            if ($state.Action -eq 'Submit') {
+                $endX = $start.X + $state.Buffer.Length
+                if ($endX -gt ($width - 1)) { $endX = $width - 1 }
+                $Host.UI.RawUI.CursorPosition = New-Object System.Management.Automation.Host.Coordinates ($endX, $start.Y)
+                Write-Host ''
+                return $state.Buffer
             }
+
+            if ($state.Action -eq 'ListMatches') {
+                Write-Host ''
+                Write-Host ('  ' + (($state.Matches | ForEach-Object { '/' + $_ }) -join '   ')) -ForegroundColor DarkGray
+                Write-Host ("{0} " -f $Prompt) -NoNewline
+                $start   = $Host.UI.RawUI.CursorPosition
+                $prevLen = 0
+            }
+
+            # --- Re-render the current line, then park the cursor ---
+            $Host.UI.RawUI.CursorPosition = $start
+            $pad = ''
+            if ($prevLen -gt $state.Buffer.Length) { $pad = ' ' * ($prevLen - $state.Buffer.Length) }
+            Write-Host ($state.Buffer + $pad) -NoNewline
+            $prevLen = $state.Buffer.Length
+
+            $targetX = $start.X + $state.Cursor
+            if ($targetX -gt ($width - 1)) { $targetX = $width - 1 }
+            if ($targetX -lt 0) { $targetX = 0 }
+            $Host.UI.RawUI.CursorPosition = New-Object System.Management.Automation.Host.Coordinates ($targetX, $start.Y)
         }
     } catch {
-        # Raw key reading failed for this host — degrade to a normal prompt.
+        # Raw key reading / cursor control failed for this host - degrade to a normal prompt.
         Write-Host ''
         return (Read-Host -Prompt $Prompt)
     }
