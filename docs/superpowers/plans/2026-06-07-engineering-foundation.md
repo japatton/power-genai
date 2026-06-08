@@ -391,7 +391,7 @@ Describe 'Format-AIResponse coloring' {
 
     It 'colors fenced code blocks (fence dark-gray, body cyan)' {
         InModuleScope PowerGenAI {
-            $fence = [string]([char]96 * 3)
+            $fence = [string]([char]96) * 3
             $script:fg = @()
             Mock Write-Host { if ($ForegroundColor) { $script:fg += $ForegroundColor } }
             Format-AIResponse -Text ("{0}`ncode line`n{0}" -f $fence)
@@ -616,12 +616,12 @@ BeforeAll {
 
 Describe 'Test-GenAIFeatureBody' {
     BeforeAll {
-        $script:fence = [string]([char]96 * 3)
+        $script:fence = [string]([char]96) * 3
     }
 
     It 'accepts a clean body with no issues' {
         InModuleScope PowerGenAI {
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $ai = "COMMAND: greet`nDESCRIPTION: greet someone`n`n${f}powershell`nWrite-Host `"hi `$CommandInput`"`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'greet someone'
             $r.Issues.Count | Should -Be 0
@@ -631,7 +631,7 @@ Describe 'Test-GenAIFeatureBody' {
 
     It 'rejects a body that declares a function' {
         InModuleScope PowerGenAI {
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $ai = "COMMAND: greet`nDESCRIPTION: d`n`n${f}powershell`nfunction Foo { 'x' }`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'd'
             ($r.Issues -join ' ') | Should -Match 'Do not declare a function'
@@ -640,7 +640,7 @@ Describe 'Test-GenAIFeatureBody' {
 
     It 'rejects an external API URL' {
         InModuleScope PowerGenAI {
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $ai = "COMMAND: greet`nDESCRIPTION: d`n`n${f}powershell`n`$u = 'https://api.openai.com/v1/x'`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'd'
             ($r.Issues -join ' ') | Should -Match 'external APIs'
@@ -649,7 +649,7 @@ Describe 'Test-GenAIFeatureBody' {
 
     It 'rejects an invalid Invoke-GenAIRestCall parameter' {
         InModuleScope PowerGenAI {
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $ai = "COMMAND: greet`nDESCRIPTION: d`n`n${f}powershell`nInvoke-GenAIRestCall -Endpoint 'x' -Bogus 1`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'd'
             ($r.Issues -join ' ') | Should -Match 'no -Bogus parameter'
@@ -658,7 +658,7 @@ Describe 'Test-GenAIFeatureBody' {
 
     It 'rejects @args splatting' {
         InModuleScope PowerGenAI {
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $ai = "COMMAND: greet`nDESCRIPTION: d`n`n${f}powershell`nWrite-Host @args`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'd'
             ($r.Issues -join ' ') | Should -Match '@args'
@@ -667,7 +667,7 @@ Describe 'Test-GenAIFeatureBody' {
 
     It 'warns (not errors) on a hardcoded model' {
         InModuleScope PowerGenAI {
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $ai = "COMMAND: greet`nDESCRIPTION: d`n`n${f}powershell`n`$b = @{ model = 'gemini-x'; messages = @() }`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'd'
             $r.Issues.Count | Should -Be 0
@@ -677,7 +677,7 @@ Describe 'Test-GenAIFeatureBody' {
 
     It 'derives the command from the function name when COMMAND is missing' {
         InModuleScope PowerGenAI {
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $ai = "DESCRIPTION: d`n`n${f}powershell`nWrite-Host 'x'`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Weather' -Description 'd'
             $r.Command | Should -Be 'weather'
@@ -686,7 +686,7 @@ Describe 'Test-GenAIFeatureBody' {
 
     It 'suffixes a reserved command name' {
         InModuleScope PowerGenAI {
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $ai = "COMMAND: clear`nDESCRIPTION: d`n`n${f}powershell`nWrite-Host 'x'`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Clear' -Description 'd'
             $r.Command | Should -Be 'clearcmd'
@@ -695,7 +695,7 @@ Describe 'Test-GenAIFeatureBody' {
 
     It 'flags WillOverwrite when the command already exists' {
         InModuleScope PowerGenAI {
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $ai = "COMMAND: greet`nDESCRIPTION: d`n`n${f}powershell`nWrite-Host 'x'`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'd' -ExistingCommands @('greet', 'models')
             $r.WillOverwrite | Should -BeTrue
@@ -704,7 +704,7 @@ Describe 'Test-GenAIFeatureBody' {
 
     It 'selects the longest fenced block when several are present' {
         InModuleScope PowerGenAI {
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $ai = "COMMAND: greet`nDESCRIPTION: d`n`n${f}text`nshort`n${f}`n`n${f}powershell`nWrite-Host 'the much longer real body here'`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'd'
             $r.FullCode | Should -Match 'the much longer real body here'
@@ -983,7 +983,7 @@ Describe '/buildfeature end-to-end' {
         $tmp = $script:tmp
         InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
             param($Tmp)
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $good = "COMMAND: greet`nDESCRIPTION: greet someone`n`n${f}powershell`nWrite-Host `"hi `$CommandInput`"`n${f}"
             Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
@@ -1002,7 +1002,7 @@ Describe '/buildfeature end-to-end' {
         $tmp = $script:tmp
         InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
             param($Tmp)
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
             Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
@@ -1019,7 +1019,7 @@ Describe '/buildfeature end-to-end' {
         $tmp = $script:tmp
         InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
             param($Tmp)
-            $f = [string]([char]96 * 3)
+            $f = [string]([char]96) * 3
             $bad  = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nfunction Foo { 'x' }`n${f}"
             $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
             $script:calls = 0
