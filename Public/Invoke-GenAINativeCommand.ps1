@@ -16,6 +16,8 @@
         in this function's scope, so variable assignments do NOT persist between calls; use a real
         PowerShell session for stateful work.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '',
+        Justification = 'By design: /run and ! execute ONLY human-typed input (never model output). Documented IL5 control.')]
     param([string]$CommandLine)
 
     if ([string]::IsNullOrWhiteSpace($CommandLine)) {
