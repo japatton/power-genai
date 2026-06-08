@@ -40,7 +40,8 @@ function Invoke-Lint {
     $results = @()
     foreach ($t in $targets) {
         if (Test-Path $t) {
-            $results += Invoke-ScriptAnalyzer -Path $t -Recurse -Settings $settings
+            $r = Invoke-ScriptAnalyzer -Path $t -Recurse -Settings $settings
+            if ($r) { $results += $r }
         }
     }
     if ($results.Count -gt 0) { $results | Format-Table -AutoSize | Out-String | Write-Host }

@@ -1,6 +1,14 @@
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
+    $script:origGenai = $env:GENAI_API_KEY
+    $script:origGemini = $env:GEMINI_API_KEY
+}
+
+AfterAll {
+    # Restore the caller's env so the test run never clobbers a real GENAI_API_KEY.
+    $env:GENAI_API_KEY = $script:origGenai
+    $env:GEMINI_API_KEY = $script:origGemini
 }
 
 Describe 'Invoke-GenAIRestCall' {
