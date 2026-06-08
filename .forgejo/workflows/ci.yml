@@ -1,0 +1,28 @@
+# PowerGenAI CI. Requires a WINDOWS Forgejo Actions runner (the module is PowerShell 5.1 and
+# its tests touch Windows-only APIs). It stays dormant until such a runner is registered with
+# the 'windows' label. Until then, run `./build.ps1 -Task CI` locally.
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: windows
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run build.ps1 CI (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./build.ps1 -Task CI
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: test-results
+          path: testResults.xml
