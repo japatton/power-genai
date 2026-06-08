@@ -66,4 +66,15 @@ Describe 'Limit-GenAIHistory' {
             (Limit-GenAIHistory -Messages @() -MaxApproxTokens 100).Count | Should -Be 0
         }
     }
+
+    It 'produces a FLAT messages array in the gateway body (regression: no nested [[ ]])' {
+        InModuleScope PowerGenAI {
+            # Replicate exactly how Start-GenAIChat builds the outbound body.
+            $outbound = @() + @{ role = 'user'; content = 'hi' }
+            $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens 12000)
+            $json = @{ model = 'm'; messages = $sendMessages } | ConvertTo-Json -Depth 10
+            $json | Should -Match '"messages":\s*\[\s*\{'        # array OF message objects
+            $json | Should -Not -Match '"messages":\s*\[\s*\['   # NOT an array of arrays
+        }
+    }
 }

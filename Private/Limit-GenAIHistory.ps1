@@ -32,9 +32,10 @@ function Limit-GenAIHistory {
 
     $total = 0
     foreach ($m in $Messages) { $total += (& $estimate $m) }
-    # Leading comma keeps the result an array even when it has a single element (otherwise
-    # PowerShell unrolls it to a scalar, which would serialize 'messages' as one object, not a list).
-    if ($total -le $MaxApproxTokens) { return ,@($Messages) }
+    # Return the messages as a plain list; callers wrap the call in @(...) to collect a flat array.
+    # (A leading-comma return PLUS the caller's @() would double-wrap into a nested [[...]] array,
+    # which serializes 'messages' as an array-of-arrays and makes the gateway 502.)
+    if ($total -le $MaxApproxTokens) { return @($Messages) }
 
     $keep = New-Object 'System.Collections.Generic.HashSet[int]'
 
@@ -72,5 +73,5 @@ function Limit-GenAIHistory {
     for ($i = 0; $i -lt $Messages.Count; $i++) {
         if ($keep.Contains($i)) { $result += $Messages[$i] }
     }
-    return ,$result
+    return $result
 }
