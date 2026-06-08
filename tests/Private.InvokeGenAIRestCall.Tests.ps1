@@ -1,0 +1,56 @@
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
+    Import-PowerGenAIForTest
+}
+
+Describe 'Invoke-GenAIRestCall' {
+    It 'throws when no API key is set' {
+        InModuleScope PowerGenAI {
+            $savedNew = $env:GENAI_API_KEY; $savedOld = $env:GEMINI_API_KEY
+            $env:GENAI_API_KEY = $null; $env:GEMINI_API_KEY = $null
+            try {
+                { Invoke-GenAIRestCall -Endpoint 'models' -Method 'Get' } |
+                    Should -Throw -ExpectedMessage '*GENAI_API_KEY*'
+            } finally {
+                $env:GENAI_API_KEY = $savedNew; $env:GEMINI_API_KEY = $savedOld
+            }
+        }
+    }
+
+    It 'serializes the hashtable body to JSON on POST' {
+        InModuleScope PowerGenAI {
+            $env:GENAI_API_KEY = 'test-key'
+            Mock Invoke-RestMethod { @{ ok = $true } }
+            $body = @{ model = 'm'; messages = @(@{ role = 'user'; content = 'hi' }) }
+            Invoke-GenAIRestCall -Endpoint 'chat/completions' -Method 'Post' -Body $body
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'Post' -and ($Body | ConvertFrom-Json).model -eq 'm'
+            }
+        }
+    }
+
+    It 'sends the GENAI_API_KEY as a Bearer token' {
+        InModuleScope PowerGenAI {
+            $env:GENAI_API_KEY = 'primary-key'
+            Mock Invoke-RestMethod { @{} }
+            Invoke-GenAIRestCall -Endpoint 'models' -Method 'Get'
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+                $Headers.Authorization -eq 'Bearer primary-key'
+            }
+        }
+    }
+
+    It 'falls back to GEMINI_API_KEY when GENAI_API_KEY is absent' {
+        InModuleScope PowerGenAI {
+            $env:GENAI_API_KEY = $null
+            $env:GEMINI_API_KEY = 'legacy-key'
+            Mock Invoke-RestMethod { @{} }
+            try {
+                Invoke-GenAIRestCall -Endpoint 'models' -Method 'Get'
+                Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+                    $Headers.Authorization -eq 'Bearer legacy-key'
+                }
+            } finally { $env:GEMINI_API_KEY = $null }
+        }
+    }
+}
