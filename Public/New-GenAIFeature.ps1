@@ -1,4 +1,4 @@
-function New-GenAIFeature {
+﻿function New-GenAIFeature {
     <#
     .SYNOPSIS
         Generates, validates, and registers a new slash-command feature with the AI (the /buildfeature command).

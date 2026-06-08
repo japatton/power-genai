@@ -1,4 +1,4 @@
-function Invoke-GenAINativeCommand {
+﻿function Invoke-GenAINativeCommand {
     <#
     .SYNOPSIS
         Runs a human-typed PowerShell command line locally (the /run command and the ! prefix).

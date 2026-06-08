@@ -1,4 +1,4 @@
-function Invoke-GenAIRestCall {
+﻿function Invoke-GenAIRestCall {
     <#
     .SYNOPSIS
         Sends a request to the genai.mil OpenAI-compatible gateway and returns the parsed response.

@@ -1,4 +1,4 @@
-function Read-GenAILine {
+﻿function Read-GenAILine {
     <#
     .SYNOPSIS
         Reads one line of input with Tab-completion for slash commands.

@@ -1,4 +1,4 @@
-function Format-AIResponse {
+﻿function Format-AIResponse {
     <#
     .SYNOPSIS
         Writes AI text to the console with light markdown-aware coloring.

@@ -1,4 +1,4 @@
-function Start-GenAIChat {
+﻿function Start-GenAIChat {
     <#
     .SYNOPSIS
         Starts the PowerGenAI interactive chat REPL.
