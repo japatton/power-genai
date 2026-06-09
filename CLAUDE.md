@@ -32,10 +32,14 @@ PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL
   `Import-GenAIInputHistory` + `Save-GenAIInputHistory` (on-disk input history),
   `Protect-GenAISensitiveText` + `ConvertTo-GenAITriagePrompt` + `ConvertTo-GenAITextPrompt` (secret
   redaction + triage/text prompt builders), `Get-GenAIActionFunction` (AST-resolve a command's backing function, for /man),
-  `Test-GenAIFeatureBody` (parse+validate generated features), `Get-GenAICommonPrefix` (Tab LCP).
-- `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (colorized streaming on by
-  default; Up/Down input history persisted across sessions; arrow-key/Home/End editing). `/stream`
-  toggles streaming; `/model` shows or switches the active model.
+  `Test-GenAIFeatureBody` (parse+validate generated features), `Get-GenAICommonPrefix` (Tab LCP),
+  `Show-GenAIBanner` + `Format-GenAIBanner` + `Test-GenAIColorSupported` (static colourized startup
+  banner with the [~_~] mascot; 4-bit ANSI via `[char]27`, pure-ASCII source, plain-text fallback).
+- `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
+  banner; colorized streaming on by default; Up/Down input history persisted across sessions;
+  arrow-key/Home/End editing). The banner is colour-gated by `Test-GenAIColorSupported` and falls back
+  to plain text on hosts without VT support or when `$env:POWERGENAI_NOCOLOR` is set. `/stream` toggles
+  streaming; `/model` shows or switches the active model.
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a

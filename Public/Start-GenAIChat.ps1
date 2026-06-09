@@ -23,15 +23,9 @@
         [bool]$PersistHistory = $true
     )
 
-    Clear-Host
-    Write-Host ""
-    Write-Host "  [~_~]  " -ForegroundColor Red -NoNewline
-    Write-Host "  PowerGenAI v1.1.0 (Modular)" -ForegroundColor White
-    Write-Host "  /| |\  " -ForegroundColor Red -NoNewline
-    Write-Host "  Model: $Model" -ForegroundColor DarkGray
-    Write-Host "  /   \  " -ForegroundColor Red -NoNewline
-    Write-Host "  Path: $PWD" -ForegroundColor DarkGray
-    Write-Host ""
+    # Static, colourized startup banner (plain text on hosts without VT support or when
+    # $env:POWERGENAI_NOCOLOR is set). See Private\Show-GenAIBanner.ps1.
+    Show-GenAIBanner -Model $Model
 
     $script:genAIChatHistory = @()
     # Session input-line history for Up/Down recall; persisted across sessions when -PersistHistory.

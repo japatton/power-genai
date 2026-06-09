@@ -10,6 +10,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             $script:q.Enqueue('!Get-Date'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
             Mock Clear-Host { }
+            Mock Show-GenAIBanner { }
             Mock Write-Host { }
             Mock Invoke-GenAINativeCommand { }
             Mock Invoke-GenAIRestCall { }
@@ -28,6 +29,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             $script:q.Enqueue('hello there'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
             Mock Clear-Host { }
+            Mock Show-GenAIBanner { }
             Mock Write-Host { }
             Mock Format-AIResponse { }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'hi back' }
@@ -47,6 +49,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             $script:q.Enqueue('will fail'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
             Mock Clear-Host { }
+            Mock Show-GenAIBanner { }
             Mock Write-Host { }
             Mock Invoke-GenAIRestCall { throw 'gateway down' }
 
@@ -62,6 +65,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             $script:q.Enqueue('/models'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
             Mock Clear-Host { }
+            Mock Show-GenAIBanner { }
             Mock Write-Host { }
             Mock Get-GenAIModels { }
             Mock Invoke-GenAIRestCall { }
@@ -82,6 +86,7 @@ Describe 'Start-GenAIChat streaming' {
             $script:q.Enqueue('hello'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
             Mock Clear-Host { }
+            Mock Show-GenAIBanner { }
             Mock Write-Host { }
             Mock Invoke-GenAIStreamCall { 'streamed reply' }
             Mock Invoke-GenAIRestCall { }
@@ -101,6 +106,7 @@ Describe 'Start-GenAIChat streaming' {
             $script:q.Enqueue('hello'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
             Mock Clear-Host { }
+            Mock Show-GenAIBanner { }
             Mock Write-Host { }
             Mock Format-AIResponse { }
             Mock Invoke-GenAIStreamCall { throw 'no stream' }
