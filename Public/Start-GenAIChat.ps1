@@ -39,6 +39,8 @@
     }
     $script:genAIStreamEnabled = $Stream
     $script:genAIActiveModel = $Model   # live model; /model switches it mid-session
+    $script:genAIShowTokens = $false    # /tokens toggles per-reply token usage display
+    $script:genAILastUsage = $null
 
     while ($true) {
         $width = 80
@@ -96,7 +98,9 @@
                 try {
                     if ($cmdInfo.Type -eq "Prompt") {
                         # Prompt commands return a string; feed it into the AI stream below.
+                        # An empty return means the command opted out (e.g. /retry with nothing to retry).
                         $userInput = & $cmdInfo.Action $cmdArgs
+                        if ([string]::IsNullOrWhiteSpace($userInput)) { continue }
                         Write-Host "`n• Processing /$cmdName and sending to AI..." -ForegroundColor Cyan
                     } else {
                         # Action commands run for display/side effects. Pipe to Out-Host so
@@ -123,6 +127,7 @@
         # Bound what we SEND to fit the context window; the full history stays in $script:genAIChatHistory.
         $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens $MaxHistoryTokens)
         $body = @{ model = $script:genAIActiveModel; messages = $sendMessages }
+        $script:genAILastUsage = $null
 
         # Stream the reply when enabled; on any streaming failure, fall back to a buffered request.
         $aiText   = $null
@@ -132,7 +137,7 @@
                 Write-Host "• " -ForegroundColor White -NoNewline
                 $script:genAIStreamBuf = ''
                 $script:genAIStreamInCode = $false
-                $aiText = Invoke-GenAIStreamCall -Endpoint "chat/completions" -Body $body -OnChunk {
+                $aiText = Invoke-GenAIStreamCall -Endpoint "chat/completions" -Body $body -IncludeUsage:$script:genAIShowTokens -OnChunk {
                     param($t)
                     $script:genAIStreamBuf += $t
                     while ($script:genAIStreamBuf.Contains("`n")) {
@@ -172,6 +177,7 @@
 
             if ($response -and $response.choices) {
                 $aiText = $response.choices[0].message.content
+                if ($null -ne $response.usage) { $script:genAILastUsage = $response.usage }
                 Write-Host "• " -ForegroundColor White -NoNewline
                 Format-AIResponse -Text $aiText
             } else {
@@ -183,6 +189,10 @@
         # Commit both turns only on success (either path).
         if ($null -ne $aiText) {
             $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
+            if ($script:genAIShowTokens) {
+                $usageLine = Format-GenAITokenUsage -Usage $script:genAILastUsage
+                if ($usageLine) { Write-Host ("  " + $usageLine) -ForegroundColor DarkGray }
+            }
         }
     }
 }
@@ -191,4 +201,10 @@ Register-GenAISlashCommand -Name 'stream' -Description 'Toggle streaming respons
     $script:genAIStreamEnabled = -not $script:genAIStreamEnabled
     $state = if ($script:genAIStreamEnabled) { 'ON' } else { 'OFF' }
     Write-Host ("`n• Streaming is now " + $state + ".`n") -ForegroundColor Cyan
+}
+
+Register-GenAISlashCommand -Name 'tokens' -Description 'Toggle showing token usage after each reply' -Type 'Action' -Action {
+    $script:genAIShowTokens = -not $script:genAIShowTokens
+    $state = if ($script:genAIShowTokens) { 'ON' } else { 'OFF' }
+    Write-Host ("`n• Token usage display is now " + $state + ".`n") -ForegroundColor Cyan
 }

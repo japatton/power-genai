@@ -18,6 +18,10 @@ function Invoke-GenAIStreamCall {
         Raw hashtable payload. A stream=$true copy is sent; the caller's hashtable is not mutated.
     .PARAMETER OnChunk
         Scriptblock invoked as & $OnChunk $text for each non-empty text delta (e.g. to Write-Host it).
+    .PARAMETER IncludeUsage
+        Request a final usage chunk (stream_options.include_usage). When seen, the usage object is
+        stashed in $script:genAILastUsage for the caller to display. Opt-in: some gateways reject the
+        field, so it is omitted by default and the buffered fallback still provides usage.
     .NOTES
         Windows PowerShell 5.1. Private (not exported). IL5: internal gateway only, same as Invoke-GenAIRestCall.
     #>
@@ -25,7 +29,8 @@ function Invoke-GenAIStreamCall {
     param(
         [string]$Endpoint = 'chat/completions',
         [hashtable]$Body,
-        [scriptblock]$OnChunk
+        [scriptblock]$OnChunk,
+        [switch]$IncludeUsage
     )
 
     $apiKey = $env:GENAI_API_KEY
@@ -37,6 +42,9 @@ function Invoke-GenAIStreamCall {
     # Copy the body and enable streaming without mutating the caller's hashtable.
     $streamBody = @{} + $Body
     $streamBody.stream = $true
+    # Opt-in: ask for a final usage chunk. Kept off by default so an unknown field can't break the
+    # stream; the buffered fallback still yields usage if the gateway rejects this.
+    if ($IncludeUsage) { $streamBody['stream_options'] = @{ include_usage = $true } }
     $json  = $streamBody | ConvertTo-Json -Depth 10
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
 
@@ -61,6 +69,7 @@ function Invoke-GenAIStreamCall {
         while (-not $reader.EndOfStream) {
             $line  = $reader.ReadLine()
             $chunk = ConvertFrom-GenAIStreamChunk -Line $line
+            if ($null -ne $chunk.Usage) { $script:genAILastUsage = $chunk.Usage }
             if ($chunk.Done) { break }
             if ($chunk.Text) {
                 [void]$sb.Append($chunk.Text)

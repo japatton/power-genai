@@ -36,7 +36,11 @@
         $sb = [scriptblock]::Create($scriptContent)
         . $sb
     }
-    
+
+    # Re-discover SKILL.md skill packs (skills are folder-driven, not self-registering Public files).
+    $script:GenAISkills = @{}
+    Import-GenAISkill -BuiltinPath (Join-Path $moduleRoot 'Skills')
+
     Write-Host "• Hot-Reload complete! Type /help to see your new commands.`n" -ForegroundColor Green
 }
 

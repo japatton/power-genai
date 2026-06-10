@@ -12,6 +12,8 @@
 
 # Initialize the global command registry
 $script:GenAISlashCommands = @{}
+# Initialize the skills table (name -> parsed SKILL.md), populated by Import-GenAISkill below.
+$script:GenAISkills = @{}
 
 # Load Private Functions First (Includes the Registrar)
 $private = Get-ChildItem -Path "$PSScriptRoot\Private\*.ps1"
@@ -26,5 +28,8 @@ Register-GenAISlashCommand -Name "clear" -Description "Wipe current conversation
     $script:genAIChatHistory = @()
     Write-Host "`n• History cleared.`n" -ForegroundColor Yellow
 }
+
+# Discover and register SKILL.md skill packs (built-in Skills\ + per-user %APPDATA%\PowerGenAI\Skills\).
+Import-GenAISkill -BuiltinPath (Join-Path $PSScriptRoot 'Skills')
 
 Export-ModuleMember -Function $public.BaseName

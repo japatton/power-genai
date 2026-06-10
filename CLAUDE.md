@@ -34,17 +34,31 @@ PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL
   redaction + triage/text prompt builders), `Get-GenAIActionFunction` (AST-resolve a command's backing function, for /man),
   `Test-GenAIFeatureBody` (parse+validate generated features), `Get-GenAICommonPrefix` (Tab LCP),
   `Show-GenAIBanner` + `Format-GenAIBanner` + `Test-GenAIColorSupported` (static colourized startup
-  banner with the [~_~] mascot; 4-bit ANSI via `[char]27`, pure-ASCII source, plain-text fallback).
+  banner with the [~_~] mascot; 4-bit ANSI via `[char]27`, pure-ASCII source, plain-text fallback),
+  `ConvertFrom-GenAISkillFile` + `Get-GenAISkillContext` + `Get-GenAISkillPrompt` + `Import-GenAISkill`
+  (SKILL.md skills: parse frontmatter+body, gather allowlisted read-only context, compose the prompt,
+  register each skill as a 'Prompt' slash command), `Get-GenAIConversationPath` (saved-chat dir),
+  `Format-GenAITokenUsage` (token-usage line), `Resolve-GenAILineContinuation` (multi-line backslash
+  continuation, pure).
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing). The banner is colour-gated by `Test-GenAIColorSupported` and falls back
   to plain text on hosts without VT support or when `$env:POWERGENAI_NOCOLOR` is set. `/stream` toggles
-  streaming; `/model` shows or switches the active model.
+  streaming; `/model` shows or switches the active model; `/save`/`/load`/`/conversations` persist and
+  restore a chat; `/retry` regenerates the last reply; `/tokens` toggles per-reply token usage; and an
+  input line ending in `\` continues onto the next (multi-line).
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a
   command without running it), `/explain-error` (last error or pasted text), `/summarize-log <path>`,
   `/man <cmd>` (print a command's CBH).
+- Skills (Claude-Code-style prompt packs): `SKILL.md` files (frontmatter `name`/`description`/optional
+  `context` + an instruction body) under `Skills\<name>\SKILL.md` (built-in) and
+  `%APPDATA%\PowerGenAI\Skills\` (user). `Import-GenAISkill` auto-registers each as a `/<name>` Prompt
+  command (sent prompt = body + allowlisted read-only `context` + user input, secrets redacted); `/skills`
+  lists them. Built-ins: `/code-review`, `/commit-msg` (staged diff), `/readme` (repo tree). Re-loaded by
+  `/reload`. A skill never runs arbitrary commands - `context` is a fixed safe allowlist
+  (`git-diff-staged`/`git-diff`/`git-status`/`repo-tree`/`none`).
 - Dispatcher: `Start-GenAIChat` routes `!` / `/run` to local PowerShell; `/cmd` to the registry
   lookup; anything else to the gateway — streamed token-by-token, with a buffered fallback, and the
   outbound history bounded by `Limit-GenAIHistory`.
@@ -74,6 +88,7 @@ Import-Module Pester -MinimumVersion 5.0; Invoke-Pester -Path ./tests/Module.Tes
 
 ## Deploy boundary (IL5)
 
-Only these ship to an IL5 box: `PowerGenAI.psd1`, `PowerGenAI.psm1`, `Public\`, `Private\`.
-Everything else (`build.ps1`, `tests/`, `.forgejo/`, `PSScriptAnalyzerSettings.psd1`, `docs/`,
-`CLAUDE.md`) is **dev-only** and must not be copied to the deployment target.
+Only these ship to an IL5 box: `PowerGenAI.psd1`, `PowerGenAI.psm1`, `Public\`, `Private\`, `Skills\`
+(the built-in SKILL.md prompt packs). Everything else (`build.ps1`, `tests/`, `.forgejo/`,
+`PSScriptAnalyzerSettings.psd1`, `docs/`, `CLAUDE.md`) is **dev-only** and must not be copied to the
+deployment target.

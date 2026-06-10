@@ -17,7 +17,7 @@ function ConvertFrom-GenAIStreamChunk {
     [CmdletBinding()]
     param([string]$Line)
 
-    $result = @{ Done = $false; Text = '' }
+    $result = @{ Done = $false; Text = ''; Usage = $null }
     if ([string]::IsNullOrWhiteSpace($Line)) { return $result }
 
     $trimmed = $Line.Trim()
@@ -30,6 +30,8 @@ function ConvertFrom-GenAIStreamChunk {
         $obj = $payload | ConvertFrom-Json
         $delta = $obj.choices[0].delta.content
         if ($null -ne $delta) { $result.Text = [string]$delta }
+        # The final chunk (when stream_options.include_usage was requested) carries usage and no delta.
+        if ($null -ne $obj.usage) { $result.Usage = $obj.usage }
     } catch {
         # Malformed/partial chunk - leave Text empty rather than throwing mid-stream.
         Write-Verbose ("Skipping unparseable stream chunk: " + $_.Exception.Message)
