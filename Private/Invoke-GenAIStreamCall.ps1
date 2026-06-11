@@ -4,7 +4,7 @@ function Invoke-GenAIStreamCall {
         Streams a chat completion from the genai.mil gateway, invoking a callback per text chunk.
     .DESCRIPTION
         The streaming counterpart to Invoke-GenAIRestCall. Sends the body with stream=$true to the
-        SAME internal gateway (https://api.genai.mil/v1/...), Bearer auth, TLS 1.2, then reads the
+        SAME internal gateway (https://api.genai.mil/v1/...), Bearer auth, then reads the
         Server-Sent-Events response incrementally via HttpWebRequest. Each line is parsed by
         ConvertFrom-GenAIStreamChunk; the new text from each chunk is passed to -OnChunk (for live
         display) and accumulated. Returns the full accumulated text.
@@ -23,7 +23,7 @@ function Invoke-GenAIStreamCall {
         stashed in $script:genAILastUsage for the caller to display. Opt-in: some gateways reject the
         field, so it is omitted by default and the buffered fallback still provides usage.
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). IL5: internal gateway only, same as Invoke-GenAIRestCall.
+        PowerShell 7.6+. Private (not exported). IL5: internal gateway only, same as Invoke-GenAIRestCall.
     #>
     [CmdletBinding()]
     param(
@@ -36,8 +36,6 @@ function Invoke-GenAIStreamCall {
     $apiKey = $env:GENAI_API_KEY
     if (-not $apiKey) { $apiKey = $env:GEMINI_API_KEY }
     if (-not $apiKey) { throw "Set GENAI_API_KEY (or legacy GEMINI_API_KEY) environment variable." }
-
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
     # Copy the body and enable streaming without mutating the caller's hashtable.
     $streamBody = @{} + $Body

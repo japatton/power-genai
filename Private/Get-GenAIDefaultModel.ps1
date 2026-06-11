@@ -10,7 +10,7 @@
     .EXAMPLE
         $body = @{ model = (Get-GenAIDefaultModel); messages = @(@{ role='user'; content='hi' }) }
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). The value is a real genai.mil model id, not branding.
+        PowerShell 7.6+. Private (not exported). The value is a real genai.mil model id, not branding.
     #>
     'gemini-3.1-pro-preview'
 }

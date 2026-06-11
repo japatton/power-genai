@@ -12,7 +12,7 @@ function Get-GenAISystemInfo {
     .EXAMPLE
         /sysinfo
     .NOTES
-        Windows PowerShell 5.1. Registered as /sysinfo (Type 'Prompt'). Read-only collection.
+        PowerShell 7.6+. Registered as /sysinfo (Type 'Prompt'). Read-only collection.
     #>
     [CmdletBinding()]
     param([string]$CommandInput)

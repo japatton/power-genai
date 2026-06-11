@@ -12,7 +12,7 @@ function Get-GenAIProcessTriage {
     .EXAMPLE
         /triage-processes
     .NOTES
-        Windows PowerShell 5.1. Registered as /triage-processes (Type 'Prompt'). Sends host process
+        PowerShell 7.6+. Registered as /triage-processes (Type 'Prompt'). Sends host process
         telemetry to the internal gateway; collection is read-only.
     #>
     [CmdletBinding()]

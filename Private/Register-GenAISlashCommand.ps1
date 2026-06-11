@@ -17,7 +17,7 @@ function Register-GenAISlashCommand {
     .EXAMPLE
         Register-GenAISlashCommand -Name 'ping' -Description 'Ping a host' -Type 'Action' -Action { param($CommandInput) ... }
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     param (
         [Parameter(Mandatory=$true)][string]$Name,

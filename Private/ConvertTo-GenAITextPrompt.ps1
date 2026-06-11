@@ -16,7 +16,7 @@ function ConvertTo-GenAITextPrompt {
     .PARAMETER KeepTail
         Keep the last MaxChars instead of the first (useful for logs).
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     [CmdletBinding()]
     param(

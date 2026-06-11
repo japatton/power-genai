@@ -8,8 +8,8 @@ function Format-GenAIBanner {
         accessibility) only when -UseAnsi is set; otherwise the string is plain text for hosts
         without VT support.
 
-        The ESC character is produced with [char]27 (NOT the PS6+ `e shorthand) so the source file
-        stays pure ASCII and Windows PowerShell 5.1 parses it without needing a UTF-8 BOM.
+        The ESC character is produced with [char]27 (the `e shorthand also works under pwsh 7.6+
+        but [char]27 was used originally for PS 5.1 compatibility).
     .PARAMETER Model
         Active model id shown in the info block (truncated if very long).
     .PARAMETER Path
@@ -23,13 +23,13 @@ function Format-GenAIBanner {
     .EXAMPLE
         Format-GenAIBanner -Model (Get-GenAIDefaultModel) -Path 'C:\' -UseAnsi $true
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Pure: same inputs -> same string.
+        PowerShell 7.6+. Private (not exported). Pure: same inputs -> same string.
     #>
     [CmdletBinding()]
     param(
         [string]$Model = '',
         [string]$Path = '',
-        [string]$Version = '1.1.0',
+        [string]$Version = '2.0.0',
         [string]$Tagline = 'Secure DoD GenAI, right in your shell.',
         [bool]$UseAnsi = $false
     )
@@ -70,7 +70,7 @@ function Test-GenAIColorSupported {
     .EXAMPLE
         if (Test-GenAIColorSupported) { '<colour>' } else { '<plain>' }
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     [CmdletBinding()]
     param()
@@ -97,7 +97,7 @@ function Show-GenAIBanner {
     .EXAMPLE
         Show-GenAIBanner -Model (Get-GenAIDefaultModel)
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Called by Start-GenAIChat.
+        PowerShell 7.6+. Private (not exported). Called by Start-GenAIChat.
     #>
     [CmdletBinding()]
     param(
@@ -106,7 +106,10 @@ function Show-GenAIBanner {
 
     Clear-Host
     $useAnsi = Test-GenAIColorSupported
+    $ver = '2.0.0'
+    $moduleInfo = Get-Module PowerGenAI
+    if ($moduleInfo -and $moduleInfo.Version) { $ver = $moduleInfo.Version.ToString() }
     Write-Host ''
-    Write-Host (Format-GenAIBanner -Model $Model -Path (Get-Location).Path -UseAnsi $useAnsi)
+    Write-Host (Format-GenAIBanner -Model $Model -Path (Get-Location).Path -Version $ver -UseAnsi $useAnsi)
     Write-Host ''
 }

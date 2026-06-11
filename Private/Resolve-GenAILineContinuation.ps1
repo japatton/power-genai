@@ -12,7 +12,7 @@ function Resolve-GenAILineContinuation {
     .EXAMPLE
         $r = Resolve-GenAILineContinuation -Line 'first part\'   # -> Continues=$true, Text='first part'
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Pure: same input -> same result.
+        PowerShell 7.6+. Private (not exported). Pure: same input -> same result.
     #>
     [CmdletBinding()]
     param([AllowEmptyString()][AllowNull()][string]$Line)

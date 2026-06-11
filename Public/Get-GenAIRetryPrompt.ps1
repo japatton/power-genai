@@ -12,7 +12,7 @@
     .EXAMPLE
         /retry
     .NOTES
-        Windows PowerShell 5.1. Registered as /retry (Type 'Prompt').
+        PowerShell 7.6+. Registered as /retry (Type 'Prompt').
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'CommandInput', Justification = '/retry takes no argument; the parameter is kept for slash-command signature compatibility.')]
     [CmdletBinding()]

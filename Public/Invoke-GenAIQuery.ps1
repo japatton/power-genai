@@ -12,7 +12,7 @@
     .EXAMPLE
         Invoke-GenAIQuery -Prompt "Summarize TLS 1.3 in two sentences."
     .NOTES
-        Windows PowerShell 5.1. Public helper (not slash-registered).
+        PowerShell 7.6+. Public helper (not slash-registered).
     #>
     param ([string]$Prompt, [string]$Model = (Get-GenAIDefaultModel))
     $body = @{ model = $Model; messages = @( @{ role = "user"; content = $Prompt } ) }

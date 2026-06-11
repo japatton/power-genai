@@ -1,11 +1,12 @@
 # CLAUDE.md — PowerGenAI
 
-PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL) for the DoD
+PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for the DoD
 `api.genai.mil` OpenAI-compatible gateway. Quick start: `Import-Module PowerGenAI; Start-GenAIChat`.
 
 ## Golden rules (do not violate)
 
-1. **PowerShell 5.1 only.** No PS7 syntax (`??`, `?:`, ternary, `-Parallel`, `clean {}` blocks).
+1. **PowerShell 7.6+ (pwsh) only.** The manifest enforces it; import under Windows PowerShell 5.1
+   fails fast. Modern syntax (`??`, `?.`, ternary) is welcome.
 2. **One gateway path.** Every AI call goes through `Invoke-GenAIRestCall` (Private). Pass a **raw
    hashtable** to `-Body` — it serializes; never `ConvertTo-Json` yourself. Never call an external
    AI endpoint (no `googleapis.com`, no `api.openai.com`).
@@ -19,10 +20,8 @@ PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL
    `response_format` (probed once per session, fence fallback) with temperature 0.2/max_tokens 4000;
    generated commands can be Action or Prompt type; `--example <cmd>` injects a reference command.
    `/run` and `!` execute **human-typed input only** — never pipe model output into them.
-6. **File encoding:** any `.ps1`/`.psm1` that contains non-ASCII characters (e.g. the bullets/dashes
-   used in console output) MUST be saved as **UTF-8 with a BOM**. Windows PowerShell 5.1 reads
-   BOM-less scripts as ANSI and mis-parses non-ASCII (a parse error can break the whole module
-   import). The `tests/Encoding.Tests.ps1` guard enforces this in CI.
+6. **File encoding:** UTF-8; BOM optional (pwsh reads BOM-less UTF-8 natively). Existing BOMs are
+   harmless - do not churn them.
 
 ## Architecture
 
@@ -38,7 +37,7 @@ PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL
   redaction + triage/text prompt builders), `Get-GenAIActionFunction` (AST-resolve a command's backing function, for /man),
   `Test-GenAIFeatureBody` (parse+validate generated features), `Get-GenAICommonPrefix` (Tab LCP),
   `Show-GenAIBanner` + `Format-GenAIBanner` + `Test-GenAIColorSupported` (static colourized startup
-  banner with the [~_~] mascot; 4-bit ANSI via `[char]27`, pure-ASCII source, plain-text fallback),
+  banner with the [~_~] mascot; 4-bit ANSI via `[char]27`, plain-text fallback),
   `ConvertFrom-GenAISkillFile` + `Get-GenAISkillContext` + `Get-GenAISkillPrompt` + `Import-GenAISkill`
   (SKILL.md skills: parse frontmatter+body, gather allowlisted read-only context, compose the prompt,
   register each skill as a 'Prompt' slash command), `Get-GenAIConversationPath` (saved-chat dir),
@@ -80,10 +79,13 @@ PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL
 ./build.ps1 -Task CI          # Bootstrap + Lint + Test (what the workflow runs)
 ```
 
-Run a single test file:
+`build.ps1` re-executes itself under pwsh when launched from Windows PowerShell; Bootstrap installs
+Pester/PSScriptAnalyzer into pwsh's module scope.
+
+Run a single test file (under pwsh):
 
 ```powershell
-Import-Module Pester -MinimumVersion 5.0; Invoke-Pester -Path ./tests/Module.Tests.ps1 -Output Detailed
+pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0; Invoke-Pester -Path ./tests/Module.Tests.ps1 -Output Detailed"
 ```
 
 ## Test conventions

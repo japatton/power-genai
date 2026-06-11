@@ -12,7 +12,7 @@ function Invoke-GenAICommandVet {
     .EXAMPLE
         /vet-command Remove-Item C:\Data -Recurse -Force
     .NOTES
-        Windows PowerShell 5.1. Registered as /vet-command (Type 'Prompt'). Never executes the input.
+        PowerShell 7.6+. Registered as /vet-command (Type 'Prompt'). Never executes the input.
     #>
     [CmdletBinding()]
     param([string]$CommandInput)

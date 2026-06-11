@@ -7,7 +7,7 @@ function Get-GenAIModels {
     .EXAMPLE
         Get-GenAIModels
     .NOTES
-        Windows PowerShell 5.1. Registered as the /models slash command.
+        PowerShell 7.6+. Registered as the /models slash command.
     #>
     $response = Invoke-GenAIRestCall -Endpoint "models" -Method "Get"
     if ($response.data) {

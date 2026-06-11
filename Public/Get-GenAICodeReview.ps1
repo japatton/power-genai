@@ -10,7 +10,7 @@ function Get-GenAICodeReview {
     .EXAMPLE
         Get-GenAICodeReview -FilePath .\Public\Start-GenAIChat.ps1
     .NOTES
-        Windows PowerShell 5.1. Registered as the /review slash command (Type 'Prompt').
+        PowerShell 7.6+. Registered as the /review slash command (Type 'Prompt').
     #>
     param ([Parameter(Mandatory=$true)][string]$FilePath)
     if (-not (Test-Path $FilePath)) { throw "File not found: $FilePath" }

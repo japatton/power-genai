@@ -7,7 +7,7 @@
     registers the built-in /clear command, and exports the Public functions. Imported via the
     PowerGenAI.psd1 manifest.
 .NOTES
-    Windows PowerShell 5.1. Talks to the DoD genai.mil OpenAI-compatible gateway. See README.md.
+    PowerShell 7.6+. Talks to the DoD genai.mil OpenAI-compatible gateway. See README.md.
 #>
 
 # Initialize the global command registry

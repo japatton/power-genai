@@ -15,7 +15,7 @@ function global:Convert-PDFtoMD {
     .EXAMPLE
         Convert-PDFtoMD -FolderPath .\reports -OutputMarkdown .\summary.md
     .NOTES
-        Windows PowerShell 5.1. Registered as the /analyze-pdfs slash command. Requires Microsoft Word installed.
+        PowerShell 7.6+. Registered as the /analyze-pdfs slash command. Requires Microsoft Word installed.
     #>
     [CmdletBinding()]
     param (

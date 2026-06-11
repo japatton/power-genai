@@ -12,7 +12,7 @@ function Show-GenAICommandHelp {
     .EXAMPLE
         /man triage-processes
     .NOTES
-        Windows PowerShell 5.1. Registered as /man (Type 'Action'). Local only - no gateway call.
+        PowerShell 7.6+. Registered as /man (Type 'Action'). Local only - no gateway call.
     #>
     [CmdletBinding()]
     param([string]$CommandInput)

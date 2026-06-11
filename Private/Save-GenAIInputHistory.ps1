@@ -12,7 +12,7 @@ function Save-GenAIInputHistory {
     .PARAMETER Max
         Maximum number of most-recent entries to keep (default 500).
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     [CmdletBinding()]
     param([string]$Path, [string[]]$History = @(), [int]$Max = 500)

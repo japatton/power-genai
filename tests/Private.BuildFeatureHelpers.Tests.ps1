@@ -67,6 +67,34 @@ Describe 'Get-GenAIGatewayErrorHint' {
             (Get-GenAIGatewayErrorHint -StatusCode 429).RetryAfterSeconds | Should -Be 0
         }
     }
+    It 'extracts status and Retry-After from a WebException-shaped error record' {
+        InModuleScope PowerGenAI {
+            $resp = [pscustomobject]@{ StatusCode = 429; Headers = @{ 'Retry-After' = '7' } }
+            $ex = [System.Exception]::new('429 too many') | Add-Member -NotePropertyName Response -NotePropertyValue $resp -PassThru
+            $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'id', 'NotSpecified', $null)
+            $h = Get-GenAIGatewayErrorHint -ErrorRecord $rec
+            $h.Status | Should -Be 429
+            $h.RetryAfterSeconds | Should -Be 7
+        }
+    }
+    It 'extracts status and Retry-After from an HttpResponseException-shaped error record (PS7 Invoke-RestMethod)' {
+        InModuleScope PowerGenAI {
+            $headers = [pscustomobject]@{ RetryAfter = [pscustomobject]@{ Delta = [timespan]::FromSeconds(9) } }
+            $resp = [pscustomobject]@{ StatusCode = 429; Headers = $headers }
+            $ex = [System.Exception]::new('Response status code does not indicate success: 429') | Add-Member -NotePropertyName Response -NotePropertyValue $resp -PassThru
+            $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'id', 'NotSpecified', $null)
+            $h = Get-GenAIGatewayErrorHint -ErrorRecord $rec
+            $h.Status | Should -Be 429
+            $h.RetryAfterSeconds | Should -Be 9
+        }
+    }
+    It 'degrades to the message when the exception has no response' {
+        InModuleScope PowerGenAI {
+            $ex = [System.Exception]::new('plain transport boom')
+            $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'id', 'NotSpecified', $null)
+            (Get-GenAIGatewayErrorHint -ErrorRecord $rec).Hint | Should -Match 'plain transport boom'
+        }
+    }
 }
 
 Describe 'Test-GenAIJsonModeSupport' {

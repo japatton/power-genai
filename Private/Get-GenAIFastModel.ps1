@@ -9,7 +9,7 @@ function global:Get-GenAIFastModel {
     .EXAMPLE
         $model = Get-GenAIFastModel
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
         Declared global: like Get-GenAIDefaultModel so generated global-scope features resolve it.
     #>
     [CmdletBinding()]

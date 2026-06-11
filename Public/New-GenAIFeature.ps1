@@ -15,7 +15,7 @@
     .EXAMPLE
         New-GenAIFeature -Description "show the current weather for a city via the gateway"
     .NOTES
-        Windows PowerShell 5.1. Registered as the /buildfeature slash command. IL5 governance: keeps
+        PowerShell 7.6+. Registered as the /buildfeature slash command. IL5 governance: keeps
         a human confirm-before-save gate and an append-only JSONL audit log
         (<ModuleBase>\Logs\buildfeature-audit.jsonl) — do not remove these.
     #>
@@ -93,7 +93,7 @@
 
     # Mode-dependent prompt assembly: the contract core + STARK API card + format contract + worked example.
     $contractCore = @'
-You are a Windows PowerShell 5.1 engineer writing ONE feature for an existing CLI.
+You are a PowerShell 7 (pwsh) engineer writing ONE feature for an existing CLI.
 
 You write ONLY the BODY of a function. The CLI supplies the function wrapper, the parameter
 block, and the slash-command registration. Do NOT write a function declaration, a param()
@@ -104,8 +104,8 @@ Contract:
 - Your code runs inside a function that already declares:  param([string]$CommandInput)
 - $CommandInput is the user's argument string and may be empty. Handle the empty case.
 - Show results by writing them (Write-Host, or just emit a string/object). Output is shown.
-- Windows PowerShell 5.1 only. No ??, no ?., no ternary operators.
-- Use ONLY commands that exist in stock Windows PowerShell 5.1 (or this CLI's documented
+- PowerShell 7 (pwsh). Modern syntax (??, ?., ternary) is allowed.
+- Use ONLY commands that exist in PowerShell 7 (pwsh) on Windows (or this CLI's documented
   gateway helper). Double-check parameter names - invalid parameters fail validation.
 - Do NOT write comment-based help (a <# ... #> block) or function header comments; the CLI adds help.
 '@

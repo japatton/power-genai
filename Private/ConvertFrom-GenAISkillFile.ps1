@@ -12,7 +12,7 @@ function ConvertFrom-GenAISkillFile {
     .EXAMPLE
         $skill = ConvertFrom-GenAISkillFile -Content (Get-Content .\Skills\readme\SKILL.md -Raw)
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Pure: same input -> same result.
+        PowerShell 7.6+. Private (not exported). Pure: same input -> same result.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$Content)

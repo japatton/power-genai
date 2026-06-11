@@ -13,7 +13,7 @@ function Get-GenAILineColor {
     .PARAMETER InCodeBlock
         Whether the previous line left us inside a fenced code block.
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     [CmdletBinding()]
     param([string]$Line, [bool]$InCodeBlock)

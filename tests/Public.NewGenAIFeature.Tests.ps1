@@ -139,6 +139,26 @@ Describe '/buildfeature end-to-end' {
             (Get-Content (Join-Path $Tmp 'Logs\buildfeature-audit.jsonl') -Raw | ConvertFrom-Json).jsonMode | Should -BeFalse
         }
     }
+    It 'sends a PowerShell 7 contract with no 5.1 references in the system prompt' {
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $f = [string]([char]96) * 3
+            $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Get-GenAIFeatureCritique { @() }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
+            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+
+            New-GenAIFeature -Description 'greet'
+
+            Should -Invoke Invoke-GenAIRestCall -ParameterFilter {
+                $Body.messages[0].content -match 'PowerShell 7' -and
+                $Body.messages[0].content -notmatch 'Windows PowerShell 5\.1'
+            }
+        }
+    }
     It 'runs one critique revision then saves, recording critiqueIssues' {
         $tmp = $script:tmp
         InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {

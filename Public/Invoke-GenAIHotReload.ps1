@@ -9,7 +9,7 @@
     .EXAMPLE
         Invoke-GenAIHotReload
     .NOTES
-        Windows PowerShell 5.1. Registered as the /reload slash command. Paths come from
+        PowerShell 7.6+. Registered as the /reload slash command. Paths come from
         (Get-Module PowerGenAI).ModuleBase, which survives reload.
     #>
     $module = Get-Module PowerGenAI

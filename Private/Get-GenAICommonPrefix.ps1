@@ -11,7 +11,7 @@ function Get-GenAICommonPrefix {
     .EXAMPLE
         Get-GenAICommonPrefix @('models','model','mode')   # -> 'mode'
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     param([string[]]$Items)
     if (-not $Items -or $Items.Count -eq 0) { return '' }

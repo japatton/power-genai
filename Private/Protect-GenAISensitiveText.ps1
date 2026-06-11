@@ -10,7 +10,7 @@ function Protect-GenAISensitiveText {
     .PARAMETER Text
         The text to scrub.
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     [CmdletBinding()]
     param([string]$Text)

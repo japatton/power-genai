@@ -11,7 +11,7 @@
     .EXAMPLE
         Set-GenAIModel -CommandInput 'gemini-3.1-pro-preview'
     .NOTES
-        Windows PowerShell 5.1. Registered as the /model slash command. The active model lives in
+        PowerShell 7.6+. Registered as the /model slash command. The active model lives in
         $script:genAIActiveModel, seeded by Start-GenAIChat from its -Model parameter.
     #>
     [CmdletBinding()]

@@ -13,7 +13,7 @@
     .EXAMPLE
         /conversations
     .NOTES
-        Windows PowerShell 5.1. Registered as /load and /conversations.
+        PowerShell 7.6+. Registered as /load and /conversations.
     #>
     [CmdletBinding()]
     param([string]$CommandInput)

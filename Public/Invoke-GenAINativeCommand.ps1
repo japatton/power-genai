@@ -11,7 +11,7 @@
     .EXAMPLE
         Invoke-GenAINativeCommand -CommandLine "Get-ChildItem -File"
     .NOTES
-        Windows PowerShell 5.1. SECURITY (IL5): only ever pass HUMAN-typed input — never feed
+        PowerShell 7.6+. SECURITY (IL5): only ever pass HUMAN-typed input — never feed
         model/AI output here, as that would turn prompt-injection into local code execution. Runs
         in this function's scope, so variable assignments do NOT persist between calls; use a real
         PowerShell session for stateful work.

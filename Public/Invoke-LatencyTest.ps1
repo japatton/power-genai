@@ -16,7 +16,7 @@ function global:Invoke-LatencyTest {
     .EXAMPLE
         '8.8.8.8','1.1.1.1' | Invoke-LatencyTest
     .NOTES
-        Windows PowerShell 5.1. Registered as the /ping slash command.
+        PowerShell 7.6+. Registered as the /ping slash command.
     #>
     [CmdletBinding()]
     param (

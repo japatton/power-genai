@@ -15,7 +15,7 @@ function Get-GenAIFeatureCritique {
     .EXAMPLE
         $issues = @(Get-GenAIFeatureCritique -Code $fullCode)
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
         Caller must pass non-empty -Code; an empty string throws at parameter binding, before
         the function's try/catch applies.
     #>
@@ -26,9 +26,9 @@ function Get-GenAIFeatureCritique {
     )
 
     $system = @'
-You are a strict Windows PowerShell 5.1 code reviewer. Review ONE generated feature file.
-Report ONLY runtime-breaking problems: commands that do not exist in Windows PowerShell 5.1,
-parameters that do not exist on the command, PowerShell 7-only syntax (??, ?., ternary),
+You are a strict PowerShell 7 code reviewer. Review ONE generated feature file.
+Report ONLY runtime-breaking problems: commands that do not exist in PowerShell 7 on Windows,
+parameters that do not exist on the command,
 unhandled empty input, misuse of Invoke-GenAIRestCall (its only parameters are -Endpoint,
 -Method, -Body; -Body takes a raw hashtable, never JSON text). Do NOT report style issues.
 Reply with EXACTLY one JSON object, no other text:

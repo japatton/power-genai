@@ -14,7 +14,7 @@ function Show-GenAISkill {
     .EXAMPLE
         /skills commit-msg
     .NOTES
-        Windows PowerShell 5.1. Registered as /skills (Type 'Action').
+        PowerShell 7.6+. Registered as /skills (Type 'Action').
     #>
     [CmdletBinding()]
     param([string]$CommandInput)

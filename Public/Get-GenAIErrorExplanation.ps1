@@ -13,7 +13,7 @@ function Get-GenAIErrorExplanation {
     .EXAMPLE
         /explain-error Cannot bind argument to parameter 'Path' because it is null.
     .NOTES
-        Windows PowerShell 5.1. Registered as /explain-error (Type 'Prompt').
+        PowerShell 7.6+. Registered as /explain-error (Type 'Prompt').
     #>
     [CmdletBinding()]
     param([string]$CommandInput)

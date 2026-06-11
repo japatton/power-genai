@@ -12,7 +12,7 @@ function Format-GenAITokenUsage {
     .EXAMPLE
         Format-GenAITokenUsage -Usage $response.usage
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Pure: same input -> same string.
+        PowerShell 7.6+. Private (not exported). Pure: same input -> same string.
     #>
     [CmdletBinding()]
     param($Usage)

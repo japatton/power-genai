@@ -13,7 +13,7 @@
     .EXAMPLE
         /save incident-triage
     .NOTES
-        Windows PowerShell 5.1. Registered as /save (Type 'Action'). Load with /load.
+        PowerShell 7.6+. Registered as /save (Type 'Action'). Load with /load.
     #>
     [CmdletBinding()]
     param([string]$CommandInput)

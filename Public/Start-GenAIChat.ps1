@@ -14,7 +14,7 @@
     .EXAMPLE
         Start-GenAIChat -Model 'gemini-3.1-pro-preview'
     .NOTES
-        Windows PowerShell 5.1. The module's exported entry point. Type /help inside the REPL.
+        PowerShell 7.6+. The module's exported entry point. Type /help inside the REPL.
     #>
     param (
         [string]$Model = (Get-GenAIDefaultModel),

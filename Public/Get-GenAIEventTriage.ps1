@@ -13,7 +13,7 @@ function Get-GenAIEventTriage {
     .EXAMPLE
         /triage-events
     .NOTES
-        Windows PowerShell 5.1. Registered as /triage-events (Type 'Prompt'). Read-only collection.
+        PowerShell 7.6+. Registered as /triage-events (Type 'Prompt'). Read-only collection.
     #>
     [CmdletBinding()]
     param([string]$CommandInput)

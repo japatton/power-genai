@@ -15,7 +15,7 @@ function Get-GenAISkillPrompt {
     .EXAMPLE
         $prompt = Get-GenAISkillPrompt -Skill $skill -UserInput 'focus on error handling'
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     [CmdletBinding()]
     param(

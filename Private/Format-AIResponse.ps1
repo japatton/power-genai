@@ -11,7 +11,7 @@ function Format-AIResponse {
     .EXAMPLE
         Format-AIResponse -Text $response.choices[0].message.content
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Per-line color logic lives in Get-GenAILineColor.
+        PowerShell 7.6+. Private (not exported). Per-line color logic lives in Get-GenAILineColor.
     #>
     param ([string]$Text)
     $lines = $Text -split "`r?`n"

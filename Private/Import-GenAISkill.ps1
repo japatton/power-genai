@@ -21,7 +21,7 @@ function Import-GenAISkill {
     .EXAMPLE
         Import-GenAISkill -BuiltinPath (Join-Path $PSScriptRoot 'Skills')
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). A skill whose name collides with an existing
+        PowerShell 7.6+. Private (not exported). A skill whose name collides with an existing
         command is skipped (built-ins are never clobbered).
     #>
     [CmdletBinding()]

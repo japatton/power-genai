@@ -5,6 +5,24 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# PowerGenAI targets PowerShell 7.6+ (see CLAUDE.md). When invoked from Windows PowerShell,
+# re-execute under pwsh so lint and tests run on the actual target runtime.
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    $pwshCmd = Get-Command pwsh -ErrorAction SilentlyContinue
+    if (-not $pwshCmd) {
+        $fallbackPwsh = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+        if (Test-Path $fallbackPwsh) { $pwshCmd = $fallbackPwsh }
+        else {
+            Write-Host 'PowerShell 7 (pwsh) is required: winget install Microsoft.PowerShell' -ForegroundColor Red
+            exit 1
+        }
+    }
+    & $pwshCmd -NoProfile -File $PSCommandPath -Task $Task
+    exit $LASTEXITCODE
+}
+Write-Host ("Runtime: PowerShell " + $PSVersionTable.PSVersion) -ForegroundColor DarkGray
+
 $repoRoot = $PSScriptRoot
 
 function Invoke-Bootstrap {

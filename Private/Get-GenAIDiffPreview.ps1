@@ -16,7 +16,7 @@ function Get-GenAIDiffPreview {
     .EXAMPLE
         Get-GenAIDiffPreview -OldText $old -NewText $new | ForEach-Object { Write-Host $_ }
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Pure: same input -> same output.
+        PowerShell 7.6+. Private (not exported). Pure: same input -> same output.
     #>
     [CmdletBinding()]
     param(

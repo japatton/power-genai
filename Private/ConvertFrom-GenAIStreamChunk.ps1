@@ -12,7 +12,7 @@ function ConvertFrom-GenAIStreamChunk {
     .PARAMETER Line
         One raw line from the event stream.
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Targets the OpenAI-style delta schema.
+        PowerShell 7.6+. Private (not exported). Targets the OpenAI-style delta schema.
     #>
     [CmdletBinding()]
     param([string]$Line)

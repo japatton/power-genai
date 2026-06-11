@@ -10,7 +10,7 @@ function Invoke-GenAIWebResearch {
     .EXAMPLE
         Invoke-GenAIWebResearch -Topic "PowerShell 5.1 module manifests"
     .NOTES
-        Windows PowerShell 5.1. Registered as the /research slash command (Type 'Prompt').
+        PowerShell 7.6+. Registered as the /research slash command (Type 'Prompt').
     #>
     param ([Parameter(Mandatory=$true)][string]$Topic)
     return "Act as an expert research assistant. Provide a highly detailed, structured summary on the latest information regarding: $Topic"

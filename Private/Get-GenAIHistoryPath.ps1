@@ -8,7 +8,7 @@ function Get-GenAIHistoryPath {
     .EXAMPLE
         $p = Get-GenAIHistoryPath
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     $base = $env:APPDATA
     if ([string]::IsNullOrWhiteSpace($base)) { $base = $env:USERPROFILE }

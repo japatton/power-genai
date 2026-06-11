@@ -22,7 +22,7 @@ function Step-GenAILineEditor {
     .PARAMETER CommandNames
         Registered slash-command names (without leading '/'), used for Tab completion.
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Pure: does not mutate the input State.
+        PowerShell 7.6+. Private (not exported). Pure: does not mutate the input State.
     #>
     [CmdletBinding()]
     param(

@@ -11,7 +11,7 @@ function Get-GenAILogSummary {
     .EXAMPLE
         /summarize-log C:\Logs\app.log
     .NOTES
-        Windows PowerShell 5.1. Registered as /summarize-log (Type 'Prompt'). Read-only.
+        PowerShell 7.6+. Registered as /summarize-log (Type 'Prompt'). Read-only.
     #>
     [CmdletBinding()]
     param([string]$CommandInput)

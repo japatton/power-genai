@@ -24,7 +24,7 @@ function Read-GenAILine {
     .EXAMPLE
         $line = Read-GenAILine -Prompt ">" -History $script:genAIInputHistory
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). Needs a real console host for the editor;
+        PowerShell 7.6+. Private (not exported). Needs a real console host for the editor;
         the editing logic itself lives in the testable Step-GenAILineEditor reducer.
     #>
     param(

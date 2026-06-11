@@ -10,7 +10,7 @@
     .EXAMPLE
         Set-GenAIContext -ContextDescription "I am a PowerShell developer working on an IL5 system."
     .NOTES
-        Windows PowerShell 5.1. Registered as the /context slash command.
+        PowerShell 7.6+. Registered as the /context slash command.
     #>
     param ([Parameter(Mandatory=$true)][string]$ContextDescription)
     if (-not $script:genAIChatHistory) { $script:genAIChatHistory = @() }

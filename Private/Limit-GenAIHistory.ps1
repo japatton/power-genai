@@ -18,7 +18,7 @@ function Limit-GenAIHistory {
     .EXAMPLE
         $send = Limit-GenAIHistory -Messages (@($history) + $newTurn) -MaxApproxTokens 12000
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     [CmdletBinding()]
     param(

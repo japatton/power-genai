@@ -13,7 +13,7 @@ function Get-GenAISkillContext {
     .EXAMPLE
         $ctx = Get-GenAISkillContext -Name 'git-diff-staged'
     .NOTES
-        Windows PowerShell 5.1. Private (not exported). The git/file collectors are thin and untested
+        PowerShell 7.6+. Private (not exported). The git/file collectors are thin and untested
         in CI (like the triage collectors); the allowlist dispatch itself is tested.
     #>
     [CmdletBinding()]

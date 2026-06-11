@@ -11,7 +11,7 @@ function Get-GenAIPersistenceTriage {
     .EXAMPLE
         /triage-persistence
     .NOTES
-        Windows PowerShell 5.1. Registered as /triage-persistence (Type 'Prompt'). Read-only collection.
+        PowerShell 7.6+. Registered as /triage-persistence (Type 'Prompt'). Read-only collection.
     #>
     [CmdletBinding()]
     param([string]$CommandInput)

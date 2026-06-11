@@ -10,7 +10,7 @@ function Get-GenAIActionFunction {
     .PARAMETER Action
         The command's Action scriptblock (from the slash-command registry).
     .NOTES
-        Windows PowerShell 5.1. Private (not exported).
+        PowerShell 7.6+. Private (not exported).
     #>
     [CmdletBinding()]
     param([scriptblock]$Action)

@@ -17,7 +17,7 @@ function global:Get-FileContent {
     .EXAMPLE
         Get-FileContent -SourceFolder .\src -OutputFile .\dump.txt
     .NOTES
-        Windows PowerShell 5.1. Registered as the /getfilecontent slash command. Uses a single
+        PowerShell 7.6+. Registered as the /getfilecontent slash command. Uses a single
         StreamWriter; the output path is resolved to an absolute path first (.NET CWD != $PWD).
     #>
     [CmdletBinding()]

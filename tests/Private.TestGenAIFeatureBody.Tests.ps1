@@ -206,41 +206,6 @@ Describe 'Test-GenAIFeatureBody' {
             @($v.Warnings | Where-Object { $_ -match 'STARK' }).Count | Should -Be 0
         }
     }
-    It 'warns on PS7-only operators in the body' {
-        InModuleScope PowerGenAI {
-            $f = [string]([char]96) * 3
-            $t = "COMMAND: x`nDESCRIPTION: d`n`n${f}powershell`n`$v = `$a ?? 'fallback'`n${f}"
-            $v = Test-GenAIFeatureBody -AiText $t -FeatureName 'Invoke-X' -Description 'd'
-            @($v.Warnings + $v.Issues | Where-Object { $_ -match '5\.1|PowerShell 7' }).Count | Should -BeGreaterThan 0
-        }
-    }
-    It 'does not fire the PS7 warning for ?? inside a string' {
-        InModuleScope PowerGenAI {
-            $f = [string]([char]96) * 3
-            $t = "COMMAND: x`nDESCRIPTION: d`n`n${f}powershell`nWrite-Host 'what?? really??'`n${f}"
-            $v = Test-GenAIFeatureBody -AiText $t -FeatureName 'Invoke-X' -Description 'd'
-            @($v.Warnings | Where-Object { $_ -match 'PowerShell 7' }).Count | Should -Be 0
-        }
-    }
-    It 'does not fire the PS7 warning for ?? inside a here-string' {
-        InModuleScope PowerGenAI {
-            $f = [string]([char]96) * 3
-            $hsOpen = "@'"
-            $hsClose = "'@"
-            $t = "COMMAND: x`nDESCRIPTION: d`n`n${f}powershell`n`$x = $hsOpen`nwhat?? really??`n$hsClose`nWrite-Host `$x`n${f}"
-            $v = Test-GenAIFeatureBody -AiText $t -FeatureName 'Invoke-X' -Description 'd'
-            @($v.Warnings | Where-Object { $_ -match 'PowerShell 7' }).Count | Should -Be 0
-        }
-    }
-    It 'warns on non-ASCII characters in the body' {
-        InModuleScope PowerGenAI {
-            $f = [string]([char]96) * 3
-            $em = [string][char]0x2014
-            $t = "COMMAND: x`nDESCRIPTION: d`n`n${f}powershell`nWrite-Host 'a${em}b'`n${f}"
-            $v = Test-GenAIFeatureBody -AiText $t -FeatureName 'Invoke-X' -Description 'd'
-            @($v.Warnings | Where-Object { $_ -match 'ASCII' }).Count | Should -BeGreaterThan 0
-        }
-    }
     It 'warns when a Prompt-type body also calls the gateway itself' {
         InModuleScope PowerGenAI {
             $env = '{"command":"s","description":"d","commandType":"Prompt","body":"$r = Invoke-GenAIRestCall -Endpoint \"chat/completions\" -Body @{model=(Get-GenAIDefaultModel);messages=@()}\nreturn $r"}'
