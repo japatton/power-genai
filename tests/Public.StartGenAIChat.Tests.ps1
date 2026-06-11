@@ -16,7 +16,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Invoke-GenAIRestCall { }
             Mock Invoke-GenAIStreamCall { }
 
-            Start-GenAIChat -Stream:$false -PersistHistory:$false
+            Start-GenAIChat -Stream:$false -PersistHistory:$false -Classic
 
             Should -Invoke Invoke-GenAINativeCommand -Times 1 -Exactly
             Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
@@ -34,7 +34,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Format-AIResponse { }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'hi back' }
 
-            Start-GenAIChat -Stream:$false -PersistHistory:$false
+            Start-GenAIChat -Stream:$false -PersistHistory:$false -Classic
 
             Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly
             $script:genAIChatHistory.Count | Should -Be 2
@@ -53,7 +53,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Write-Host { }
             Mock Invoke-GenAIRestCall { throw 'gateway down' }
 
-            Start-GenAIChat -Stream:$false -PersistHistory:$false
+            Start-GenAIChat -Stream:$false -PersistHistory:$false -Classic
 
             $script:genAIChatHistory.Count | Should -Be 0
         }
@@ -71,10 +71,44 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Invoke-GenAIRestCall { }
             Mock Invoke-GenAIStreamCall { }
 
-            Start-GenAIChat -Stream:$false -PersistHistory:$false
+            Start-GenAIChat -Stream:$false -PersistHistory:$false -Classic
 
             Should -Invoke Get-GenAIModels -Times 1 -Exactly
             Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
+        }
+    }
+
+    It 'auto-falls back to classic with a notice when the TUI cannot start' {
+        InModuleScope PowerGenAI {
+            $script:q = [System.Collections.Queue]::new()
+            $script:q.Enqueue('/exit')
+            Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
+            Mock Show-GenAIBanner { }
+            Mock Write-Host { }
+            Mock Test-GenAITuiSupported { $false }
+
+            Start-GenAIChat -Stream:$false -PersistHistory:$false
+
+            Should -Invoke Read-GenAILine -Times 1 -Exactly
+        }
+    }
+
+    It 'registers /classic and /copy commands' {
+        InModuleScope PowerGenAI {
+            $script:GenAISlashCommands.ContainsKey('classic') | Should -BeTrue
+            $script:GenAISlashCommands.ContainsKey('copy') | Should -BeTrue
+        }
+    }
+    It '/copy puts the last assistant reply on the clipboard' {
+        InModuleScope PowerGenAI {
+            $script:genAIChatHistory = @(
+                @{ role = 'user'; content = 'q' },
+                @{ role = 'assistant'; content = 'the answer' }
+            )
+            Mock Set-Clipboard { }
+            Mock Write-Host { }
+            & $script:GenAISlashCommands['copy'].Action ''
+            Should -Invoke Set-Clipboard -Times 1 -Exactly -ParameterFilter { $Value -eq 'the answer' }
         }
     }
 }
@@ -91,7 +125,7 @@ Describe 'Start-GenAIChat streaming' {
             Mock Invoke-GenAIStreamCall { 'streamed reply' }
             Mock Invoke-GenAIRestCall { }
 
-            Start-GenAIChat -Stream:$true -PersistHistory:$false
+            Start-GenAIChat -Stream:$true -PersistHistory:$false -Classic
 
             Should -Invoke Invoke-GenAIStreamCall -Times 1 -Exactly
             Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
@@ -112,7 +146,7 @@ Describe 'Start-GenAIChat streaming' {
             Mock Invoke-GenAIStreamCall { throw 'no stream' }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'buffered reply' }
 
-            Start-GenAIChat -Stream:$true -PersistHistory:$false
+            Start-GenAIChat -Stream:$true -PersistHistory:$false -Classic
 
             Should -Invoke Invoke-GenAIStreamCall -Times 1 -Exactly
             Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly

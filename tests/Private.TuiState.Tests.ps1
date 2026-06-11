@@ -1,0 +1,116 @@
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
+    Import-PowerGenAIForTest
+}
+
+Describe 'Update-GenAITuiState' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:st = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new()
+                ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+                Width = 40; Height = 10
+                NewWhileScrolled = 0
+                Status = ''
+                Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0 }
+            }
+            for ($i = 1; $i -le 30; $i++) { $script:st.Lines.Add(@{ Text = "line$i"; Color = 'Gray' }) }
+            $script:ctx = @{ History = @('old one'); CommandNames = @('help', 'models') }
+        }
+    }
+    It 'scrolls up by page and clamps at the top' {
+        InModuleScope PowerGenAI {
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='ScrollUp'; Amount='Page' } -Context $script:ctx
+            $r.State.ScrollOffset | Should -Be 5
+            1..20 | ForEach-Object { $r = Update-GenAITuiState -State $r.State -Action @{ Type='ScrollUp'; Amount='Page' } -Context $script:ctx }
+            $r.State.ScrollOffset | Should -Be 25
+        }
+    }
+    It 'ScrollBottom pins live and clears the new counter' {
+        InModuleScope PowerGenAI {
+            $script:st.ScrollOffset = 9; $script:st.NewWhileScrolled = 4
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='ScrollBottom' } -Context $script:ctx
+            $r.State.ScrollOffset | Should -Be 0
+            $r.State.NewWhileScrolled | Should -Be 0
+        }
+    }
+    It 'SelectStart anchors at the mapped buffer position and drags' {
+        InModuleScope PowerGenAI {
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='SelectStart'; Row=0; Col=2 } -Context $script:ctx
+            $r.State.Selection.Dragging | Should -BeTrue
+            $r.State.Selection.Active | Should -BeTrue
+            $r.State.Selection.Anchor.Line | Should -Be 25
+            $r.State.Selection.Anchor.Char | Should -Be 2
+        }
+    }
+    It 'SelectExtend moves focus; SelectEnd stops dragging but keeps the selection' {
+        InModuleScope PowerGenAI {
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='SelectStart'; Row=0; Col=0 } -Context $script:ctx
+            $r = Update-GenAITuiState -State $r.State -Action @{ Type='SelectExtend'; Row=2; Col=3; EdgeUp=$false; EdgeDown=$false } -Context $script:ctx
+            $r.State.Selection.Focus.Line | Should -Be 27
+            $r = Update-GenAITuiState -State $r.State -Action @{ Type='SelectEnd' } -Context $script:ctx
+            $r.State.Selection.Dragging | Should -BeFalse
+            $r.State.Selection.Active | Should -BeTrue
+        }
+    }
+    It 'CopyOrClear with a selection emits a Copy effect and clears it' {
+        InModuleScope PowerGenAI {
+            $script:st.Selection = @{ Active=$true; Dragging=$false; Anchor=@{Line=0;Char=0}; Focus=@{Line=0;Char=5} }
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='CopyOrClear' } -Context $script:ctx
+            @($r.Effects | Where-Object { $_.Type -eq 'Copy' }).Count | Should -Be 1
+            @($r.Effects)[0].Text | Should -Be 'line1'
+            $r.State.Selection.Active | Should -BeFalse
+        }
+    }
+    It 'CopyOrClear on a zero-width selection copies nothing and does not claim copied' {
+        InModuleScope PowerGenAI {
+            $script:st.Selection = @{ Active=$true; Dragging=$false; Anchor=@{Line=0;Char=3}; Focus=@{Line=0;Char=3} }
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='CopyOrClear' } -Context $script:ctx
+            @($r.Effects).Count | Should -Be 0
+            $r.State.Status | Should -Not -Be 'copied'
+            $r.State.Selection.Active | Should -BeFalse
+        }
+    }
+    It 'CopyOrClear without selection clears the input buffer' {
+        InModuleScope PowerGenAI {
+            $script:st.Input.Buffer = 'typed stuff'; $script:st.Input.Cursor = 5
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='CopyOrClear' } -Context $script:ctx
+            $r.State.Input.Buffer | Should -Be ''
+            @($r.Effects).Count | Should -Be 0
+        }
+    }
+    It 'EditorKey types into the input via the line editor' {
+        InModuleScope PowerGenAI {
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='EditorKey'; Vk=65; Char='a' } -Context $script:ctx
+            $r.State.Input.Buffer | Should -Be 'a'
+            $r.State.Input.Cursor | Should -Be 1
+        }
+    }
+    It 'Enter emits a SubmitLine effect and resets the input' {
+        InModuleScope PowerGenAI {
+            $script:st.Input = @{ Buffer = 'hello'; Cursor = 5; HistoryIndex = 1; Tabbed = $false }
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='EditorKey'; Vk=13; Char=[char]13 } -Context $script:ctx
+            @($r.Effects)[0].Type | Should -Be 'SubmitLine'
+            @($r.Effects)[0].Text | Should -Be 'hello'
+            $r.State.Input.Buffer | Should -Be ''
+        }
+    }
+    It 'Resize updates dimensions and clamps the offset' {
+        InModuleScope PowerGenAI {
+            $script:st.ScrollOffset = 25
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='Resize'; Width=40; Height=40 } -Context $script:ctx
+            $r.State.Height | Should -Be 40
+            $r.State.ScrollOffset | Should -Be 0
+        }
+    }
+    It 'edge-dragging scrolls while extending' {
+        InModuleScope PowerGenAI {
+            $script:st.ScrollOffset = 0
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='SelectStart'; Row=0; Col=0 } -Context $script:ctx
+            $r = Update-GenAITuiState -State $r.State -Action @{ Type='SelectExtend'; Row=-1; Col=0; EdgeUp=$true; EdgeDown=$false } -Context $script:ctx
+            $r.State.ScrollOffset | Should -Be 1
+        }
+    }
+}

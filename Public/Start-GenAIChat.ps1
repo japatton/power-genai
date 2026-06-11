@@ -20,12 +20,26 @@
         [string]$Model = (Get-GenAIDefaultModel),
         [int]$MaxHistoryTokens = 12000,
         [bool]$Stream = $true,
-        [bool]$PersistHistory = $true
+        [bool]$PersistHistory = $true,
+        [switch]$Classic
     )
 
     # Static, colourized startup banner (plain text on hosts without VT support or when
     # $env:POWERGENAI_NOCOLOR is set). See Private\Show-GenAIBanner.ps1.
     Show-GenAIBanner -Model $Model
+
+    $useTui = -not $Classic
+    if ($useTui -and -not (Test-GenAITuiSupported)) {
+        Write-Host "• TUI unavailable on this host - using classic mode." -ForegroundColor DarkGray
+        $useTui = $false
+    }
+    $script:GenAITuiModalCommands = @('buildfeature')
+    if ($useTui) {
+        $finished = Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens $MaxHistoryTokens
+        if ($finished) { Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
+        # $false = user chose /classic (or TUI failed late): fall through to the classic loop.
+        Write-Host "• Classic mode." -ForegroundColor DarkGray
+    }
 
     $script:genAIChatHistory = @()
     # Session input-line history for Up/Down recall; persisted across sessions when -PersistHistory.
@@ -120,80 +134,42 @@
         }
 
         # --- AI PROCESSING (For standard text OR "Prompt" type commands) ---
-        # Build the outbound messages with the new user turn, but do NOT commit it to history
-        # until the call succeeds. A failed call would otherwise leave a dangling user turn that
-        # poisons the next request (two user turns in a row).
-        $outbound = @($script:genAIChatHistory) + @{ role = "user"; content = $userInput }
-        # Bound what we SEND to fit the context window; the full history stays in $script:genAIChatHistory.
-        $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens $MaxHistoryTokens)
-        $body = @{ model = $script:genAIActiveModel; messages = $sendMessages }
-        $script:genAILastUsage = $null
-
-        # Stream the reply when enabled; on any streaming failure, fall back to a buffered request.
-        $aiText   = $null
-        $streamed = $false
-        if ($script:genAIStreamEnabled) {
-            try {
-                Write-Host "• " -ForegroundColor White -NoNewline
-                $script:genAIStreamBuf = ''
-                $script:genAIStreamInCode = $false
-                $aiText = Invoke-GenAIStreamCall -Endpoint "chat/completions" -Body $body -IncludeUsage:$script:genAIShowTokens -OnChunk {
-                    param($t)
-                    $script:genAIStreamBuf += $t
-                    while ($script:genAIStreamBuf.Contains("`n")) {
-                        $nl   = $script:genAIStreamBuf.IndexOf("`n")
-                        $line = $script:genAIStreamBuf.Substring(0, $nl).TrimEnd("`r")
-                        $script:genAIStreamBuf = $script:genAIStreamBuf.Substring($nl + 1)
-                        $col  = Get-GenAILineColor -Line $line -InCodeBlock $script:genAIStreamInCode
-                        Write-Host $line -ForegroundColor $col.Color
-                        $script:genAIStreamInCode = $col.InCodeBlock
-                    }
-                }
-                # Flush the trailing partial line (the stream's final line has no newline).
-                if ($script:genAIStreamBuf.Length -gt 0) {
-                    $col = Get-GenAILineColor -Line $script:genAIStreamBuf -InCodeBlock $script:genAIStreamInCode
-                    Write-Host $script:genAIStreamBuf -ForegroundColor $col.Color
-                } else {
-                    Write-Host ""
-                }
-                $streamed = $true
-            } catch {
-                Write-Host "`n• (streaming unavailable, using a standard request)" -ForegroundColor DarkGray
-                $aiText = $null
-            }
+        Write-Host "• " -ForegroundColor White -NoNewline
+        $aiText = Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine {
+            param($Text, $Color)
+            Write-Host $Text -ForegroundColor $Color
         }
-
-        if (-not $streamed) {
-            Write-Host "`n• Thinking..." -ForegroundColor DarkGray -NoNewline
-            try {
-                $response = Invoke-GenAIRestCall -Endpoint "chat/completions" -Method "Post" -Body $body
-            } catch {
-                Write-Host "`r               `r" -NoNewline
-                Write-Host ("• Gateway error: " + $_.Exception.Message) -ForegroundColor Red
-                Write-Host ""
-                continue
-            }
-            Write-Host "`r               `r" -NoNewline
-
-            if ($response -and $response.choices) {
-                $aiText = $response.choices[0].message.content
-                if ($null -ne $response.usage) { $script:genAILastUsage = $response.usage }
-                Write-Host "• " -ForegroundColor White -NoNewline
-                Format-AIResponse -Text $aiText
-            } else {
-                Write-Host "• No usable response from the gateway.`n" -ForegroundColor Red
-                continue
-            }
+        if ($null -ne $aiText -and $script:genAIShowTokens) {
+            $usageLine = Format-GenAITokenUsage -Usage $script:genAILastUsage
+            if ($usageLine) { Write-Host ("  " + $usageLine) -ForegroundColor DarkGray }
         }
+    }
+}
 
-        # Commit both turns only on success (either path).
-        if ($null -ne $aiText) {
-            $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
-            if ($script:genAIShowTokens) {
-                $usageLine = Format-GenAITokenUsage -Usage $script:genAILastUsage
-                if ($usageLine) { Write-Host ("  " + $usageLine) -ForegroundColor DarkGray }
-            }
-        }
+function Test-GenAITuiSupported {
+    <#
+    .SYNOPSIS
+        Reports whether the full-screen TUI can run on this host (ordered, cheap checks first).
+    .DESCRIPTION
+        Order matters: redirected/non-interactive hosts must short-circuit BEFORE the native
+        layer is touched (a redirected console can report a successful Initialize then hang on
+        reads). Checks: output not redirected, RawUI present, POWERGENAI_NOCOLOR unset, then
+        native type compiles.
+    .EXAMPLE
+        if (Test-GenAITuiSupported) { '<tui>' } else { '<classic>' }
+    .NOTES
+        PowerShell 7.6+. Lives in Start-GenAIChat.ps1 (REPL-owned policy helper).
+    #>
+    [CmdletBinding()]
+    param()
+    try {
+        if ($env:POWERGENAI_NOCOLOR) { return $false }
+        if ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { return $false }
+        if (-not $Host -or -not $Host.UI -or -not $Host.UI.RawUI) { return $false }
+        return (Initialize-GenAITuiType)
+    } catch {
+        Write-Verbose "TUI capability probe failed: $_"
+        return $false
     }
 }
 
@@ -207,4 +183,19 @@ Register-GenAISlashCommand -Name 'tokens' -Description 'Toggle showing token usa
     $script:genAIShowTokens = -not $script:genAIShowTokens
     $state = if ($script:genAIShowTokens) { 'ON' } else { 'OFF' }
     Write-Host ("`n• Token usage display is now " + $state + ".`n") -ForegroundColor Cyan
+}
+
+Register-GenAISlashCommand -Name 'classic' -Description 'Drop to the classic line-mode REPL (TUI sessions only)' -Type 'Action' -Action {
+    Write-Host "`n• /classic takes effect in TUI mode; you are already in classic." -ForegroundColor DarkGray
+}
+
+Register-GenAISlashCommand -Name 'copy' -Description 'Copy the last AI reply to the clipboard' -Type 'Action' -Action {
+    $last = $null
+    foreach ($m in @($script:genAIChatHistory)) { if ($m.role -eq 'assistant') { $last = $m.content } }
+    if ([string]::IsNullOrEmpty([string]$last)) {
+        Write-Host "`n• Nothing to copy yet.`n" -ForegroundColor Yellow
+    } else {
+        try { Set-Clipboard -Value ([string]$last); Write-Host "`n• Copied last reply to the clipboard.`n" -ForegroundColor Green }
+        catch { Write-Host "`n• Clipboard unavailable: $_`n" -ForegroundColor Red }
+    }
 }

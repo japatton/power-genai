@@ -69,6 +69,16 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
 - Dispatcher: `Start-GenAIChat` routes `!` / `/run` to local PowerShell; `/cmd` to the registry
   lookup; anything else to the gateway — streamed token-by-token, with a buffered fallback, and the
   outbound history bounded by `Limit-GenAIHistory`.
+- TUI (default UI; PowerShell 7.6 + a real console): alt-screen interface with persistent
+  header, owned 5000-line scrollback (PgUp/PgDn, Ctrl+Home/End, wheel), mouse drag-selection
+  (Ctrl+C copies; Shift+drag = Windows Terminal native selection of visible text), pinned
+  input row reusing `Step-GenAILineEditor`, `/copy`, and `/classic` to drop to line mode
+  (auto-fallback on hosts without a console). Engine: pure state machine
+  (`Convert-GenAITuiEvent` -> `Update-GenAITuiState` -> `Get-GenAITuiFrame` ->
+  `Get-GenAITuiRowDiff`) over thin CI-untested native/render layers
+  (`Initialize-GenAITuiInput` embedded C#, `Invoke-GenAITuiRender`, `Enter/Exit-GenAITui`,
+  `Invoke-GenAITuiModal` shell-out for Read-Host commands like /buildfeature). The AI turn is
+  shared with classic via `Invoke-GenAIChatTurn` + `ConvertTo-GenAIStreamLine`.
 
 ## Develop
 
@@ -95,6 +105,8 @@ pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0; Invoke-Peste
   `Invoke-GenAIRestCall` (for anything above it). `tests/_helpers/TestHelpers.psm1` provides
   `Import-PowerGenAIForTest` and `New-GatewayResponse`.
 - Intentionally untested: `Convert-PDFtoMD` (Word COM), `Invoke-LatencyTest` (ICMP).
+- TUI native/render/lifecycle layers are CI-untested (real console required); the TUI brain is
+  pure and fully unit-tested with fake events.
 
 ## Deploy boundary (IL5)
 

@@ -1,0 +1,81 @@
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
+    Import-PowerGenAIForTest
+}
+
+Describe 'ConvertTo-GenAITuiVisualLine' {
+    It 'returns one row per short line and preserves color + identity' {
+        InModuleScope PowerGenAI {
+            $lines = [System.Collections.Generic.List[hashtable]]::new()
+            $lines.Add(@{ Text = 'alpha'; Color = 'Gray' })
+            $lines.Add(@{ Text = 'beta'; Color = 'Cyan' })
+            $rows = @(ConvertTo-GenAITuiVisualLine -Lines $lines -Width 10)
+            $rows.Count | Should -Be 2
+            $rows[0].LineIndex | Should -Be 0
+            $rows[1].Color | Should -Be 'Cyan'
+            $rows[1].CharStart | Should -Be 0
+        }
+    }
+    It 'hard-wraps long lines into width-sized rows with correct offsets' {
+        InModuleScope PowerGenAI {
+            $lines = [System.Collections.Generic.List[hashtable]]::new()
+            $lines.Add(@{ Text = ('x' * 25); Color = 'Gray' })
+            $rows = @(ConvertTo-GenAITuiVisualLine -Lines $lines -Width 10)
+            $rows.Count | Should -Be 3
+            $rows[1].CharStart | Should -Be 10
+            $rows[2].Length | Should -Be 5
+            ($rows | ForEach-Object { $_.LineIndex } | Select-Object -Unique) | Should -Be 0
+        }
+    }
+    It 'keeps an exact-width line as a single row' {
+        InModuleScope PowerGenAI {
+            $lines = [System.Collections.Generic.List[hashtable]]::new()
+            $lines.Add(@{ Text = ('y' * 10); Color = 'Gray' })
+            @(ConvertTo-GenAITuiVisualLine -Lines $lines -Width 10).Count | Should -Be 1
+        }
+    }
+    It 'represents an empty logical line as one empty row' {
+        InModuleScope PowerGenAI {
+            $lines = [System.Collections.Generic.List[hashtable]]::new()
+            $lines.Add(@{ Text = ''; Color = 'Gray' })
+            $rows = @(ConvertTo-GenAITuiVisualLine -Lines $lines -Width 10)
+            $rows.Count | Should -Be 1
+            $rows[0].Length | Should -Be 0
+        }
+    }
+    It 'returns empty for an empty buffer' {
+        InModuleScope PowerGenAI {
+            $lines = [System.Collections.Generic.List[hashtable]]::new()
+            @(ConvertTo-GenAITuiVisualLine -Lines $lines -Width 10).Count | Should -Be 0
+        }
+    }
+}
+
+Describe 'ConvertTo-GenAITuiBufferPosition' {
+    It 'maps a visual row+column back to logical line+char across wraps' {
+        InModuleScope PowerGenAI {
+            $lines = [System.Collections.Generic.List[hashtable]]::new()
+            $lines.Add(@{ Text = ('x' * 25); Color = 'Gray' })
+            $rows = @(ConvertTo-GenAITuiVisualLine -Lines $lines -Width 10)
+            $p = ConvertTo-GenAITuiBufferPosition -VisualRows $rows -RowIndex 1 -Column 3
+            $p.Line | Should -Be 0
+            $p.Char | Should -Be 13
+        }
+    }
+    It 'clamps column to the row length and row to the buffer' {
+        InModuleScope PowerGenAI {
+            $lines = [System.Collections.Generic.List[hashtable]]::new()
+            $lines.Add(@{ Text = 'abc'; Color = 'Gray' })
+            $rows = @(ConvertTo-GenAITuiVisualLine -Lines $lines -Width 10)
+            (ConvertTo-GenAITuiBufferPosition -VisualRows $rows -RowIndex 0 -Column 99).Char | Should -Be 3
+            (ConvertTo-GenAITuiBufferPosition -VisualRows $rows -RowIndex 99 -Column 0).Line | Should -Be 0
+        }
+    }
+    It 'returns origin for an empty buffer' {
+        InModuleScope PowerGenAI {
+            $p = ConvertTo-GenAITuiBufferPosition -VisualRows @() -RowIndex 5 -Column 5
+            $p.Line | Should -Be 0
+            $p.Char | Should -Be 0
+        }
+    }
+}
