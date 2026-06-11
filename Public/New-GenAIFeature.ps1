@@ -30,6 +30,32 @@
         return
     }
 
+    # --- Optional "--example <command>": inject an existing command's source as a reference ---
+    $exampleUsed = ''
+    $exampleSource = ''
+    if ($Description -match '(?i)(^|\s)--example\s+(\S+)') {
+        $exampleUsed = $Matches[2].TrimStart('/').ToLower()
+        $Description = ($Description -replace '(?i)(^|\s)--example\s+\S+', ' ').Trim()
+        if ($script:GenAISlashCommands -and $script:GenAISlashCommands.ContainsKey($exampleUsed)) {
+            $fn = Get-GenAIActionFunction -Action $script:GenAISlashCommands[$exampleUsed].Action
+            if ($fn) {
+                $cmdInfo = Get-Command -Name $fn -ErrorAction SilentlyContinue
+                if ($cmdInfo -and $cmdInfo.Definition) {
+                    $def = [string]$cmdInfo.Definition
+                    if ($def.Length -gt 4096) { $def = $def.Substring(0, 4096) }
+                    $exampleSource = $def
+                }
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($exampleSource)) {
+            Write-Host ("• Could not resolve --example '" + $exampleUsed + "'; continuing without it.") -ForegroundColor Yellow
+        }
+        if ([string]::IsNullOrWhiteSpace($Description)) {
+            Write-Host "`n• Please describe the feature too (not just --example <command>).`n" -ForegroundColor Red
+            return
+        }
+    }
+
     # Resolve paths from the module object, NOT $PSScriptRoot: after /reload the functions
     # are rebuilt from [scriptblock]::Create(), which leaves $PSScriptRoot empty. The module
     # object persists across reload, so ModuleBase is reliable.
@@ -56,11 +82,17 @@
     $FeatureName = $FeatureName -replace '[^a-zA-Z0-9\-]', ''
     if (-not ($FeatureName -match '-')) { $FeatureName = "Invoke-$FeatureName" }
 
+    # Documented STARK knobs: low temperature for deterministic codegen, generous output cap.
+    $buildTemperature = 0.2
+    $buildMaxTokens   = 4000
+    # Probe once per session whether the gateway honours response_format JSON mode.
+    $jsonMode = Test-GenAIJsonModeSupport
     Write-Host "`n• Designing feature [$FeatureName]..." -ForegroundColor DarkGray
+    if ($jsonMode) { Write-Host "• JSON mode: on (structured envelope)" -ForegroundColor DarkGray }
+    else { Write-Host "• JSON mode: unavailable, using the fence contract" -ForegroundColor DarkGray }
 
-    # Positive, example-driven prompt. The model writes ONLY the function body; the tool emits
-    # the wrapper, param block, and Register-GenAISlashCommand deterministically.
-    $systemPrompt = @'
+    # Mode-dependent prompt assembly: the contract core + STARK API card + format contract + worked example.
+    $contractCore = @'
 You are a Windows PowerShell 5.1 engineer writing ONE feature for an existing CLI.
 
 You write ONLY the BODY of a function. The CLI supplies the function wrapper, the parameter
@@ -72,23 +104,66 @@ Contract:
 - Your code runs inside a function that already declares:  param([string]$CommandInput)
 - $CommandInput is the user's argument string and may be empty. Handle the empty case.
 - Show results by writing them (Write-Host, or just emit a string/object). Output is shown.
-- Windows PowerShell 5.1 only.
-- If you need the AI gateway, call it EXACTLY as in the example: pass a hashtable to -Body.
-  Do NOT use ConvertTo-Json (the gateway serializes). Do NOT call any external URL.
-- For the model, call (Get-GenAIDefaultModel) exactly as in the example. Do NOT hardcode a model name.
+- Windows PowerShell 5.1 only. No ??, no ?., no ternary operators.
+- Use ONLY commands that exist in stock Windows PowerShell 5.1 (or this CLI's documented
+  gateway helper). Double-check parameter names - invalid parameters fail validation.
 - Do NOT write comment-based help (a <# ... #> block) or function header comments; the CLI adds help.
+'@
+
+    $starkCard = @'
+
+Gateway contract (STARK API, OpenAI-compatible):
+- POST chat/completions via: Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body <hashtable>
+- The ONLY documented body keys are: model, messages, max_tokens, stream, temperature.
+  Do not use other keys (e.g. response_format, tools) in generated features.
+- messages is an array of @{ role = '...'; content = '...' } hashtables; content is a string.
+- Pass a RAW hashtable to -Body; never ConvertTo-Json it.
+- Model id: always (Get-GenAIDefaultModel).
+- Errors you may see: 400 bad body, 403 model scope, 404 model not enabled, 429 rate limit, 502 upstream.
+'@
+
+    if ($jsonMode) {
+        $formatContract = @'
+
+Return EXACTLY one JSON object (no markdown, no fences, no other text):
+{
+  "command": "<one lowercase word>",
+  "description": "<one short line>",
+  "commandType": "Action" or "Prompt",
+  "body": "<the PowerShell function body as a single JSON string>",
+  "testHint": "/<command> <example argument>"
+}
+commandType "Action" = the body runs locally and prints its own output.
+commandType "Prompt" = the body RETURNS a prompt string and the CLI sends it to the AI
+(use Prompt when the feature's job is to compose a question/analysis for the model).
+'@
+        $workedExample = @'
+
+Worked example for "ask the AI a one-off question":
+{"command":"ask","description":"Ask the AI a one-off question","commandType":"Action","body":"if ([string]::IsNullOrWhiteSpace($CommandInput)) {\n    Write-Host \"Usage: /ask <question>\" -ForegroundColor Yellow\n    return\n}\n$body = @{\n    model    = (Get-GenAIDefaultModel)\n    messages = @( @{ role = 'user'; content = $CommandInput } )\n}\n$response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body $body\nif ($response) {\n    Write-Host $response.choices[0].message.content -ForegroundColor White\n}","testHint":"/ask what is dns"}
+'@
+    } else {
+        $formatContract = @'
 
 Return EXACTLY this, and nothing else:
 COMMAND: <one lowercase word, the slash-command name>
 DESCRIPTION: <one short line>
+COMMANDTYPE: Action or Prompt
+TESTHINT: /<command> <example argument>
 
 ```powershell
 <the function body only>
 ```
+COMMANDTYPE Action = the body runs locally and prints its own output.
+COMMANDTYPE Prompt = the body RETURNS a prompt string and the CLI sends it to the AI.
+'@
+        $workedExample = @'
 
 Worked example for "ask the AI a one-off question":
 COMMAND: ask
 DESCRIPTION: Ask the AI a one-off question
+COMMANDTYPE: Action
+TESTHINT: /ask what is dns
 
 ```powershell
 if ([string]::IsNullOrWhiteSpace($CommandInput)) {
@@ -104,8 +179,14 @@ if ($response) {
     Write-Host $response.choices[0].message.content -ForegroundColor White
 }
 ```
-
 '@
+    }
+
+    $systemPrompt = $contractCore + $starkCard + $formatContract + $workedExample
+
+    if (-not [string]::IsNullOrWhiteSpace($exampleSource)) {
+        $systemPrompt += ("`n`nReference implementation (an existing command in this CLI; mimic its patterns):`n" + $exampleSource)
+    }
 
     $userPrompt = "Feature request: " + $Description + "`n`nWrite the function body following the contract and format above."
 
@@ -129,21 +210,30 @@ if ($response) {
     $decision     = 'failed'
     $savedPath    = ''
     $willOverwrite = $false
+    $commandType  = 'Action'
+    $testHint     = ''
+    $critiqueRounds = 0
+    $lastCritique   = @()
 
     while (-not $done -and $attempt -lt $maxAttempts) {
         $attempt++
         if ($attempt -gt 1) { Write-Host ("`n• Attempt $attempt of $maxAttempts...") -ForegroundColor DarkGray }
 
-        $body = @{ model = $Model; messages = $chatHistory }
+        $body = @{ model = $Model; messages = $chatHistory; temperature = $buildTemperature; max_tokens = $buildMaxTokens }
+        if ($jsonMode) { $body.response_format = @{ type = 'json_object' } }
 
         # Transport failures are distinct from "the model wrote bad code": they must not
         # silently consume a validation attempt.
         $response = $null
+        $gatewayHint = $null
         try {
             $response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Method 'Post' -Body $body
         } catch {
             $response = $null
-            Write-Host ("`n• Gateway error: " + $_.Exception.Message) -ForegroundColor Red
+            $errMsg = $_.Exception.Message
+            try { $gatewayHint = Get-GenAIGatewayErrorHint -ErrorRecord $_ } catch { $gatewayHint = $null }
+            if ($gatewayHint) { $errMsg = $gatewayHint.Hint }
+            Write-Host ("`n• Gateway error: " + $errMsg) -ForegroundColor Red
         }
 
         if ($null -eq $response -or $null -eq $response.choices) {
@@ -154,7 +244,9 @@ if ($response) {
                 Write-Host "• Giving up after repeated gateway failures.`n" -ForegroundColor Red
                 break
             }
-            Start-Sleep -Seconds ([Math]::Min(8, 2 * $apiFailures))
+            $waitSeconds = [Math]::Min(8, 2 * $apiFailures)
+            if ($gatewayHint -and $gatewayHint.RetryAfterSeconds -gt 0) { $waitSeconds = $gatewayHint.RetryAfterSeconds }
+            Start-Sleep -Seconds $waitSeconds
             continue
         }
 
@@ -172,20 +264,44 @@ if ($response) {
         $issues        = @($v.Issues)
         $warnings      = @($v.Warnings)
         $willOverwrite = $v.WillOverwrite
+        $commandType   = $v.CommandType
+        $testHint      = $v.TestHint
 
         if ($issues.Count -gt 0) {
             Write-Host ("• Validation found $($issues.Count) issue(s). Asking the model to revise...") -ForegroundColor Yellow
             $issueText = (($issues | ForEach-Object { "- " + $_ }) -join "`n")
-            $retryPrompt = @'
+            if ($jsonMode) {
+                $retryPrompt = @'
 Your previous attempt needs changes:
 __ISSUES__
 
-Return COMMAND, DESCRIPTION, and a single ```powershell block containing ONLY the function
-body. Do not include a function declaration, param() block, [CmdletBinding()], or
-Register-GenAISlashCommand — the CLI supplies those.
+Return EXACTLY one corrected JSON object with the same fields (command, description,
+commandType, body, testHint) and no other text. The body must contain ONLY the function
+body statements - no function declaration, no param() block, no [CmdletBinding()].
 '@
+            } else {
+                $retryPrompt = @'
+Your previous attempt needs changes:
+__ISSUES__
+
+Return COMMAND, DESCRIPTION, COMMANDTYPE, TESTHINT, and a single ```powershell block
+containing ONLY the function body. Do not include a function declaration, param() block,
+[CmdletBinding()], or Register-GenAISlashCommand - the CLI supplies those.
+'@
+            }
             $retryPrompt = $retryPrompt.Replace('__ISSUES__', $issueText)
             $chatHistory += @{ role = 'user'; content = $retryPrompt }
+            continue
+        }
+
+        # --- Advisory critique on the fast model (static review; never blocks) ---
+        $lastCritique = @(Get-GenAIFeatureCritique -Code $fullCode)
+        if ($lastCritique.Count -gt 0 -and $critiqueRounds -lt 1) {
+            $critiqueRounds++
+            $attempt--   # critique revisions do not consume generation attempts
+            Write-Host ("• Critique found " + $lastCritique.Count + " concern(s). Asking for one revision...") -ForegroundColor Yellow
+            $critText = (($lastCritique | ForEach-Object { "- " + $_ }) -join "`n")
+            $chatHistory += @{ role = 'user'; content = ("A code reviewer flagged these runtime concerns:`n" + $critText + "`n`nRevise the body to address them. Keep the same output format as before.") }
             continue
         }
 
@@ -203,6 +319,18 @@ Register-GenAISlashCommand — the CLI supplies those.
         if ($willOverwrite) { Write-Host ("• WARNING : /$command already exists and WILL be overwritten.") -ForegroundColor Yellow }
         foreach ($w in $warnings) { Write-Host ("• NOTE    : " + $w) -ForegroundColor Yellow }
 
+        foreach ($ci in $lastCritique) { Write-Host ("• REVIEW  : " + $ci) -ForegroundColor Yellow }
+        $targetPreview = Join-Path -Path $publicPath -ChildPath ($FeatureName + '.ps1')
+        if (Test-Path -LiteralPath $targetPreview) {
+            $oldContent = Get-Content -LiteralPath $targetPreview -Raw
+            Write-Host "• Overwrite diff (old - / new +):" -ForegroundColor Yellow
+            foreach ($dl in @(Get-GenAIDiffPreview -OldText $oldContent -NewText $fullCode)) {
+                $col = 'DarkGray'
+                if ($dl.StartsWith('+')) { $col = 'Green' } elseif ($dl.StartsWith('-')) { $col = 'Red' }
+                Write-Host ("    " + $dl) -ForegroundColor $col
+            }
+        }
+
         $confirm = Read-Host "`n• Save and register this feature? (y/N)"
         if ($confirm -match '^(?i)(y|yes)$') {
             $targetPath = Join-Path -Path $publicPath -ChildPath ($FeatureName + '.ps1')
@@ -211,6 +339,9 @@ Register-GenAISlashCommand — the CLI supplies those.
             $decision = 'saved'
             Write-Host ("`n• Saved to: " + $targetPath) -ForegroundColor Green
             Write-Host "• Type /reload to activate it.`n" -ForegroundColor Yellow
+            if (-not [string]::IsNullOrWhiteSpace($testHint)) {
+                Write-Host ("• Try     : " + $testHint + "   (type it yourself - nothing runs automatically)") -ForegroundColor Cyan
+            }
         } else {
             $decision = 'aborted'
             Write-Host "`n• Aborted. Nothing was written.`n" -ForegroundColor Yellow
@@ -240,7 +371,12 @@ Register-GenAISlashCommand — the CLI supplies those.
             savedPath    = $savedPath
             issues       = $issues
             warnings     = $warnings
-            generated    = $fullCode
+            commandType    = $commandType
+            jsonMode       = [bool]$jsonMode
+            testHint       = $testHint
+            critiqueIssues = @($lastCritique)
+            exampleUsed    = $exampleUsed
+            generated      = $fullCode
         }
         Add-Content -Path $auditFile -Value ($record | ConvertTo-Json -Depth 6 -Compress) -Encoding UTF8
     } catch {

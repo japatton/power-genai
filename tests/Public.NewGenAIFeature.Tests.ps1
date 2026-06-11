@@ -19,6 +19,8 @@ Describe '/buildfeature end-to-end' {
             $f = [string]([char]96) * 3
             $good = "COMMAND: greet`nDESCRIPTION: greet someone`n`n${f}powershell`nWrite-Host `"hi `$CommandInput`"`n${f}"
             Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
             Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
 
@@ -38,6 +40,8 @@ Describe '/buildfeature end-to-end' {
             $f = [string]([char]96) * 3
             $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
             Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
             Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'n' } }
 
@@ -57,6 +61,8 @@ Describe '/buildfeature end-to-end' {
             $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
             $script:calls = 0
             Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall {
                 $script:calls++
                 if ($script:calls -eq 1) { New-GatewayResponse -Content $bad } else { New-GatewayResponse -Content $good }
@@ -67,6 +73,166 @@ Describe '/buildfeature end-to-end' {
 
             $script:calls | Should -BeGreaterOrEqual 2
             Test-Path (Join-Path $Tmp 'Public\Invoke-Greet.ps1') | Should -BeTrue
+            # The second call's message history must include the validation issue text.
+            Should -Invoke Invoke-GenAIRestCall -ParameterFilter {
+                @($Body.messages | Where-Object { $_.content -match 'Do not declare a function' }).Count -gt 0
+            }
+        }
+    }
+
+    It 'builds from a JSON envelope in JSON mode with the documented knobs set' {
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $env = '{"command":"greet","description":"greet someone","commandType":"Action","body":"Write-Host (\"hi \" + $CommandInput)","testHint":"/greet world"}'
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $true }
+            Mock Get-GenAIFeatureCritique { @() }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $env }
+            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+
+            New-GenAIFeature -Description 'greet someone'
+
+            Test-Path (Join-Path $Tmp 'Public\Invoke-Greet.ps1') | Should -BeTrue
+            Should -Invoke Invoke-GenAIRestCall -ParameterFilter {
+                $Body.temperature -eq 0.2 -and $Body.max_tokens -eq 4000 -and $Body.response_format.type -eq 'json_object'
+            }
+            $audit = Get-Content (Join-Path $Tmp 'Logs\buildfeature-audit.jsonl') -Raw | ConvertFrom-Json
+            $audit.jsonMode | Should -BeTrue
+            $audit.testHint | Should -Be '/greet world'
+            $audit.commandType | Should -Be 'Action'
+            $audit.attempts | Should -Be 1
+        }
+    }
+    It 'builds a Prompt-type feature whose file registers with -Type Prompt' {
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $env = '{"command":"brief","description":"summarize input","commandType":"Prompt","body":"return (\"Summarize: \" + $CommandInput)"}'
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $true }
+            Mock Get-GenAIFeatureCritique { @() }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $env }
+            Mock Read-Host { if ($Prompt -match 'function name') { 'Get-Brief' } else { 'y' } }
+
+            New-GenAIFeature -Description 'summarize input'
+
+            (Get-Content (Join-Path $Tmp 'Public\Get-Brief.ps1') -Raw) | Should -Match "-Type 'Prompt'"
+        }
+    }
+    It 'falls back to fence mode when the probe says no JSON support' {
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $f = [string]([char]96) * 3
+            $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Get-GenAIFeatureCritique { @() }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
+            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+
+            New-GenAIFeature -Description 'greet'
+
+            Test-Path (Join-Path $Tmp 'Public\Invoke-Greet.ps1') | Should -BeTrue
+            Should -Invoke Invoke-GenAIRestCall -ParameterFilter { $null -eq $Body.response_format }
+            (Get-Content (Join-Path $Tmp 'Logs\buildfeature-audit.jsonl') -Raw | ConvertFrom-Json).jsonMode | Should -BeFalse
+        }
+    }
+    It 'runs one critique revision then saves, recording critiqueIssues' {
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $f = [string]([char]96) * 3
+            $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
+            $script:critCalls = 0
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
+            Mock Get-GenAIFeatureCritique { $script:critCalls++; if ($script:critCalls -eq 1) { @('uses a risky pattern') } else { @() } }
+            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+
+            New-GenAIFeature -Description 'greet'
+
+            $script:critCalls | Should -Be 2
+            Should -Invoke Invoke-GenAIRestCall -Times 2 -Exactly
+            Test-Path (Join-Path $Tmp 'Public\Invoke-Greet.ps1') | Should -BeTrue
+        }
+    }
+    It 'persistent critique issues do not block the save and are audited' {
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $f = [string]([char]96) * 3
+            $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
+            Mock Get-GenAIFeatureCritique { @('still suspicious') }
+            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+
+            New-GenAIFeature -Description 'greet'
+
+            Test-Path (Join-Path $Tmp 'Public\Invoke-Greet.ps1') | Should -BeTrue
+            $audit = Get-Content (Join-Path $Tmp 'Logs\buildfeature-audit.jsonl') -Raw | ConvertFrom-Json
+            @($audit.critiqueIssues).Count | Should -Be 1
+        }
+    }
+    It 'injects an --example command source into the system prompt' {
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $f = [string]([char]96) * 3
+            $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Get-GenAIFeatureCritique { @() }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
+            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+
+            New-GenAIFeature -Description 'greet someone --example vet-command'
+
+            # 'Reference implementation' is only appended when the example source actually resolved,
+            # so this single match proves the injection happened.
+            Should -Invoke Invoke-GenAIRestCall -ParameterFilter {
+                $Body.messages[0].content -match 'Reference implementation'
+            }
+            $audit = Get-Content (Join-Path $Tmp 'Logs\buildfeature-audit.jsonl') -Raw | ConvertFrom-Json
+            $audit.exampleUsed | Should -Be 'vet-command'
+        }
+    }
+    It 'rejects an --example-only request without calling the gateway' {
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Get-GenAIFeatureCritique { @() }
+            Mock Invoke-GenAIRestCall { }
+            Mock Read-Host { 'Invoke-Greet' }
+
+            New-GenAIFeature -Description '--example vet-command'
+
+            Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
+        }
+    }
+    It 'shows a diff preview when overwriting an existing feature file' {
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            Set-Content -Path (Join-Path $Tmp 'Public\Invoke-Greet.ps1') -Value "old content line" -Encoding UTF8
+            $f = [string]([char]96) * 3
+            $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Get-GenAIFeatureCritique { @() }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
+            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Get-GenAIDiffPreview { @('- old content line', '+ new line') }
+
+            New-GenAIFeature -Description 'greet'
+
+            Should -Invoke Get-GenAIDiffPreview -Times 1 -Exactly
         }
     }
 }

@@ -17,7 +17,8 @@
     .PARAMETER ExistingCommands
         The currently-registered slash-command names, used to compute WillOverwrite.
     .OUTPUTS
-        [pscustomobject] with Command, Description, DescEscaped, FullCode, Issues, Warnings, WillOverwrite.
+        [pscustomobject] with Command, Description, DescEscaped, CommandType, TestHint, FullCode,
+        Issues, Warnings, WillOverwrite.
     .NOTES
         Windows PowerShell 5.1. Private (not exported).
     #>
@@ -29,10 +30,34 @@
         [string[]]$ExistingCommands = @()
     )
 
+    # --- Format auto-detect: JSON envelope (bare or fenced) takes precedence over fence mode ---
+    $envelope = $null
+    $trimmedText = ([string]$AiText).Trim()
+    if ($trimmedText.StartsWith('{')) {
+        try {
+            $cand = $trimmedText | ConvertFrom-Json
+            if ($cand -and $cand.PSObject.Properties['body']) { $envelope = $cand }
+        } catch { Write-Verbose 'AiText is not bare JSON; trying fenced JSON.' }
+    }
+    if (-not $envelope) {
+        foreach ($fb in [regex]::Matches($AiText, '(?s)```[^\n]*\n(.*?)```')) {
+            $inner = $fb.Groups[1].Value.Trim()
+            if ($inner.StartsWith('{')) {
+                try {
+                    $cand = $inner | ConvertFrom-Json
+                    if ($cand -and $cand.PSObject.Properties['body']) { $envelope = $cand; break }
+                } catch { Write-Verbose 'Fenced block is not envelope JSON.' }
+            }
+        }
+    }
+
     # --- Extract COMMAND (with fallback derived from the function name) ---
     $command = ''
-    $mC = [regex]::Match($AiText, '(?m)^\s*COMMAND:\s*(\S+)')
-    if ($mC.Success) { $command = $mC.Groups[1].Value }
+    if ($envelope -and $envelope.command) { $command = [string]$envelope.command }
+    else {
+        $mC = [regex]::Match($AiText, '(?m)^\s*COMMAND:\s*(\S+)')
+        if ($mC.Success) { $command = $mC.Groups[1].Value }
+    }
     $command = ($command -replace '[^a-zA-Z0-9]', '').ToLower()
     if ([string]::IsNullOrWhiteSpace($command)) {
         $command = (($FeatureName -replace '^(?i)(Invoke|Get|Set|New|Add|Remove|Start|Stop)-', '') -replace '[^a-zA-Z0-9]', '').ToLower()
@@ -47,23 +72,43 @@
 
     # --- Extract DESCRIPTION (fallback to the user's request, trimmed) ---
     $desc = ''
-    $mD = [regex]::Match($AiText, '(?m)^\s*DESCRIPTION:\s*(.+)$')
-    if ($mD.Success) { $desc = $mD.Groups[1].Value.Trim() }
+    if ($envelope -and $envelope.description) { $desc = [string]$envelope.description }
+    else {
+        $mD = [regex]::Match($AiText, '(?m)^\s*DESCRIPTION:\s*(.+)$')
+        if ($mD.Success) { $desc = $mD.Groups[1].Value.Trim() }
+    }
     if ([string]::IsNullOrWhiteSpace($desc)) {
         $desc = $Description
         if ($desc.Length -gt 80) { $desc = $desc.Substring(0, 80) }
     }
     $descEscaped = $desc.Replace("'", "''")
 
+    # --- commandType (Action default) and optional testHint, from envelope or fence-mode lines ---
+    $commandType = 'Action'
+    $testHint = ''
+    if ($envelope) {
+        if ($envelope.PSObject.Properties['commandType'] -and ([string]$envelope.commandType) -match '^(?i)prompt$') { $commandType = 'Prompt' }
+        if ($envelope.PSObject.Properties['testHint']) { $testHint = [string]$envelope.testHint }
+    } else {
+        $mT = [regex]::Match($AiText, '(?m)^\s*COMMANDTYPE:\s*(\S+)')
+        if ($mT.Success -and $mT.Groups[1].Value -match '^(?i)prompt$') { $commandType = 'Prompt' }
+        $mH = [regex]::Match($AiText, '(?m)^\s*TESTHINT:\s*(.+)$')
+        if ($mH.Success) { $testHint = $mH.Groups[1].Value.Trim() }
+    }
+
     # --- Extract the body: take the LONGEST fenced block (robust against prose) ---
     $rawBody = ''
-    $blocks = [regex]::Matches($AiText, '(?s)```[^\n]*\n(.*?)```')
-    if ($blocks.Count -gt 0) {
-        $best = $blocks[0]
-        foreach ($m in $blocks) {
-            if ($m.Groups[1].Value.Length -gt $best.Groups[1].Value.Length) { $best = $m }
+    if ($envelope) {
+        $rawBody = [string]$envelope.body
+    } else {
+        $blocks = [regex]::Matches($AiText, '(?s)```[^\n]*\n(.*?)```')
+        if ($blocks.Count -gt 0) {
+            $best = $blocks[0]
+            foreach ($m in $blocks) {
+                if ($m.Groups[1].Value.Length -gt $best.Groups[1].Value.Length) { $best = $m }
+            }
+            $rawBody = $best.Groups[1].Value
         }
-        $rawBody = $best.Groups[1].Value
     }
     $rawBody = ($rawBody -replace "`r`n", "`n").Trim()
     # If the model echoed the COMMAND/DESCRIPTION lines inside the block, drop them.
@@ -73,7 +118,7 @@
     $warnings = @()
 
     if ([string]::IsNullOrWhiteSpace($rawBody)) {
-        $issues += "No code body found. Return the body inside a single ```powershell block."
+        $issues += "No code body found. Return the body inside a single ```powershell block (or the 'body' field of the JSON envelope)."
     }
 
     # Anti-drift: the model must NOT re-emit the scaffold the tool already owns.
@@ -113,7 +158,7 @@ function global:$FeatureName {
 $bodyForFile
 }
 
-Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$commandType' -Action {
     param(`$CommandInput)
     global:$FeatureName -CommandInput `$CommandInput
 }
@@ -159,6 +204,48 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type 'A
             }
         }
 
+        # --- Command resolution + parameter validation (static; catches "saved but broken") ---
+        $flaggedCommands = @{}
+        foreach ($c in $cmdNodes) {
+            $cn = $c.GetCommandName()
+            if (-not $cn) { continue }                                   # & $var - not statically resolvable
+            $cnBare = $cn -replace '^global:', ''
+            if ($cnBare -ieq $FeatureName) { continue }                  # self-reference (global: or bare)
+            if ($cn -ieq 'Invoke-GenAIRestCall') { continue }            # dedicated check above owns this
+
+            $ri = Get-Command -Name $cn -ErrorAction SilentlyContinue
+            if (-not $ri) {
+                if (-not $flaggedCommands.ContainsKey($cn)) {
+                    $flaggedCommands[$cn] = $true
+                    $issues += ("Unknown command '" + $cn + "' - it is not available in Windows PowerShell 5.1 on this system. Use a command that exists.")
+                }
+                continue
+            }
+
+            # Parameter-name validation for cmdlets/functions (skip Applications/scripts).
+            $resolved = $ri
+            if ($ri.CommandType -eq 'Alias' -and $ri.ResolvedCommand) { $resolved = $ri.ResolvedCommand }
+            if ($resolved.CommandType -notin @('Cmdlet', 'Function')) { continue }
+            if (-not $resolved.Parameters -or $resolved.Parameters.Count -eq 0) { continue }
+
+            $paramNames = @($resolved.Parameters.Keys)
+            foreach ($pv in $resolved.Parameters.Values) { $paramNames += @($pv.Aliases) }
+
+            foreach ($el in $c.CommandElements) {
+                if ($el -isnot [System.Management.Automation.Language.CommandParameterAst]) { continue }
+                $pn = $el.ParameterName
+                $exact  = @($paramNames | Where-Object { $_ -ieq $pn })
+                $prefix = @($paramNames | Where-Object { $_.StartsWith($pn, [System.StringComparison]::OrdinalIgnoreCase) })
+                if ($exact.Count -eq 0 -and $prefix.Count -ne 1) {
+                    $dupKey = $cn + ' -' + $pn
+                    if (-not $flaggedCommands.ContainsKey($dupKey)) {
+                        $flaggedCommands[$dupKey] = $true
+                        $issues += ("'" + $cn + "' has no parameter -" + $pn + " (or it is ambiguous). Check the command's real parameters.")
+                    }
+                }
+            }
+        }
+
         $varNodes = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)
         foreach ($v in $varNodes) {
             if ($v.Splatted -and $v.VariablePath.UserPath -ieq 'args') {
@@ -169,15 +256,44 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type 'A
 
         # Soft warning (not a hard gate): a hashtable 'model' key set to a string literal means
         # the feature hardcodes a model instead of calling (Get-GenAIDefaultModel), so a central
-        # model change won't reach it.
+        # model change won't reach it.  Also validate gateway bodies against the STARK spec keys.
+        $starkKeys = @('model', 'messages', 'max_tokens', 'stream', 'temperature')
         $htNodes = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.HashtableAst] }, $true)
         foreach ($ht in $htNodes) {
+            $keys = @()
             foreach ($pair in $ht.KeyValuePairs) {
                 $keyText = $pair.Item1.Extent.Text.Trim("'`" ")
+                $keys += $keyText
                 if ($keyText -ieq 'model' -and $pair.Item2.Extent.Text -match '^\s*[''"]') {
                     $warnings += ("Hardcodes a model (" + $pair.Item2.Extent.Text.Trim() + "). Prefer (Get-GenAIDefaultModel) so a central model change applies.")
                 }
             }
+            # A hashtable with BOTH model and messages keys is a gateway body: validate against
+            # the STARK ChatCompletionRequest schema (documented keys only).
+            $hasModel = @($keys | Where-Object { $_ -ieq 'model' }).Count -gt 0
+            $hasMessages = @($keys | Where-Object { $_ -ieq 'messages' }).Count -gt 0
+            if ($hasModel -and $hasMessages) {
+                foreach ($k in $keys) {
+                    if (@($starkKeys | Where-Object { $_ -ieq $k }).Count -eq 0) {
+                        $warnings += ("Gateway body key '" + $k + "' is not in the STARK API spec (documented: model, messages, max_tokens, stream, temperature). It may be ignored or rejected.")
+                    }
+                }
+            }
+        }
+    }
+
+    # --- Text-level scans (host-independent; run even when parsing failed) ---
+    if (-not [string]::IsNullOrWhiteSpace($rawBody)) {
+        # Strip string literals and comments so quoted text cannot false-positive.
+        $scrubbed = $rawBody -replace "'[^']*'", "''" -replace '"[^"]*"', '""' -replace '(?m)#.*$', ''
+        if ($scrubbed -match '\?\?=?' -or $scrubbed -match '\?\.(?=\w)' -or $scrubbed -match '\?\[') {
+            $warnings += 'Looks like a PowerShell 7-only operator (??, ?. or ?[]) - these break Windows PowerShell 5.1. (If this is an unquoted wildcard like a?.txt, quote it and ignore this.)'
+        }
+        if ($rawBody -match '[^\x00-\x7F]') {
+            $warnings += 'Body contains non-ASCII characters (e.g. em-dash or smart quotes). Saved file is BOM-safe, but console output may mangle; prefer ASCII.'
+        }
+        if ($commandType -eq 'Prompt' -and $rawBody -match '(?i)Invoke-GenAI(Rest|Stream)Call') {
+            $warnings += 'Prompt-type body calls the gateway itself; the dispatcher already sends the returned prompt to the AI (double call).'
         }
     }
 
@@ -185,6 +301,8 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type 'A
         Command       = $command
         Description   = $desc
         DescEscaped   = $descEscaped
+        CommandType   = $commandType
+        TestHint      = $testHint
         FullCode      = $fullCode
         Issues        = @($issues)
         Warnings      = @($warnings)

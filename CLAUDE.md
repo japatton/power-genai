@@ -13,8 +13,12 @@ PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL
 4. **Each `Public\*.ps1` self-registers** its slash command via `Register-GenAISlashCommand` at the
    bottom of the file. Functions that must survive `/reload` are declared `function global:`.
 5. **IL5 governance:** `/buildfeature` keeps its human confirm-before-save gate and the append-only
-   audit log (`Logs\buildfeature-audit.jsonl`). `/run` and `!` execute **human-typed input only** —
-   never pipe model output into them.
+   audit log (`Logs\buildfeature-audit.jsonl`); it NEVER executes generated code (validation is
+   static: AST + command/parameter resolution + STARK body-schema + PS7-syntax scans, plus an
+   advisory fast-model critique). Generation uses a JSON envelope when the gateway honours
+   `response_format` (probed once per session, fence fallback) with temperature 0.2/max_tokens 4000;
+   generated commands can be Action or Prompt type; `--example <cmd>` injects a reference command.
+   `/run` and `!` execute **human-typed input only** — never pipe model output into them.
 6. **File encoding:** any `.ps1`/`.psm1` that contains non-ASCII characters (e.g. the bullets/dashes
    used in console output) MUST be saved as **UTF-8 with a BOM**. Windows PowerShell 5.1 reads
    BOM-less scripts as ANSI and mis-parses non-ASCII (a parse error can break the whole module
@@ -40,6 +44,10 @@ PowerGenAI is a modular **Windows PowerShell 5.1** CLI (a Claude-Code-style REPL
   register each skill as a 'Prompt' slash command), `Get-GenAIConversationPath` (saved-chat dir),
   `Format-GenAITokenUsage` (token-usage line), `Resolve-GenAILineContinuation` (multi-line backslash
   continuation, pure).
+  `Test-GenAIJsonModeSupport` + `Get-GenAIFastModel` + `Get-GenAIFeatureCritique` +
+  `Get-GenAIGatewayErrorHint` + `Get-GenAIDiffPreview` (the /buildfeature v2 helpers: cached
+  response_format probe, $env:GENAI_FAST_MODEL critique model, advisory fast-model review,
+  STARK error classifier, overwrite diff).
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing). The banner is colour-gated by `Test-GenAIColorSupported` and falls back
