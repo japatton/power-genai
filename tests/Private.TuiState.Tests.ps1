@@ -113,4 +113,26 @@ Describe 'Update-GenAITuiState' {
             $r.State.ScrollOffset | Should -Be 1
         }
     }
+    It 'SelectExtend records EdgeDir and LastCol; SelectEnd zeroes EdgeDir' {
+        InModuleScope PowerGenAI {
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='SelectStart'; Row=0; Col=0 } -Context $script:ctx
+            $r = Update-GenAITuiState -State $r.State -Action @{ Type='SelectExtend'; Row=-1; Col=7; EdgeUp=$true; EdgeDown=$false } -Context $script:ctx
+            $r.State.Selection.EdgeDir | Should -Be -1
+            $r.State.Selection.LastCol | Should -Be 7
+            $r = Update-GenAITuiState -State $r.State -Action @{ Type='SelectExtend'; Row=2; Col=9; EdgeUp=$false; EdgeDown=$false } -Context $script:ctx
+            $r.State.Selection.EdgeDir | Should -Be 0
+            $r = Update-GenAITuiState -State $r.State -Action @{ Type='SelectExtend'; Row=99; Col=4; EdgeUp=$false; EdgeDown=$true } -Context $script:ctx
+            $r.State.Selection.EdgeDir | Should -Be 1
+            $r = Update-GenAITuiState -State $r.State -Action @{ Type='SelectEnd' } -Context $script:ctx
+            $r.State.Selection.EdgeDir | Should -Be 0
+        }
+    }
+    It 'ClearSelection zeroes EdgeDir' {
+        InModuleScope PowerGenAI {
+            $r = Update-GenAITuiState -State $script:st -Action @{ Type='SelectStart'; Row=0; Col=0 } -Context $script:ctx
+            $r = Update-GenAITuiState -State $r.State -Action @{ Type='SelectExtend'; Row=-1; Col=2; EdgeUp=$true; EdgeDown=$false } -Context $script:ctx
+            $r = Update-GenAITuiState -State $r.State -Action @{ Type='ClearSelection' } -Context $script:ctx
+            $r.State.Selection.EdgeDir | Should -Be 0
+        }
+    }
 }

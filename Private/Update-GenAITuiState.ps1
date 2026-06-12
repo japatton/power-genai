@@ -68,6 +68,8 @@ function Update-GenAITuiState {
             $State.Selection.Dragging = $true
             $State.Selection.Anchor = @{ Line = $pos.Line; Char = $pos.Char }
             $State.Selection.Focus = @{ Line = $pos.Line; Char = $pos.Char }
+            $State.Selection.EdgeDir = 0
+            $State.Selection.LastCol = [int]$Action.Col
             $State.Status = ''
         }
         'SelectExtend' {
@@ -80,12 +82,18 @@ function Update-GenAITuiState {
                 $absRow = (& $windowStart $vis) + $row
                 $pos = ConvertTo-GenAITuiBufferPosition -VisualRows $vis -RowIndex $absRow -Column ([int]$Action.Col)
                 $State.Selection.Focus = @{ Line = $pos.Line; Char = $pos.Char }
+                $State.Selection.EdgeDir = if ($Action.EdgeUp) { -1 } elseif ($Action.EdgeDown) { 1 } else { 0 }
+                $State.Selection.LastCol = [int]$Action.Col
             }
         }
-        'SelectEnd' { $State.Selection.Dragging = $false }
+        'SelectEnd' {
+            $State.Selection.Dragging = $false
+            $State.Selection.EdgeDir = 0
+        }
         'ClearSelection' {
             $State.Selection.Active = $false
             $State.Selection.Dragging = $false
+            $State.Selection.EdgeDir = 0
         }
         'CopyOrClear' {
             if ($State.Selection.Active) {

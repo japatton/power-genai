@@ -130,4 +130,24 @@ Describe 'Get-GenAITuiFrame' {
             $f.Rows[1] | Should -Not -Match 'last '
         }
     }
+    It 'reserves LogoCols in the header rows when set' {
+        InModuleScope PowerGenAI {
+            $script:st.Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null; LogoCols = 13 }
+            $f = Get-GenAITuiFrame -State $script:st
+            $esc = [char]27
+            foreach ($i in 0..2) {
+                $plain = $f.Rows[$i] -replace "$esc\[[0-9;]*m", ''
+                $plain.Length | Should -Be 40
+                $plain.Substring(27) | Should -Be (' ' * 13)
+            }
+            ($f.Rows[2] -replace "$esc\[[0-9;]*m", '').Substring(0, 27) | Should -Be ('-' * 27)
+        }
+    }
+    It 'is unchanged when LogoCols is absent or zero' {
+        InModuleScope PowerGenAI {
+            $f = Get-GenAITuiFrame -State $script:st
+            $esc = [char]27
+            ($f.Rows[2] -replace "$esc\[[0-9;]*m", '') | Should -Be ('-' * 40)
+        }
+    }
 }

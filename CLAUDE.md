@@ -78,7 +78,7 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `Get-GenAITuiRowDiff`) over thin CI-untested native/render layers
   (`Initialize-GenAITuiInput` embedded C#, `Invoke-GenAITuiRender`, `Enter/Exit-GenAITui`,
   `Invoke-GenAITuiModal` shell-out retained for future interactive commands; /buildfeature now prompts in-TUI via `Read-GenAIPrompt`). The AI turn is
-  shared with classic via `Invoke-GenAIChatTurn` + `ConvertTo-GenAIStreamLine`. Phase 2: command output keeps its colors via InformationRecord recovery (`ConvertTo-GenAITuiCapturedLine`), the header is live (model/STREAM/JSON badges + last-turn timing via `Update-GenAITuiHeader`), and prompts render inline (`InputPrompt`).
+  shared with classic via `Invoke-GenAIChatTurn` + `ConvertTo-GenAIStreamLine`. Phase 2: command output keeps its colors via InformationRecord recovery (`ConvertTo-GenAITuiCapturedLine`), the header is live (model/STREAM/JSON badges + last-turn timing via `Update-GenAITuiHeader`), and prompts render inline (`InputPrompt`). Phase 3: streamed lines render incrementally; a braille spinner (Start-GenAISpinner ThreadJob, stop-before-render) covers the dead air; the header wordmark shimmers once at entry (Get-GenAIGradientText); the [~_~] robot renders as a sixel in a reserved header region (ConvertTo-GenAISixel + Get-GenAITuiLogo, no asset file; POWERGENAI_NOSIXEL opt-out); drag auto-scroll on idle ticks; all gated by Get-GenAITerminalCapability (POWERGENAI_NOANIM).
 
 ## Develop
 

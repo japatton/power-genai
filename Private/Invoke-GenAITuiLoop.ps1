@@ -37,6 +37,9 @@
     if ($m -and $m.Version) { $state.Header.Version = $m.Version.ToString() }
     $script:genAITuiState = $state
     $script:genAITuiForceRepaint = $false
+    $script:genAITuiSpinnerJob = $null
+    $caps = Get-GenAITerminalCapability
+    if ($caps.Sixel) { $state.Header.LogoCols = (Get-GenAITuiLogo).Cols } else { $state.Header.LogoCols = 0 }
 
     Add-GenAITuiLine -State $state -Text 'Welcome. Type a message, /help for commands, /classic for line mode.' -Color 'DarkGray'
 
@@ -46,29 +49,66 @@
         return $false
     }
 
-    $prevRows = @()
+    $script:genAITuiPrevRows = @()
     $dirty = $true
+    $emitLogo = {
+        if ([int]$state.Header.LogoCols -gt 0) {
+            $logo = Get-GenAITuiLogo
+            $col = [Math]::Max(1, [int]$state.Width - [int]$logo.Cols + 1)
+            try { [Console]::Write([char]27 + '[1;' + $col + 'H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
+        }
+    }
 
     $appendLine = {
         param($Text, $Color)
+        if ($script:genAITuiSpinnerJob) {
+            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3
+            $script:genAITuiSpinnerJob = $null
+        }
         Add-GenAITuiLine -State $state -Text $Text -Color $Color
+        $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame (Get-GenAITuiFrame -State $state)
     }
 
     try {
+        Update-GenAITuiHeader -State $state
+        $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows @() -Frame (Get-GenAITuiFrame -State $state)
+        & $emitLogo
+        if ($caps.TrueColor -and $caps.Anim) {
+            $word = 'PowerGenAI v' + $state.Header.Version
+            for ($p = 0; $p -le 10; $p++) {
+                [Console]::Write([char]27 + '[1;3H' + (Get-GenAIGradientText -Text $word -Phase ($p / 10.0)))
+                Start-Sleep -Milliseconds 60
+            }
+            $script:genAITuiPrevRows = @()
+        } else {
+            $dirty = $false
+        }
         while ($true) {
             if ($script:genAITuiForceRepaint) {
-                $prevRows = @()
+                $script:genAITuiPrevRows = @()
                 $script:genAITuiForceRepaint = $false
                 $dirty = $true
             }
             if ($dirty) {
                 Update-GenAITuiHeader -State $state
-                $prevRows = Invoke-GenAITuiRender -PreviousRows $prevRows -Frame (Get-GenAITuiFrame -State $state)
+                $headerBefore = if ($script:genAITuiPrevRows.Count -ge 3) { $script:genAITuiPrevRows[0..2] -join [char]1 } else { '' }
+                $frame = Get-GenAITuiFrame -State $state
+                $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame $frame
+                if (($frame.Rows[0..2] -join [char]1) -ne $headerBefore) { & $emitLogo }
                 $dirty = $false
             }
 
             $ev = Read-GenAITuiEvent -TimeoutMs 100
-            if ($null -eq $ev) { continue }
+            if ($null -eq $ev) {
+                if ($state.Selection.Dragging -and [int]$state.Selection.EdgeDir -ne 0) {
+                    $edgeRow = if ([int]$state.Selection.EdgeDir -lt 0) { -1 } else { [Math]::Max(8, [int]$state.Height) - 5 }
+                    $auto = @{ Type = 'SelectExtend'; Row = $edgeRow; Col = [int]$state.Selection.LastCol; EdgeUp = ([int]$state.Selection.EdgeDir -lt 0); EdgeDown = ([int]$state.Selection.EdgeDir -gt 0) }
+                    $r = Update-GenAITuiState -State $state -Action $auto -Context @{ History = @(); CommandNames = @() }
+                    $state = $r.State
+                    $dirty = $true
+                }
+                continue
+            }
 
             $ctx = @{ History = @($script:genAIInputHistory); CommandNames = @($script:GenAISlashCommands.Keys) }
             $action = Convert-GenAITuiEvent -RawEvent $ev -State $state
@@ -116,7 +156,7 @@
                                 $cmdInfo = $script:GenAISlashCommands[$cmdName]
                                 if (@($script:GenAITuiModalCommands) -contains $cmdName) {
                                     Invoke-GenAITuiModal -Script { & $cmdInfo.Action $cmdArgs | Out-Host }.GetNewClosure()
-                                    $prevRows = @()
+                                    $script:genAITuiPrevRows = @()
                                 }
                                 elseif ($cmdInfo.Type -eq 'Prompt') {
                                     try { $captured = @(& $cmdInfo.Action $cmdArgs *>&1) } catch { $captured = @() }
@@ -126,7 +166,15 @@
                                     if (-not [string]::IsNullOrWhiteSpace([string]$prompt)) {
                                         Add-GenAITuiLine -State $state -Text ('Processing /' + $cmdName + '...') -Color 'Cyan'
                                         $turnStart = Get-Date
-                                        [void](Invoke-GenAIChatTurn -UserInput ([string]$prompt) -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine)
+                                        $script:genAITuiSpinnerJob = Start-GenAISpinner -Row ([int]$state.Height - 1) -Col 3
+                                        try {
+                                            [void](Invoke-GenAIChatTurn -UserInput ([string]$prompt) -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine)
+                                        } finally {
+                                            if ($script:genAITuiSpinnerJob) {
+                                                Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3
+                                                $script:genAITuiSpinnerJob = $null
+                                            }
+                                        }
                                         $state.Header.LastTurnSeconds = ((Get-Date) - $turnStart).TotalSeconds
                                         $state.Header.Turns = [int]([Math]::Floor(@($script:genAIChatHistory).Count / 2))
                                         if ($script:genAILastUsage -and $script:genAILastUsage.total_tokens) {
@@ -145,7 +193,15 @@
                         }
                         else {
                             $turnStart = Get-Date
-                            [void](Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine)
+                            $script:genAITuiSpinnerJob = Start-GenAISpinner -Row ([int]$state.Height - 1) -Col 3
+                            try {
+                                [void](Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine)
+                            } finally {
+                                if ($script:genAITuiSpinnerJob) {
+                                    Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3
+                                    $script:genAITuiSpinnerJob = $null
+                                }
+                            }
                             $state.Header.LastTurnSeconds = ((Get-Date) - $turnStart).TotalSeconds
                             $state.Header.Turns = [int]([Math]::Floor(@($script:genAIChatHistory).Count / 2))
                             if ($script:genAILastUsage -and $script:genAILastUsage.total_tokens) {

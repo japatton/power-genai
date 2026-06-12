@@ -39,7 +39,14 @@ function Get-GenAITuiFrame {
 
     # --- Header (rows 1-3) ---
     $hdr = $State.Header
-    $h1 = & $padRow ("  PowerGenAI v" + $hdr.Version + "   PgUp/PgDn scroll  drag+Ctrl+C copy  /classic  /exit")
+    $logoCols = 0
+    if ($hdr.LogoCols) { $logoCols = [Math]::Max(0, [Math]::Min([int]$hdr.LogoCols, $W - 20)) }
+    $hdrW = $W - $logoCols
+    $padHdr = { param([string]$t)
+        $t = if ($t.Length -gt $hdrW) { $t.Substring(0, $hdrW) } else { $t.PadRight($hdrW) }
+        $t + (' ' * $logoCols)
+    }
+    $h1 = & $padHdr ("  PowerGenAI v" + $hdr.Version + "   PgUp/PgDn scroll  drag+Ctrl+C copy  /classic  /exit")
     $rows.Add((& $colorRow $h1 'Cyan'))
     $streamTxt = if ($hdr.StreamOn) { 'on' } else { 'off' }
     $jsonTxt = [string]$hdr.JsonMode
@@ -47,9 +54,9 @@ function Get-GenAITuiFrame {
     $tok = ''; if ([int]$hdr.Tokens -gt 0) { $tok = "   tokens " + $hdr.Tokens }
     $last = ''
     if ($null -ne $hdr.LastTurnSeconds) { $last = "   last " + ([Math]::Floor([double]$hdr.LastTurnSeconds * 10 + 0.5) / 10) + "s" }
-    $h2 = & $padRow ("  Model: " + $hdr.Model + "   STREAM " + $streamTxt + "   JSON " + $jsonTxt + "   turns " + $hdr.Turns + $tok + $last)
+    $h2 = & $padHdr ("  Model: " + $hdr.Model + "   STREAM " + $streamTxt + "   JSON " + $jsonTxt + "   turns " + $hdr.Turns + $tok + $last)
     $rows.Add((& $colorRow $h2 'DarkGray'))
-    $rows.Add((& $colorRow ('-' * $W) 'DarkGray'))
+    $rows.Add((& $colorRow (('-' * $hdrW) + (' ' * $logoCols)) 'DarkGray'))
 
     # --- Viewport (rows 4..H-2) ---
     $vis = @(ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $W)
