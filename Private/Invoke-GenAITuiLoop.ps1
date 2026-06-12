@@ -74,10 +74,25 @@
         $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows @() -Frame (Get-GenAITuiFrame -State $state)
         & $emitLogo
         if ($caps.TrueColor -and $caps.Anim) {
-            $word = 'PowerGenAI v' + $state.Header.Version
-            for ($p = 0; $p -le 10; $p++) {
-                [Console]::Write([char]27 + '[1;3H' + (Get-GenAIGradientText -Text $word -Phase ($p / 10.0)))
-                Start-Sleep -Milliseconds 60
+            # Full-frame entry shimmer: a diagonal highlight sweeps every visible row.
+            # Header rows stop short of the sixel logo region; blank rows cost nothing.
+            $e27 = [char]27
+            $plainRows = [System.Collections.Generic.List[string]]::new()
+            foreach ($row in $script:genAITuiPrevRows) { $plainRows.Add(($row -replace "$e27\[[0-9;]*m", '')) }
+            $logoCols = [int]$state.Header.LogoCols
+            for ($p = 0; $p -le 14; $p++) {
+                $sb = [System.Text.StringBuilder]::new()
+                [void]$sb.Append("$e27[?2026h")
+                for ($i = 0; $i -lt $plainRows.Count; $i++) {
+                    $text = $plainRows[$i]
+                    if ($logoCols -gt 0 -and $i -le 2) { $text = $text.Substring(0, [Math]::Max(0, $text.Length - $logoCols)) }
+                    if ($text.Trim().Length -eq 0) { continue }
+                    $rowPhase = ($p / 7.0) - ($i * 0.03)
+                    [void]$sb.Append("$e27[" + ($i + 1) + ';1H' + (Get-GenAIGradientText -Text $text -Phase $rowPhase))
+                }
+                [void]$sb.Append("$e27[?2026l")
+                [Console]::Write($sb.ToString())
+                Start-Sleep -Milliseconds 45
             }
             $script:genAITuiPrevRows = @()
         } else {
