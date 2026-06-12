@@ -10,6 +10,8 @@ Describe 'Invoke-GenAIClaudeTurn' {
             $script:genAIChatHistory = @()
             $script:genAIActiveModel = 'sonnet'
             $script:genAILastUsage = $null
+            $script:genAIProjectContext = $null
+            $script:genAIActiveRole = $null
             $script:okJson = @{
                 type = 'result'; is_error = $false; result = 'Hello from Claude'
                 session_id = 'sess-123'
@@ -91,6 +93,18 @@ Describe 'Invoke-GenAIClaudeTurn' {
             Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly -ParameterFilter {
                 -not ($ArgumentList -contains '--model')
             }
+        }
+    }
+    It 'includes the standing system prompt in the first-turn flatten' {
+        InModuleScope PowerGenAI {
+            $script:genAIActiveRole = @{ Name = 'r'; System = 'be terse' }
+            try {
+                Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $script:okJson } }
+                [void](Invoke-GenAIClaudeTurn -UserInput 'q')
+                Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly -ParameterFilter {
+                    $StdinText -match '\[system\]' -and $StdinText -match 'be terse'
+                }
+            } finally { $script:genAIActiveRole = $null }
         }
     }
 }

@@ -33,7 +33,11 @@
     $path = Join-Path $dir ($name + '.json')
 
     try {
-        ($hist | ConvertTo-Json -Depth 6) | Set-Content -LiteralPath $path -Encoding UTF8
+        $payload = @{
+            messages = $hist
+            role     = $(if ($script:genAIActiveRole) { $script:genAIActiveRole.Name } else { $null })
+        }
+        ($payload | ConvertTo-Json -Depth 6) | Set-Content -LiteralPath $path -Encoding UTF8
     } catch {
         Write-Host ("`n• Could not save: " + $_.Exception.Message + "`n") -ForegroundColor Red
         return

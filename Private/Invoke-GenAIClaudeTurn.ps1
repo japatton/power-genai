@@ -27,6 +27,8 @@ function Invoke-GenAIClaudeTurn {
 
     $flattenHistory = {
         $parts = [System.Collections.Generic.List[string]]::new()
+        $sys = Get-GenAISystemPrompt
+        if (-not [string]::IsNullOrWhiteSpace($sys)) { $parts.Add("[system]`n" + $sys) }
         foreach ($m in @($script:genAIChatHistory)) {
             $parts.Add(("[" + $m.role + "]`n" + $m.content))
         }

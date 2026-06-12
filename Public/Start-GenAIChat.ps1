@@ -38,6 +38,15 @@
         }
     }
 
+    # Standing project instructions (POWERGENAI.md): global %APPDATA% file + the cwd file.
+    $projCtx = Import-GenAIProjectContext
+    $script:genAIProjectContext = $projCtx.Context
+    if (@($projCtx.Loaded).Count -gt 0) {
+        $names = (@($projCtx.Loaded) -join ', ')
+        $suffix = if ($projCtx.Truncated) { ' (truncated at 16k chars)' } else { '' }
+        Write-Host ("* Project context: " + $names + $suffix) -ForegroundColor DarkGray
+    }
+
     $useTui = -not $Classic
     if ($useTui -and -not (Test-GenAITuiSupported)) {
         Write-Host "• TUI unavailable on this host - using classic mode." -ForegroundColor DarkGray

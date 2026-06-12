@@ -55,8 +55,10 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   arrow-key/Home/End editing). The banner is colour-gated by `Test-GenAIColorSupported` and falls back
   to plain text on hosts without VT support or when `$env:POWERGENAI_NOCOLOR` is set. `/stream` toggles
   streaming; `/model` shows or switches the active model; `/save`/`/load`/`/conversations` persist and
-  restore a chat; `/retry` regenerates the last reply; `/tokens` toggles per-reply token usage; and an
-  input line ending in `\` continues onto the next (multi-line).
+  restore a chat; `/retry` regenerates the last reply; `/tokens` toggles per-reply token usage; `/role`
+  sets the active persona; `/attach` stages a file for the next message; `/history` searches saves;
+  `/export` writes a Markdown transcript; and an input line ending in `\` continues onto the next
+  (multi-line).
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a
@@ -88,6 +90,12 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `--resume`, stdin prompts, pure-chat safety flags `--tools ""`/`--disallowedTools mcp__*`/
   `--safe-mode`, buffered). `/provider` switches; `POWERGENAI_PROVIDER` sets startup; header
   shows `provider:model` when not stark; /buildfeature requires an http provider.
+- Personas & context: `/role` (Roles\*.md built-ins ops-analyst/ps-engineer + %APPDATA% user
+  roles; body = system prompt) and `POWERGENAI.md` (global %APPDATA% + per-directory) compose
+  into a STANDING system prompt prepended to outbound turns (`Get-GenAISystemPrompt`) - never
+  trimmed, never in history; /context still appends history system turns. QoL: `/attach`
+  (one-shot file with the next message, 200KB cap, kept on failed turns), `/history [text]`
+  (search saved conversations), `/export [path|clip]` (Markdown transcript).
 
 ## Develop
 
@@ -120,6 +128,6 @@ pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0; Invoke-Peste
 ## Deploy boundary (IL5)
 
 Only these ship to an IL5 box: `PowerGenAI.psd1`, `PowerGenAI.psm1`, `Public\`, `Private\`, `Skills\`
-(the built-in SKILL.md prompt packs). Everything else (`build.ps1`, `tests/`, `.forgejo/`,
-`PSScriptAnalyzerSettings.psd1`, `docs/`, `CLAUDE.md`) is **dev-only** and must not be copied to the
-deployment target.
+(the built-in SKILL.md prompt packs), `Roles\` (built-in persona roles). Everything else (`build.ps1`,
+`tests/`, `.forgejo/`, `PSScriptAnalyzerSettings.psd1`, `docs/`, `CLAUDE.md`) is **dev-only** and must
+not be copied to the deployment target.

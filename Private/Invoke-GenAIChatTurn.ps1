@@ -30,15 +30,27 @@ function Invoke-GenAIChatTurn {
 
     # Build the outbound messages with the new user turn, but do NOT commit it to history
     # until the call succeeds (a failed call must not poison the next request).
-    $outbound = @($script:genAIChatHistory) + @{ role = "user"; content = $UserInput }
+    # One-shot attachment: becomes part of THIS user turn (and its history record); cleared
+    # only after a successful turn so a failed call keeps it for retry.
+    $effectiveInput = $UserInput
+    if ($script:genAIPendingAttachment) {
+        $att = $script:genAIPendingAttachment
+        $fence = [string]([char]96) * 3
+        $effectiveInput = "[Attached file: $($att.Path)]`n$fence`n$($att.Content)`n$fence`n`n$UserInput"
+    }
+    $outbound = @($script:genAIChatHistory) + @{ role = "user"; content = $effectiveInput }
     $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens $MaxHistoryTokens)
+    $systemPrompt = Get-GenAISystemPrompt
+    if (-not [string]::IsNullOrWhiteSpace($systemPrompt)) {
+        $sendMessages = @(@{ role = 'system'; content = $systemPrompt }) + $sendMessages
+    }
     $body = @{ model = $script:genAIActiveModel; messages = $sendMessages }
     $script:genAILastUsage = $null
 
     # CLI-kind providers (claude) bypass the HTTP stream/buffer paths entirely.
     if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
         try {
-            $aiText = Invoke-GenAIClaudeTurn -UserInput $UserInput
+            $aiText = Invoke-GenAIClaudeTurn -UserInput $effectiveInput
         } catch {
             & $OnLine ("Provider error: " + $_.Exception.Message) 'Red'
             return $null
@@ -47,6 +59,7 @@ function Invoke-GenAIChatTurn {
         $r = ConvertTo-GenAIStreamLine -State $state -Text ($aiText + "`n")
         foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color }
         $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
+        $script:genAIPendingAttachment = $null
         return $aiText
     }
 
@@ -94,6 +107,7 @@ function Invoke-GenAIChatTurn {
 
     if ($null -ne $aiText) {
         $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
+        $script:genAIPendingAttachment = $null
     }
     return $aiText
 }

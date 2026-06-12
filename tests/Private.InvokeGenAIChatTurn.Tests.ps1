@@ -11,6 +11,9 @@ Describe 'Invoke-GenAIChatTurn' {
             $script:genAIStreamEnabled = $true
             $script:genAIShowTokens = $false
             $script:genAILastUsage = $null
+            $script:genAIProjectContext = $null
+            $script:genAIActiveRole = $null
+            $script:genAIPendingAttachment = $null
         }
     }
 
@@ -96,6 +99,45 @@ Describe 'Invoke-GenAIChatTurn' {
                 $null -eq $r | Should -BeTrue
                 $script:genAIChatHistory.Count | Should -Be 0
             } finally { $script:genAIProvider = $null }
+        }
+    }
+    It 'prepends the standing system prompt as the first outbound message' {
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            $script:genAIActiveRole = @{ Name = 'r'; System = 'be terse' }
+            Mock Invoke-GenAIRestCall {
+                if ($Body.messages[0].role -ne 'system' -or $Body.messages[0].content -ne 'be terse') { throw 'NO SYSTEM' }
+                New-GatewayResponse -Content 'ok'
+            }
+            Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Should -Be 'ok'
+            $script:genAIChatHistory[0].role | Should -Be 'user'   # standing system never enters history
+        }
+    }
+    It 'sends no system message when neither role nor context is set' {
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            Mock Invoke-GenAIRestCall {
+                if ($Body.messages[0].role -eq 'system') { throw 'UNEXPECTED SYSTEM' }
+                New-GatewayResponse -Content 'ok'
+            }
+            Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Should -Be 'ok'
+        }
+    }
+    It 'consumes a pending attachment on success and keeps it on failure' {
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            $script:genAIPendingAttachment = @{ Path = 'C:\t\log.txt'; Content = 'LINE-A' }
+            Mock Invoke-GenAIRestCall { throw 'down' }
+            [void](Invoke-GenAIChatTurn -UserInput 'analyze' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) })
+            $null -eq $script:genAIPendingAttachment | Should -BeFalse   # kept for retry
+
+            Mock Invoke-GenAIRestCall {
+                if ($Body.messages[-1].content -notmatch 'LINE-A' -or $Body.messages[-1].content -notmatch 'analyze') { throw 'NO ATTACHMENT' }
+                New-GatewayResponse -Content 'ok'
+            }
+            Invoke-GenAIChatTurn -UserInput 'analyze' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Should -Be 'ok'
+            $null -eq $script:genAIPendingAttachment | Should -BeTrue    # consumed
+            $script:genAIChatHistory[0].content | Should -Match 'Attached file'
         }
     }
 }

@@ -55,11 +55,29 @@
         return
     }
 
+    # Support both the new wrapper shape { messages: [...]; role: '...' } and legacy bare arrays.
+    $rawRole = $null
+    if ($loaded.Count -eq 1 -and $null -ne $loaded[0].PSObject.Properties['messages']) {
+        $rawRole = $loaded[0].role
+        $loaded = @($loaded[0].messages)
+    }
+
     $msgs = @()
     foreach ($m in $loaded) {
         if ($m -and $m.role -and $null -ne $m.content) { $msgs += @{ role = [string]$m.role; content = [string]$m.content } }
     }
     $script:genAIChatHistory = $msgs
+
+    # Restore the active role if one was saved, with a graceful notice if it is no longer available.
+    if (-not [string]::IsNullOrWhiteSpace([string]$rawRole)) {
+        try {
+            $restoredRole = Get-GenAIRole -Name ([string]$rawRole)
+            $script:genAIActiveRole = @{ Name = $restoredRole.Name; System = $restoredRole.System }
+        } catch {
+            Write-Host ("`n• Role '" + $rawRole + "' from this save is not available.`n") -ForegroundColor Yellow
+        }
+    }
+
     Write-Host ("`n• Loaded " + $msgs.Count + " turns from '" + $name + "'. Keep chatting, or /clear to reset.`n") -ForegroundColor Green
 }
 
