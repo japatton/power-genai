@@ -70,4 +70,32 @@ Describe 'Invoke-GenAIChatTurn' {
             Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Should -Be 'ok'
         }
     }
+    It 'routes to the claude CLI turn when the cli provider is active' {
+        InModuleScope PowerGenAI {
+            $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            try {
+                Mock Invoke-GenAIClaudeTurn { 'cli reply' }
+                Mock Invoke-GenAIStreamCall { }
+                Mock Invoke-GenAIRestCall { }
+                $script:got = [System.Collections.Generic.List[string]]::new()
+                $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) $script:got.Add($Text) }
+                $r | Should -Be 'cli reply'
+                $script:got -contains 'cli reply' | Should -BeTrue
+                $script:genAIChatHistory.Count | Should -Be 2
+                Should -Invoke Invoke-GenAIStreamCall -Times 0 -Exactly
+                Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
+            } finally { $script:genAIProvider = $null }
+        }
+    }
+    It 'cli provider failure emits a red line and does not poison history' {
+        InModuleScope PowerGenAI {
+            $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            try {
+                Mock Invoke-GenAIClaudeTurn { throw 'claude CLI error: overloaded' }
+                $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+                $null -eq $r | Should -BeTrue
+                $script:genAIChatHistory.Count | Should -Be 0
+            } finally { $script:genAIProvider = $null }
+        }
+    }
 }

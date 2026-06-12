@@ -9,6 +9,10 @@ function Get-GenAIModels {
     .NOTES
         PowerShell 7.6+. Registered as the /models slash command.
     #>
+    if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
+        Write-Host "`nClaude CLI provider: use /model with sonnet, opus, haiku, fable, or a full claude-* id (passed through to the CLI).`n" -ForegroundColor Yellow
+        return
+    }
     $response = Invoke-GenAIRestCall -Endpoint "models" -Method "Get"
     if ($response.data) {
         Write-Host "`nAvailable Models on GenAI.mil:`n" -ForegroundColor Green

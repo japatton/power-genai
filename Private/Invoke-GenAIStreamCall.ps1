@@ -33,9 +33,7 @@ function Invoke-GenAIStreamCall {
         [switch]$IncludeUsage
     )
 
-    $apiKey = $env:GENAI_API_KEY
-    if (-not $apiKey) { $apiKey = $env:GEMINI_API_KEY }
-    if (-not $apiKey) { throw "Set GENAI_API_KEY (or legacy GEMINI_API_KEY) environment variable." }
+    $provReq = Get-GenAIProviderRequest -Endpoint $Endpoint
 
     # Copy the body and enable streaming without mutating the caller's hashtable.
     $streamBody = @{} + $Body
@@ -46,12 +44,12 @@ function Invoke-GenAIStreamCall {
     $json  = $streamBody | ConvertTo-Json -Depth 10
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
 
-    $uri = "https://api.genai.mil/v1/$Endpoint"
+    $uri = $provReq.Uri
     $req = [System.Net.HttpWebRequest]::Create($uri)
     $req.Method      = 'POST'
     $req.ContentType = 'application/json'
     $req.Accept      = 'text/event-stream'
-    $req.Headers.Add('Authorization', "Bearer $apiKey")
+    $req.Headers.Add('Authorization', $provReq.AuthHeader)
     $req.ContentLength = $bytes.Length
 
     $reqStream = $req.GetRequestStream()

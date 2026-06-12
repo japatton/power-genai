@@ -34,4 +34,16 @@ Describe 'Update-GenAITuiHeader' {
             $st.Header.JsonMode | Should -Be 'off'
         }
     }
+    It 'prefixes the model with the provider name when not stark' {
+        InModuleScope PowerGenAI {
+            $script:genAIActiveModel = 'llama3.2:3b'; $script:genAIStreamEnabled = $true
+            $script:genAIJsonModeSupported = $null; $script:genAIChatHistory = @()
+            $script:genAIProvider = @{ Name = 'ollama'; Kind = 'http' }
+            try {
+                $st = @{ Header = @{ Version = ''; Model = ''; Turns = 0; Tokens = 0; StreamOn = $false; JsonMode = '?'; LastTurnSeconds = $null } }
+                Update-GenAITuiHeader -State $st
+                $st.Header.Model | Should -Be 'ollama:llama3.2:3b'
+            } finally { $script:genAIProvider = $null }
+        }
+    }
 }

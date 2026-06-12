@@ -18,7 +18,11 @@ function Update-GenAITuiHeader {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][hashtable]$State)
 
-    $State.Header.Model = [string]$script:genAIActiveModel
+    $providerPrefix = ''
+    if ($script:genAIProvider -and $script:genAIProvider.Name -ne 'stark') {
+        $providerPrefix = [string]$script:genAIProvider.Name + ':'
+    }
+    $State.Header.Model = $providerPrefix + [string]$script:genAIActiveModel
     $State.Header.StreamOn = [bool]$script:genAIStreamEnabled
     $State.Header.JsonMode = if ($null -eq $script:genAIJsonModeSupported) { '?' }
         elseif ($script:genAIJsonModeSupported) { 'on' } else { 'off' }

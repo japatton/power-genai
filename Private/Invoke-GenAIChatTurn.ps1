@@ -35,6 +35,21 @@ function Invoke-GenAIChatTurn {
     $body = @{ model = $script:genAIActiveModel; messages = $sendMessages }
     $script:genAILastUsage = $null
 
+    # CLI-kind providers (claude) bypass the HTTP stream/buffer paths entirely.
+    if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
+        try {
+            $aiText = Invoke-GenAIClaudeTurn -UserInput $UserInput
+        } catch {
+            & $OnLine ("Provider error: " + $_.Exception.Message) 'Red'
+            return $null
+        }
+        $state = @{ Buf = ''; InCode = $false }
+        $r = ConvertTo-GenAIStreamLine -State $state -Text ($aiText + "`n")
+        foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color }
+        $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
+        return $aiText
+    }
+
     $aiText = $null
     $streamed = $false
     if ($script:genAIStreamEnabled) {

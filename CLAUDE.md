@@ -7,9 +7,12 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
 
 1. **PowerShell 7.6+ (pwsh) only.** The manifest enforces it; import under Windows PowerShell 5.1
    fails fast. Modern syntax (`??`, `?.`, ternary) is welcome.
-2. **One gateway path.** Every AI call goes through `Invoke-GenAIRestCall` (Private). Pass a **raw
-   hashtable** to `-Body` — it serializes; never `ConvertTo-Json` yourself. Never call an external
-   AI endpoint (no `googleapis.com`, no `api.openai.com`).
+2. **One provider layer.** Every AI call goes through the provider-resolved choke points:
+   `Invoke-GenAIRestCall`/`Invoke-GenAIStreamCall` (http) or `Invoke-GenAIClaudeTurn` (the claude
+   CLI). Pass a **raw hashtable** to `-Body` — it serializes; never `ConvertTo-Json` yourself.
+   No endpoint constants outside `Get-GenAIProviderRegistry`; the DEFAULT provider is the STARK
+   gateway and the IL5 deployment never needs another. `/provider` switches (ollama, openwebui,
+   claude) for development and testing away from IL5.
 3. **Model id from `(Get-GenAIDefaultModel)`** — never hardcode a model string.
 4. **Each `Public\*.ps1` self-registers** its slash command via `Register-GenAISlashCommand` at the
    bottom of the file. Functions that must survive `/reload` are declared `function global:`.
@@ -79,6 +82,12 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   (`Initialize-GenAITuiInput` embedded C#, `Invoke-GenAITuiRender`, `Enter/Exit-GenAITui`,
   `Invoke-GenAITuiModal` shell-out retained for future interactive commands; /buildfeature now prompts in-TUI via `Read-GenAIPrompt`). The AI turn is
   shared with classic via `Invoke-GenAIChatTurn` + `ConvertTo-GenAIStreamLine`. Phase 2: command output keeps its colors via InformationRecord recovery (`ConvertTo-GenAITuiCapturedLine`), the header is live (model/STREAM/JSON badges + last-turn timing via `Update-GenAITuiHeader`), and prompts render inline (`InputPrompt`). Phase 3: streamed lines render incrementally; a braille spinner (Start-GenAISpinner ThreadJob, stop-before-render) covers the dead air; the header wordmark shimmers once at entry (Get-GenAIGradientText); the [~_~] robot renders as a sixel in a reserved header region (ConvertTo-GenAISixel + Get-GenAITuiLogo, no asset file; POWERGENAI_NOSIXEL opt-out); drag auto-scroll on idle ticks; all gated by Get-GenAITerminalCapability (POWERGENAI_NOANIM).
+- Providers: `Get-GenAIProviderRegistry`/`Resolve-GenAIProvider`/`Get-GenAIProviderRequest`
+  (stark default; ollama `http://localhost:11434` `/v1/*`; openwebui `POWERGENAI_OPENWEBUI_URL`
+  `/api/*` + key; claude = `claude -p` shell-out via `Invoke-GenAIClaudeTurn` — session-threaded
+  `--resume`, stdin prompts, pure-chat safety flags `--tools ""`/`--disallowedTools mcp__*`/
+  `--safe-mode`, buffered). `/provider` switches; `POWERGENAI_PROVIDER` sets startup; header
+  shows `provider:model` when not stark; /buildfeature requires an http provider.
 
 ## Develop
 

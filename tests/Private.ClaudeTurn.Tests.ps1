@@ -1,0 +1,96 @@
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
+    Import-PowerGenAIForTest
+}
+
+Describe 'Invoke-GenAIClaudeTurn' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:genAIClaudeSessionId = $null
+            $script:genAIChatHistory = @()
+            $script:genAIActiveModel = 'sonnet'
+            $script:genAILastUsage = $null
+            $script:okJson = @{
+                type = 'result'; is_error = $false; result = 'Hello from Claude'
+                session_id = 'sess-123'
+                usage = @{ input_tokens = 100; output_tokens = 20 }
+                total_cost_usd = 0.01
+            } | ConvertTo-Json -Depth 5
+        }
+    }
+    It 'first turn: safety flags, json output, no resume, stdin carries the flattened history' {
+        InModuleScope PowerGenAI {
+            $script:genAIChatHistory = @(
+                @{ role = 'user'; content = 'earlier question' },
+                @{ role = 'assistant'; content = 'earlier answer' }
+            )
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $script:okJson } }
+            $r = Invoke-GenAIClaudeTurn -UserInput 'new question'
+            $r | Should -Be 'Hello from Claude'
+            Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly -ParameterFilter {
+                ($ArgumentList -contains '-p') -and
+                ($ArgumentList -contains '--output-format') -and ($ArgumentList -contains 'json') -and
+                ($ArgumentList -contains '--tools') -and
+                ($ArgumentList -contains '--disallowedTools') -and ($ArgumentList -contains 'mcp__*') -and
+                ($ArgumentList -contains '--safe-mode') -and
+                (-not ($ArgumentList -contains '--resume')) -and
+                ($ArgumentList -contains '--model') -and ($ArgumentList -contains 'sonnet') -and
+                ($StdinText -match 'earlier question') -and ($StdinText -match 'new question')
+            }
+        }
+    }
+    It 'stores the session id and resumes on the next turn with bare input' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $script:okJson } }
+            [void](Invoke-GenAIClaudeTurn -UserInput 'first')
+            $script:genAIClaudeSessionId | Should -Be 'sess-123'
+            [void](Invoke-GenAIClaudeTurn -UserInput 'second')
+            Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly -ParameterFilter {
+                ($ArgumentList -contains '--resume') -and ($ArgumentList -contains 'sess-123') -and
+                ($StdinText -eq 'second')
+            }
+        }
+    }
+    It 'maps usage into the OpenAI shape' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $script:okJson } }
+            [void](Invoke-GenAIClaudeTurn -UserInput 'q')
+            $script:genAILastUsage.prompt_tokens | Should -Be 100
+            $script:genAILastUsage.completion_tokens | Should -Be 20
+            $script:genAILastUsage.total_tokens | Should -Be 120
+        }
+    }
+    It 'a failed resume resets the session and retries once with flattened history' {
+        InModuleScope PowerGenAI {
+            $script:genAIClaudeSessionId = 'stale-sess'
+            $script:genAIChatHistory = @(@{ role = 'user'; content = 'old' }, @{ role = 'assistant'; content = 'reply' })
+            $script:callN = 0
+            Mock Invoke-GenAIClaudeCliProcess {
+                $script:callN++
+                if ($script:callN -eq 1) { @{ ExitCode = 1; StdOut = '' } }
+                else { @{ ExitCode = 0; StdOut = $script:okJson } }
+            }
+            $r = Invoke-GenAIClaudeTurn -UserInput 'q'
+            $r | Should -Be 'Hello from Claude'
+            $script:callN | Should -Be 2
+            $script:genAIClaudeSessionId | Should -Be 'sess-123'
+        }
+    }
+    It 'throws on is_error with the result text' {
+        InModuleScope PowerGenAI {
+            $err = @{ type = 'result'; is_error = $true; result = 'overloaded'; session_id = 's' } | ConvertTo-Json
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $err } }
+            { Invoke-GenAIClaudeTurn -UserInput 'q' } | Should -Throw '*overloaded*'
+        }
+    }
+    It 'does not pass --model for a non-claude model id' {
+        InModuleScope PowerGenAI {
+            $script:genAIActiveModel = 'gemini-3.1-pro-preview'
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $script:okJson } }
+            [void](Invoke-GenAIClaudeTurn -UserInput 'q')
+            Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly -ParameterFilter {
+                -not ($ArgumentList -contains '--model')
+            }
+        }
+    }
+}

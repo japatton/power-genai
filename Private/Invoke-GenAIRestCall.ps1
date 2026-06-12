@@ -3,8 +3,7 @@
     .SYNOPSIS
         Sends a request to the genai.mil OpenAI-compatible gateway and returns the parsed response.
     .DESCRIPTION
-        The single choke point for all AI calls in PowerGenAI. Reads the key from $env:GENAI_API_KEY
-        (falls back to legacy $env:GEMINI_API_KEY), serializes the body, and calls
+        The single HTTP choke point for all AI calls in PowerGenAI - the target and auth come from the active provider (stark gateway by default; see Get-GenAIProviderRegistry). Serializes the body, and calls
         Invoke-RestMethod. Does NOT swallow errors — a failed call throws the native exception so
         callers can distinguish a real failure from an empty completion.
     .PARAMETER Endpoint
@@ -21,12 +20,9 @@
         PowerShell 7.6+. Private (not exported). Each caller is responsible for its own try/catch.
     #>
     param ([string]$Endpoint = "chat/completions", [string]$Method = "Post", [hashtable]$Body)
-    $apiKey = $env:GENAI_API_KEY
-    if (-not $apiKey) { $apiKey = $env:GEMINI_API_KEY }   # migration fallback to the pre-rebrand name
-    if (-not $apiKey) { throw "Set GENAI_API_KEY (or legacy GEMINI_API_KEY) environment variable." }
-
-    $uri = "https://api.genai.mil/v1/$Endpoint"
-    $headers = @{ "Authorization" = "Bearer $apiKey"; "Content-Type" = "application/json" }
+    $req = Get-GenAIProviderRequest -Endpoint $Endpoint
+    $uri = $req.Uri
+    $headers = @{ "Authorization" = $req.AuthHeader; "Content-Type" = "application/json" }
 
     # No try/catch here on purpose: let Invoke-RestMethod throw the native exception (status
     # code, proxy error, TLS, etc.) so callers can distinguish a real failure from an empty

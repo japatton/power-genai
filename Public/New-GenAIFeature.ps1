@@ -25,6 +25,11 @@
         [string]$Model = (Get-GenAIDefaultModel)
     )
 
+    if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
+        Write-Host "`n• /buildfeature requires an http provider (its JSON-envelope flow targets the gateway contract). Switch with /provider stark (or ollama/openwebui) and retry.`n" -ForegroundColor Yellow
+        return
+    }
+
     if ([string]::IsNullOrWhiteSpace($Description)) {
         Write-Host "`n• Please provide a description of the feature you want.`n" -ForegroundColor Red
         return

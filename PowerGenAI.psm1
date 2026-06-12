@@ -26,6 +26,7 @@ foreach ($file in $public) { . $file.FullName }
 # Register built-in session commands
 Register-GenAISlashCommand -Name "clear" -Description "Wipe current conversation memory" -Type "Action" -Action {
     $script:genAIChatHistory = @()
+    $script:genAIClaudeSessionId = $null
     Write-Host "`n• History cleared.`n" -ForegroundColor Yellow
 }
 

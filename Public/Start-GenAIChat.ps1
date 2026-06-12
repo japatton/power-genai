@@ -28,6 +28,16 @@
     # $env:POWERGENAI_NOCOLOR is set). See Private\Show-GenAIBanner.ps1.
     Show-GenAIBanner -Model $Model
 
+    # Active backend: POWERGENAI_PROVIDER selects at startup (default stark); bad config
+    # falls back to stark with a notice rather than blocking the session.
+    if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_PROVIDER)) {
+        try { $script:genAIProvider = Resolve-GenAIProvider -Name $env:POWERGENAI_PROVIDER }
+        catch {
+            Write-Host "`n• Provider '$($env:POWERGENAI_PROVIDER)' unavailable ($($_.Exception.Message)) - using stark." -ForegroundColor Yellow
+            $script:genAIProvider = $null
+        }
+    }
+
     $useTui = -not $Classic
     if ($useTui -and -not (Test-GenAITuiSupported)) {
         Write-Host "• TUI unavailable on this host - using classic mode." -ForegroundColor DarkGray
