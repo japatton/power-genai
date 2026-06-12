@@ -44,7 +44,7 @@ function Get-GenAITuiFrame {
     $hdrW = $W - $logoCols
     $padHdr = { param([string]$t)
         $t = if ($t.Length -gt $hdrW) { $t.Substring(0, $hdrW) } else { $t.PadRight($hdrW) }
-        $t + (' ' * $logoCols)
+        (' ' * $logoCols) + $t
     }
     $h1 = & $padHdr ("  PowerGenAI v" + $hdr.Version + "   PgUp/PgDn scroll  drag+Ctrl+C copy  /classic  /exit")
     $rows.Add((& $colorRow $h1 'Cyan'))
@@ -56,7 +56,7 @@ function Get-GenAITuiFrame {
     if ($null -ne $hdr.LastTurnSeconds) { $last = "   last " + ([Math]::Floor([double]$hdr.LastTurnSeconds * 10 + 0.5) / 10) + "s" }
     $h2 = & $padHdr ("  Model: " + $hdr.Model + "   STREAM " + $streamTxt + "   JSON " + $jsonTxt + "   turns " + $hdr.Turns + $tok + $last)
     $rows.Add((& $colorRow $h2 'DarkGray'))
-    $rows.Add((& $colorRow (('-' * $hdrW) + (' ' * $logoCols)) 'DarkGray'))
+    $rows.Add((& $colorRow ((' ' * $logoCols) + ('-' * $hdrW)) 'DarkGray'))
 
     # --- Viewport (rows 4..H-2) ---
     $vis = @(ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $W)

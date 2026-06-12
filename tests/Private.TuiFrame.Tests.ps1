@@ -138,9 +138,9 @@ Describe 'Get-GenAITuiFrame' {
             foreach ($i in 0..2) {
                 $plain = $f.Rows[$i] -replace "$esc\[[0-9;]*m", ''
                 $plain.Length | Should -Be 40
-                $plain.Substring(27) | Should -Be (' ' * 13)
+                $plain.Substring(0, 13) | Should -Be (' ' * 13)
             }
-            ($f.Rows[2] -replace "$esc\[[0-9;]*m", '').Substring(0, 27) | Should -Be ('-' * 27)
+            ($f.Rows[2] -replace "$esc\[[0-9;]*m", '').Substring(13) | Should -Be ('-' * 27)
         }
     }
     It 'is unchanged when LogoCols is absent or zero' {

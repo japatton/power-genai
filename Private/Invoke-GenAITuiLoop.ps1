@@ -54,8 +54,7 @@
     $emitLogo = {
         if ([int]$script:genAITuiState.Header.LogoCols -gt 0) {
             $logo = Get-GenAITuiLogo
-            $col = [Math]::Max(1, [int]$script:genAITuiState.Width - [int]$logo.Cols + 1)
-            try { [Console]::Write([char]27 + '[1;' + $col + 'H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
+            try { [Console]::Write([char]27 + '[1;1H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
         }
     }
 
@@ -85,10 +84,14 @@
                 [void]$sb.Append("$e27[?2026h")
                 for ($i = 0; $i -lt $plainRows.Count; $i++) {
                     $text = $plainRows[$i]
-                    if ($logoCols -gt 0 -and $i -le 2) { $text = $text.Substring(0, [Math]::Max(0, $text.Length - $logoCols)) }
+                    $col = 1
+                    if ($logoCols -gt 0 -and $i -le 2) {
+                        $text = if ($text.Length -gt $logoCols) { $text.Substring($logoCols) } else { '' }
+                        $col = $logoCols + 1
+                    }
                     if ($text.Trim().Length -eq 0) { continue }
                     $rowPhase = ($p / 7.0) - ($i * 0.03)
-                    [void]$sb.Append("$e27[" + ($i + 1) + ';1H' + (Get-GenAIGradientText -Text $text -Phase $rowPhase))
+                    [void]$sb.Append("$e27[" + ($i + 1) + ';' + $col + 'H' + (Get-GenAIGradientText -Text $text -Phase $rowPhase))
                 }
                 [void]$sb.Append("$e27[?2026l")
                 [Console]::Write($sb.ToString())
