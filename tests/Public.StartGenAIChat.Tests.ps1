@@ -90,6 +90,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Start-GenAIChat -Stream:$false -PersistHistory:$false
 
             Should -Invoke Read-GenAILine -Times 1 -Exactly
+            @($script:GenAITuiModalCommands).Count | Should -Be 0
         }
     }
 

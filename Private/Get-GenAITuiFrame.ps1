@@ -41,8 +41,13 @@ function Get-GenAITuiFrame {
     $hdr = $State.Header
     $h1 = & $padRow ("  PowerGenAI v" + $hdr.Version + "   PgUp/PgDn scroll  drag+Ctrl+C copy  /classic  /exit")
     $rows.Add((& $colorRow $h1 'Cyan'))
+    $streamTxt = if ($hdr.StreamOn) { 'on' } else { 'off' }
+    $jsonTxt = [string]$hdr.JsonMode
+    if ([string]::IsNullOrEmpty($jsonTxt)) { $jsonTxt = '?' }
     $tok = ''; if ([int]$hdr.Tokens -gt 0) { $tok = "   tokens " + $hdr.Tokens }
-    $h2 = & $padRow ("  Model: " + $hdr.Model + "   turns " + $hdr.Turns + $tok)
+    $last = ''
+    if ($null -ne $hdr.LastTurnSeconds) { $last = "   last " + ([Math]::Floor([double]$hdr.LastTurnSeconds * 10 + 0.5) / 10) + "s" }
+    $h2 = & $padRow ("  Model: " + $hdr.Model + "   STREAM " + $streamTxt + "   JSON " + $jsonTxt + "   turns " + $hdr.Turns + $tok + $last)
     $rows.Add((& $colorRow $h2 'DarkGray'))
     $rows.Add((& $colorRow ('-' * $W) 'DarkGray'))
 
@@ -96,14 +101,18 @@ function Get-GenAITuiFrame {
     $rows.Add((& $colorRow (& $padRow ('  ' + $scrollTxt + $newTxt + $extra)) 'DarkGray'))
 
     # --- Input row (H) ---
+    $promptLabel = [string]$State.InputPrompt
+    if ([string]::IsNullOrEmpty($promptLabel)) { $promptLabel = '> ' }
+    $maxLabel = $W - 10
+    if ($promptLabel.Length -gt $maxLabel) { $promptLabel = $promptLabel.Substring(0, $maxLabel - 3) + '...' }
     $buf = [string]$State.Input.Buffer
     $cur = [int]$State.Input.Cursor
-    $avail = $W - 2
+    $avail = $W - $promptLabel.Length
     $viewStart = [Math]::Max(0, $cur - $avail + 1)
     $viewLen = [Math]::Min($buf.Length - $viewStart, $avail)
     $view = if ($viewLen -gt 0) { $buf.Substring($viewStart, $viewLen) } else { '' }
-    $rows.Add((& $colorRow (& $padRow ('> ' + $view)) 'White'))
-    $cursorCol = 2 + ($cur - $viewStart) + 1   # 1-based screen column
+    $rows.Add((& $colorRow (& $padRow ($promptLabel + $view)) 'White'))
+    $cursorCol = $promptLabel.Length + ($cur - $viewStart) + 1   # 1-based screen column
 
     return @{ Rows = $rows.ToArray(); CursorCol = $cursorCol }
 }

@@ -80,4 +80,54 @@ Describe 'Get-GenAITuiFrame' {
             $f.CursorCol | Should -BeGreaterThan 2
         }
     }
+    It 'renders a custom InputPrompt label and adjusts CursorCol' {
+        InModuleScope PowerGenAI {
+            $script:st.InputPrompt = 'Name: '
+            $script:st.Input = @{ Buffer = 'abc'; Cursor = 3; HistoryIndex = 0; Tabbed = $false }
+            $f = Get-GenAITuiFrame -State $script:st
+            $f.Rows[9] | Should -Match 'Name: abc'
+            $f.CursorCol | Should -Be 10
+        }
+    }
+    It 'truncates an over-long prompt label leaving at least 10 input columns' {
+        InModuleScope PowerGenAI {
+            $script:st.InputPrompt = ('q' * 60) + ': '
+            $script:st.Input = @{ Buffer = 'x'; Cursor = 1; HistoryIndex = 0; Tabbed = $false }
+            $f = Get-GenAITuiFrame -State $script:st
+            $f.Rows[9] | Should -Match '\.\.\.'
+            $f.CursorCol | Should -BeLessOrEqual 40
+        }
+    }
+    It 'defaults to the classic prompt when InputPrompt is absent' {
+        InModuleScope PowerGenAI {
+            $script:st.Remove('InputPrompt')
+            $script:st.Input = @{ Buffer = 'hi'; Cursor = 2; HistoryIndex = 0; Tabbed = $false }
+            $f = Get-GenAITuiFrame -State $script:st
+            $f.Rows[9] | Should -Match '> hi'
+            $f.CursorCol | Should -Be 5
+        }
+    }
+    It 'renders STREAM and JSON badges and last-turn timing in the header' {
+        InModuleScope PowerGenAI {
+            $script:st.Width = 80
+            $script:st.Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 3; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = 4.25 }
+            $f = Get-GenAITuiFrame -State $script:st
+            $f.Rows[1] | Should -Match 'STREAM on'
+            $f.Rows[1] | Should -Match 'JSON \?'
+            $f.Rows[1] | Should -Match 'last 4\.3s'
+            $f.Rows[1] | Should -Match 'turns 3'
+            $f.Rows[1] | Should -Not -Match 'tokens'
+        }
+    }
+    It 'omits the last-turn segment until measured and renders stream off' {
+        InModuleScope PowerGenAI {
+            $script:st.Width = 80
+            $script:st.Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 12; StreamOn = $false; JsonMode = 'off'; LastTurnSeconds = $null }
+            $f = Get-GenAITuiFrame -State $script:st
+            $f.Rows[1] | Should -Match 'STREAM off'
+            $f.Rows[1] | Should -Match 'JSON off'
+            $f.Rows[1] | Should -Match 'tokens 12'
+            $f.Rows[1] | Should -Not -Match 'last '
+        }
+    }
 }

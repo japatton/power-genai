@@ -77,7 +77,7 @@
 
     # The function name is the only "creative" naming the human supplies; the scaffold owns the rest.
     Write-Host ""
-    $FeatureName = Read-Host "• Enter a function name (e.g., Invoke-ServerPing)"
+    $FeatureName = Read-GenAIPrompt -Prompt "Enter a function name (e.g., Invoke-ServerPing)"
     if ([string]::IsNullOrWhiteSpace($FeatureName)) { $FeatureName = "Invoke-NewFeature" }
     $FeatureName = $FeatureName -replace '[^a-zA-Z0-9\-]', ''
     if (-not ($FeatureName -match '-')) { $FeatureName = "Invoke-$FeatureName" }
@@ -331,7 +331,7 @@ containing ONLY the function body. Do not include a function declaration, param(
             }
         }
 
-        $confirm = Read-Host "`n• Save and register this feature? (y/N)"
+        $confirm = Read-GenAIPrompt -Prompt "Save and register this feature? (y/N)"
         if ($confirm -match '^(?i)(y|yes)$') {
             $targetPath = Join-Path -Path $publicPath -ChildPath ($FeatureName + '.ps1')
             Set-Content -Path $targetPath -Value $fullCode -Encoding UTF8

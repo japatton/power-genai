@@ -22,7 +22,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $false }
             Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
 
             New-GenAIFeature -Description 'greet someone'
 
@@ -43,7 +43,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $false }
             Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'n' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'n' } }
 
             New-GenAIFeature -Description 'greet'
 
@@ -67,7 +67,7 @@ Describe '/buildfeature end-to-end' {
                 $script:calls++
                 if ($script:calls -eq 1) { New-GatewayResponse -Content $bad } else { New-GatewayResponse -Content $good }
             }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
 
             New-GenAIFeature -Description 'greet'
 
@@ -89,7 +89,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $true }
             Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $env }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
 
             New-GenAIFeature -Description 'greet someone'
 
@@ -113,7 +113,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $true }
             Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $env }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Get-Brief' } else { 'y' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Get-Brief' } else { 'y' } }
 
             New-GenAIFeature -Description 'summarize input'
 
@@ -130,7 +130,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $false }
             Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
 
             New-GenAIFeature -Description 'greet'
 
@@ -149,7 +149,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $false }
             Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
 
             New-GenAIFeature -Description 'greet'
 
@@ -170,7 +170,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $false }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
             Mock Get-GenAIFeatureCritique { $script:critCalls++; if ($script:critCalls -eq 1) { @('uses a risky pattern') } else { @() } }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
 
             New-GenAIFeature -Description 'greet'
 
@@ -189,7 +189,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $false }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
             Mock Get-GenAIFeatureCritique { @('still suspicious') }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
 
             New-GenAIFeature -Description 'greet'
 
@@ -208,7 +208,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $false }
             Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
 
             New-GenAIFeature -Description 'greet someone --example vet-command'
 
@@ -229,7 +229,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $false }
             Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { }
-            Mock Read-Host { 'Invoke-Greet' }
+            Mock Read-GenAIPrompt { 'Invoke-Greet' }
 
             New-GenAIFeature -Description '--example vet-command'
 
@@ -247,7 +247,7 @@ Describe '/buildfeature end-to-end' {
             Mock Test-GenAIJsonModeSupport { $false }
             Mock Get-GenAIFeatureCritique { @() }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
-            Mock Read-Host { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
             Mock Get-GenAIDiffPreview { @('- old content line', '+ new line') }
 
             New-GenAIFeature -Description 'greet'

@@ -77,8 +77,8 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   (`Convert-GenAITuiEvent` -> `Update-GenAITuiState` -> `Get-GenAITuiFrame` ->
   `Get-GenAITuiRowDiff`) over thin CI-untested native/render layers
   (`Initialize-GenAITuiInput` embedded C#, `Invoke-GenAITuiRender`, `Enter/Exit-GenAITui`,
-  `Invoke-GenAITuiModal` shell-out for Read-Host commands like /buildfeature). The AI turn is
-  shared with classic via `Invoke-GenAIChatTurn` + `ConvertTo-GenAIStreamLine`.
+  `Invoke-GenAITuiModal` shell-out retained for future interactive commands; /buildfeature now prompts in-TUI via `Read-GenAIPrompt`). The AI turn is
+  shared with classic via `Invoke-GenAIChatTurn` + `ConvertTo-GenAIStreamLine`. Phase 2: command output keeps its colors via InformationRecord recovery (`ConvertTo-GenAITuiCapturedLine`), the header is live (model/STREAM/JSON badges + last-turn timing via `Update-GenAITuiHeader`), and prompts render inline (`InputPrompt`).
 
 ## Develop
 

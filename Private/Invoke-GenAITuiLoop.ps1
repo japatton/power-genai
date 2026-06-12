@@ -30,14 +30,18 @@
         Height = [Math]::Max(8, [Console]::WindowHeight)
         NewWhileScrolled = 0
         Status = ''
-        Header = @{ Version = '2.0.0'; Model = $Model; Turns = 0; Tokens = 0 }
+        InputPrompt = '> '
+        Header = @{ Version = '2.0.0'; Model = $Model; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null }
     }
     $m = Get-Module PowerGenAI
     if ($m -and $m.Version) { $state.Header.Version = $m.Version.ToString() }
+    $script:genAITuiState = $state
+    $script:genAITuiForceRepaint = $false
 
     Add-GenAITuiLine -State $state -Text 'Welcome. Type a message, /help for commands, /classic for line mode.' -Color 'DarkGray'
 
     if (-not (Enter-GenAITui)) {
+        $script:genAITuiState = $null
         Write-Host "• TUI could not start - using classic mode." -ForegroundColor DarkGray
         return $false
     }
@@ -52,7 +56,13 @@
 
     try {
         while ($true) {
+            if ($script:genAITuiForceRepaint) {
+                $prevRows = @()
+                $script:genAITuiForceRepaint = $false
+                $dirty = $true
+            }
             if ($dirty) {
+                Update-GenAITuiHeader -State $state
                 $prevRows = Invoke-GenAITuiRender -PreviousRows $prevRows -Frame (Get-GenAITuiFrame -State $state)
                 $dirty = $false
             }
@@ -82,8 +92,8 @@
 
                         # --- Dispatch (mirrors the classic dispatcher) ---
                         if ($userInput.StartsWith('!')) {
-                            $out = Invoke-GenAINativeCommand -CommandLine $userInput.Substring(1) *>&1 | Out-String
-                            foreach ($ln in ($out -split "`r?`n")) { if ($ln.Length -gt 0) { Add-GenAITuiLine -State $state -Text $ln -Color 'Gray' } }
+                            $captured = @(Invoke-GenAINativeCommand -CommandLine $userInput.Substring(1) *>&1)
+                            foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $captured)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
                         }
                         elseif ($userInput.StartsWith('/') -or $userInput -eq '?') {
                             $parts = $userInput -split ' ', 2
@@ -109,10 +119,15 @@
                                     $prevRows = @()
                                 }
                                 elseif ($cmdInfo.Type -eq 'Prompt') {
-                                    try { $prompt = & $cmdInfo.Action $cmdArgs *>&1 | Where-Object { $_ -is [string] } | Select-Object -Last 1 } catch { $prompt = $null }
+                                    try { $captured = @(& $cmdInfo.Action $cmdArgs *>&1) } catch { $captured = @() }
+                                    $notices = @($captured | Where-Object { $_ -isnot [string] })
+                                    foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $notices)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
+                                    $prompt = @($captured | Where-Object { $_ -is [string] }) | Select-Object -Last 1
                                     if (-not [string]::IsNullOrWhiteSpace([string]$prompt)) {
                                         Add-GenAITuiLine -State $state -Text ('Processing /' + $cmdName + '...') -Color 'Cyan'
+                                        $turnStart = Get-Date
                                         [void](Invoke-GenAIChatTurn -UserInput ([string]$prompt) -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine)
+                                        $state.Header.LastTurnSeconds = ((Get-Date) - $turnStart).TotalSeconds
                                         $state.Header.Turns = [int]([Math]::Floor(@($script:genAIChatHistory).Count / 2))
                                         if ($script:genAILastUsage -and $script:genAILastUsage.total_tokens) {
                                             $state.Header.Tokens = [int]$state.Header.Tokens + [int]$script:genAILastUsage.total_tokens
@@ -120,8 +135,8 @@
                                     }
                                 }
                                 else {
-                                    try { $out = & $cmdInfo.Action $cmdArgs *>&1 | Out-String } catch { $out = "Command failed: $_" }
-                                    foreach ($ln in ($out -split "`r?`n")) { if ($ln.Length -gt 0) { Add-GenAITuiLine -State $state -Text $ln -Color 'Gray' } }
+                                    try { $captured = @(& $cmdInfo.Action $cmdArgs *>&1) } catch { $captured = @("Command failed: $_") }
+                                    foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $captured)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
                                 }
                             }
                             else {
@@ -129,7 +144,9 @@
                             }
                         }
                         else {
+                            $turnStart = Get-Date
                             [void](Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine)
+                            $state.Header.LastTurnSeconds = ((Get-Date) - $turnStart).TotalSeconds
                             $state.Header.Turns = [int]([Math]::Floor(@($script:genAIChatHistory).Count / 2))
                             if ($script:genAILastUsage -and $script:genAILastUsage.total_tokens) {
                                 $state.Header.Tokens = [int]$state.Header.Tokens + [int]$script:genAILastUsage.total_tokens
@@ -140,6 +157,7 @@
             }
         }
     } finally {
+        $script:genAITuiState = $null
         Exit-GenAITui
     }
 }
