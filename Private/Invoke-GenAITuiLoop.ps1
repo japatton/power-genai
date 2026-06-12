@@ -52,9 +52,9 @@
     $script:genAITuiPrevRows = @()
     $dirty = $true
     $emitLogo = {
-        if ([int]$state.Header.LogoCols -gt 0) {
+        if ([int]$script:genAITuiState.Header.LogoCols -gt 0) {
             $logo = Get-GenAITuiLogo
-            $col = [Math]::Max(1, [int]$state.Width - [int]$logo.Cols + 1)
+            $col = [Math]::Max(1, [int]$script:genAITuiState.Width - [int]$logo.Cols + 1)
             try { [Console]::Write([char]27 + '[1;' + $col + 'H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
         }
     }
@@ -62,11 +62,11 @@
     $appendLine = {
         param($Text, $Color)
         if ($script:genAITuiSpinnerJob) {
-            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3
+            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$script:genAITuiState.Height - 1) -Col 3
             $script:genAITuiSpinnerJob = $null
         }
-        Add-GenAITuiLine -State $state -Text $Text -Color $Color
-        $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame (Get-GenAITuiFrame -State $state)
+        Add-GenAITuiLine -State $script:genAITuiState -Text $Text -Color $Color
+        $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame (Get-GenAITuiFrame -State $script:genAITuiState)
     }
 
     try {

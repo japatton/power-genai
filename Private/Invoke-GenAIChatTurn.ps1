@@ -55,8 +55,8 @@ function Invoke-GenAIChatTurn {
             & $OnLine ("Provider error: " + $_.Exception.Message) 'Red'
             return $null
         }
-        $state = @{ Buf = ''; InCode = $false }
-        $r = ConvertTo-GenAIStreamLine -State $state -Text ($aiText + "`n")
+        $lineState = @{ Buf = ''; InCode = $false }
+        $r = ConvertTo-GenAIStreamLine -State $lineState -Text ($aiText + "`n")
         foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color }
         $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
         $script:genAIPendingAttachment = $null
@@ -96,8 +96,8 @@ function Invoke-GenAIChatTurn {
         if ($response -and $response.choices) {
             $aiText = $response.choices[0].message.content
             if ($null -ne $response.usage) { $script:genAILastUsage = $response.usage }
-            $state = @{ Buf = ''; InCode = $false }
-            $r = ConvertTo-GenAIStreamLine -State $state -Text ($aiText + "`n")
+            $lineState = @{ Buf = ''; InCode = $false }
+            $r = ConvertTo-GenAIStreamLine -State $lineState -Text ($aiText + "`n")
             foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color }
         } else {
             & $OnLine 'No usable response from the gateway.' 'Red'
