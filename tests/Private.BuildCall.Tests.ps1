@@ -54,14 +54,38 @@ Describe 'Invoke-GenAIBuildCall' {
                 $ArgumentList -contains '--tools'                  | Should -BeTrue
                 $ArgumentList -contains '--disallowedTools'        | Should -BeTrue
                 $ArgumentList -contains 'mcp__*'                   | Should -BeTrue
-                # stdin must contain [system] and [user] role tags
-                $StdinText -match '\[system\]' | Should -BeTrue
-                $StdinText -match '\[user\]'   | Should -BeTrue
+                # system messages must travel via --system-prompt-file, NOT [system] in stdin
+                $ArgumentList -contains '--system-prompt-file'     | Should -BeTrue
+                $ArgumentList -contains '--max-turns'              | Should -BeTrue
+                $ArgumentList -contains '1'                        | Should -BeTrue
+                $StdinText -match '\[system\]'                     | Should -BeFalse
+                $StdinText -match '\[user\]'                       | Should -BeTrue
+                # the temp file should exist and contain the system message text
+                $sysFileIdx = [array]::IndexOf([object[]]$ArgumentList, '--system-prompt-file')
+                $sysFilePath = $ArgumentList[$sysFileIdx + 1]
+                (Test-Path $sysFilePath)                           | Should -BeTrue
+                (Get-Content $sysFilePath -Raw) -match 'you are helpful' | Should -BeTrue
                 @{ ExitCode = 0; StdOut = $okJson }
             }
             $result = Invoke-GenAIBuildCall -Messages $msgs -Model 'claude-sonnet' -Temperature 0.2 -MaxTokens 4000
             $result | Should -Be 'GEN'
             Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly
+        }
+    }
+
+    It 'omits the system-prompt file when no system message exists' {
+        InModuleScope PowerGenAI {
+            $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            $msgs = @(
+                @{ role = 'user'; content = 'build something without a system msg' }
+            )
+            $okJson = @{ type = 'result'; is_error = $false; result = 'GEN2' } | ConvertTo-Json -Depth 3
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $okJson } }
+            $result = Invoke-GenAIBuildCall -Messages $msgs -Model 'claude-sonnet'
+            $result | Should -Be 'GEN2'
+            Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly -ParameterFilter {
+                -not ($ArgumentList -contains '--system-prompt-file')
+            }
         }
     }
 

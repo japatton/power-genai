@@ -222,6 +222,7 @@ if ($response) {
     $testHint     = ''
     $critiqueRounds = 0
     $lastCritique   = @()
+    $lastIssues     = @()
 
     while (-not $done -and $attempt -lt $maxAttempts) {
         $attempt++
@@ -283,6 +284,7 @@ if ($response) {
         $willOverwrite = $v.WillOverwrite
         $commandType   = $v.CommandType
         $testHint      = $v.TestHint
+        if ($issues.Count -gt 0) { $lastIssues = $issues }
 
         if ($issues.Count -gt 0) {
             Write-Host ("• Validation found $($issues.Count) issue(s). Asking the model to revise...") -ForegroundColor Yellow
@@ -368,7 +370,8 @@ containing ONLY the function body. Do not include a function declaration, param(
 
     if (-not $done -and $decision -ne 'aborted' -and $decision -ne 'saved') {
         $decision = 'failed'
-        Write-Host "`n• Could not produce a valid feature. Try rephrasing your request.`n" -ForegroundColor Red
+        Write-Host "`n• Validation did not pass after $maxAttempts attempts - nothing was saved. Last issues:" -ForegroundColor Red
+        foreach ($i in @($lastIssues | Select-Object -First 5)) { Write-Host ("    - " + $i) -ForegroundColor Red }
     }
 
     # --- Audit log: append-only JSONL of (prompt, output, decision). Required for IL5 traceability. ---

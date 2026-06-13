@@ -201,7 +201,15 @@
                                     }
                                 }
                                 else {
-                                    try { $captured = @(& $cmdInfo.Action $cmdArgs *>&1) } catch { $captured = @("Command failed: $_") }
+                                    $script:genAITuiSpinnerJob = Start-GenAISpinner -Row ([int]$state.Height - 1) -Col 3
+                                    try {
+                                        try { $captured = @(& $cmdInfo.Action $cmdArgs *>&1) } catch { $captured = @("Command failed: $_") }
+                                    } finally {
+                                        if ($script:genAITuiSpinnerJob) {
+                                            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3
+                                            $script:genAITuiSpinnerJob = $null
+                                        }
+                                    }
                                     foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $captured)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
                                 }
                             }

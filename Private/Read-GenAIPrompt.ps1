@@ -26,6 +26,10 @@ function Read-GenAIPrompt {
     }
 
     $state = $script:genAITuiState
+    if ($script:genAITuiSpinnerJob) {
+        Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3
+        $script:genAITuiSpinnerJob = $null
+    }
     $savedInput = $state.Input
     $savedPrompt = $state.InputPrompt
     # A modal prompt owns the input surface: drop any carry-over selection so Ctrl+C

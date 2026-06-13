@@ -25,10 +25,10 @@ function Invoke-GenAIClaudeTurn {
         $baseArgs += @('--model', [string]$script:genAIActiveModel)
     }
 
+    $sysText = Get-GenAISystemPrompt
+
     $flattenHistory = {
         $parts = [System.Collections.Generic.List[string]]::new()
-        $sys = Get-GenAISystemPrompt
-        if (-not [string]::IsNullOrWhiteSpace($sys)) { $parts.Add("[system]`n" + $sys) }
         foreach ($m in @($script:genAIChatHistory)) {
             $parts.Add(("[" + $m.role + "]`n" + $m.content))
         }
@@ -36,15 +36,39 @@ function Invoke-GenAIClaudeTurn {
         ($parts -join "`n`n")
     }
 
+    # Helper: given a base args list, conditionally prepend --system-prompt-file and return
+    # @{ Args = ...; SysFile = ... } so the caller can clean up the temp file.
+    $buildFreshArgs = {
+        param($Base)
+        $sysFile = $null
+        $args2 = $Base
+        if (-not [string]::IsNullOrWhiteSpace($sysText)) {
+            $sysFile = [System.IO.Path]::GetTempFileName()
+            [System.IO.File]::WriteAllText($sysFile, $sysText, [System.Text.UTF8Encoding]::new($false))
+            $args2 = $Base + @('--system-prompt-file', $sysFile)
+        }
+        @{ Args = $args2; SysFile = $sysFile }
+    }
+
     if ($script:genAIClaudeSessionId) {
         $r = Invoke-GenAIClaudeCliProcess -ArgumentList ($baseArgs + @('--resume', [string]$script:genAIClaudeSessionId)) -StdinText $UserInput
         if ($r.ExitCode -ne 0) {
             # Stale/lost session: start fresh with the full transcript so no context is lost.
             $script:genAIClaudeSessionId = $null
-            $r = Invoke-GenAIClaudeCliProcess -ArgumentList $baseArgs -StdinText (& $flattenHistory)
+            $fa = & $buildFreshArgs $baseArgs
+            try {
+                $r = Invoke-GenAIClaudeCliProcess -ArgumentList $fa.Args -StdinText (& $flattenHistory)
+            } finally {
+                if ($fa.SysFile) { Remove-Item -Path $fa.SysFile -Force -ErrorAction SilentlyContinue }
+            }
         }
     } else {
-        $r = Invoke-GenAIClaudeCliProcess -ArgumentList $baseArgs -StdinText (& $flattenHistory)
+        $fa = & $buildFreshArgs $baseArgs
+        try {
+            $r = Invoke-GenAIClaudeCliProcess -ArgumentList $fa.Args -StdinText (& $flattenHistory)
+        } finally {
+            if ($fa.SysFile) { Remove-Item -Path $fa.SysFile -Force -ErrorAction SilentlyContinue }
+        }
     }
 
     if ($r.ExitCode -ne 0) { throw "claude CLI failed (exit $($r.ExitCode))." }

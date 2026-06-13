@@ -99,12 +99,38 @@ Describe 'Invoke-GenAIClaudeTurn' {
         InModuleScope PowerGenAI {
             $script:genAIActiveRole = @{ Name = 'r'; System = 'be terse' }
             try {
-                Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $script:okJson } }
-                [void](Invoke-GenAIClaudeTurn -UserInput 'q')
-                Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly -ParameterFilter {
-                    $StdinText -match '\[system\]' -and $StdinText -match 'be terse'
+                Mock Invoke-GenAIClaudeCliProcess {
+                    # system prompt travels via --system-prompt-file, NOT inline [system] tag
+                    $ArgumentList -contains '--system-prompt-file' | Should -BeTrue
+                    $StdinText -match '\[system\]'                 | Should -BeFalse
+                    # the temp file must contain the system text
+                    $sysFileIdx = [array]::IndexOf([object[]]$ArgumentList, '--system-prompt-file')
+                    $sysFilePath = $ArgumentList[$sysFileIdx + 1]
+                    (Get-Content $sysFilePath -Raw) -match 'be terse' | Should -BeTrue
+                    @{ ExitCode = 0; StdOut = $script:okJson }
                 }
+                [void](Invoke-GenAIClaudeTurn -UserInput 'q')
+                Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly
             } finally { $script:genAIActiveRole = $null }
+        }
+    }
+
+    It 'resumed turns do not get --system-prompt-file' {
+        InModuleScope PowerGenAI {
+            $script:genAIActiveRole = @{ Name = 'r'; System = 'be terse' }
+            $script:genAIClaudeSessionId = 'sess-existing'
+            try {
+                Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $script:okJson } }
+                [void](Invoke-GenAIClaudeTurn -UserInput 'resumed question')
+                Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly -ParameterFilter {
+                    ($ArgumentList -contains '--resume') -and
+                    ($ArgumentList -contains 'sess-existing') -and
+                    (-not ($ArgumentList -contains '--system-prompt-file'))
+                }
+            } finally {
+                $script:genAIActiveRole = $null
+                $script:genAIClaudeSessionId = $null
+            }
         }
     }
 }
