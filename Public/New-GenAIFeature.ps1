@@ -237,6 +237,8 @@ if ($response) {
             $httpBody = @{ model = $Model; messages = $buildMessages; temperature = $buildTemperature; max_tokens = $buildMaxTokens; response_format = @{ type = 'json_object' } }
         }
 
+        Write-Host "`n• Generating with the model (this can take a few seconds)..." -ForegroundColor DarkGray
+
         # Transport failures are distinct from "the model wrote bad code": they must not
         # silently consume a validation attempt.
         $aiText = $null

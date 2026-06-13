@@ -52,7 +52,7 @@
         Write-Host "• TUI unavailable on this host - using classic mode." -ForegroundColor DarkGray
         $useTui = $false
     }
-    $script:GenAITuiModalCommands = @()   # modal machinery retained for future interactive commands
+    $script:GenAITuiModalCommands = @('buildfeature')   # interactive flow: runs in a classic-screen modal so its preview + prompts render live and in order
     if ($useTui) {
         $finished = Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens $MaxHistoryTokens
         if ($finished) { Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
