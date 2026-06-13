@@ -213,4 +213,58 @@ Describe 'Test-GenAIFeatureBody' {
             @($v.Warnings | Where-Object { $_ -match 'Prompt' -and $_ -match 'gateway' }).Count | Should -BeGreaterThan 0
         }
     }
+
+    # --- Unassigned-variable gate tests ---
+
+    It 'flags a variable that is read but never assigned' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: readfile`nDESCRIPTION: read a file`n`n${f}powershell`n`$content = Get-Content -Path `$FilePath -Raw`nWrite-Host `$content`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-ReadFile' -Description 'read a file'
+            $combined = $r.Issues -join ' '
+            $combined | Should -Match 'FilePath'
+            $combined | Should -Match 'never assigned'
+            $combined | Should -Match 'CommandInput'
+        }
+    }
+
+    It 'accepts a variable assigned from CommandInput before use' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: readfile`nDESCRIPTION: read a file`n`n${f}powershell`n`$path = `$CommandInput.Trim()`nGet-Content -Path `$path -Raw | Write-Host`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-ReadFile' -Description 'read a file'
+            ($r.Issues | Where-Object { $_ -match 'never assigned' }).Count | Should -Be 0
+        }
+    }
+
+    It 'allows automatic, env, script, and pipeline variables' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+@('a','b','c') | ForEach-Object { Write-Host $_ }
+$home = $env:USERPROFILE
+Write-Host $home
+if ($script:genAIChatHistory) { Write-Host 'has history' }
+if ($null -eq $CommandInput) { return }
+if ($true) { Write-Host 'ok' }
+'x' -match 'x' | Out-Null
+Write-Host $Matches[0]
+Write-Host $LASTEXITCODE
+'@
+            $ai = "COMMAND: autovars`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-AutoVars' -Description 'd'
+            ($r.Issues | Where-Object { $_ -match 'never assigned' }).Count | Should -Be 0
+        }
+    }
+
+    It 'flags the exact live failure shape' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: readfile`nDESCRIPTION: read a file`n`n${f}powershell`nif ([string]::IsNullOrWhiteSpace(`$CommandInput)) { return }`n`$response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body @{ model = (Get-GenAIDefaultModel); messages = @(@{ role = 'user'; content = (Get-Content -Path `$path -Raw) }) }`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-ReadFile' -Description 'read a file'
+            $combined = $r.Issues -join ' '
+            $combined | Should -Match 'path'
+            $combined | Should -Match 'never assigned'
+        }
+    }
 }

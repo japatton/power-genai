@@ -25,11 +25,6 @@
         [string]$Model = (Get-GenAIDefaultModel)
     )
 
-    if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
-        Write-Host "`n• /buildfeature requires an http provider (its JSON-envelope flow targets the gateway contract). Switch with /provider stark (or ollama/openwebui) and retry.`n" -ForegroundColor Yellow
-        return
-    }
-
     if ([string]::IsNullOrWhiteSpace($Description)) {
         Write-Host "`n• Please provide a description of the feature you want.`n" -ForegroundColor Red
         return
@@ -91,7 +86,12 @@
     $buildTemperature = 0.2
     $buildMaxTokens   = 4000
     # Probe once per session whether the gateway honours response_format JSON mode.
-    $jsonMode = Test-GenAIJsonModeSupport
+    # The cli provider uses fence mode only (no response_format support); skip the probe.
+    if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
+        $jsonMode = $false
+    } else {
+        $jsonMode = Test-GenAIJsonModeSupport
+    }
     Write-Host "`n• Designing feature [$FeatureName]..." -ForegroundColor DarkGray
     if ($jsonMode) { Write-Host "• JSON mode: on (structured envelope)" -ForegroundColor DarkGray }
     else { Write-Host "• JSON mode: unavailable, using the fence contract" -ForegroundColor DarkGray }
@@ -108,6 +108,9 @@ inside the function.
 Contract:
 - Your code runs inside a function that already declares:  param([string]$CommandInput)
 - $CommandInput is the user's argument string and may be empty. Handle the empty case.
+- $CommandInput is the ONLY input. If you need a path, host, name, or other value, ASSIGN it
+  from $CommandInput first (e.g. $path = $CommandInput.Trim()). NEVER read a variable you have
+  not assigned in the body.
 - Show results by writing them (Write-Host, or just emit a string/object). Output is shown.
 - PowerShell 7 (pwsh). Modern syntax (??, ?., ternary) is allowed.
 - Use ONLY commands that exist in PowerShell 7 (pwsh) on Windows (or this CLI's documented
@@ -224,24 +227,35 @@ if ($response) {
         $attempt++
         if ($attempt -gt 1) { Write-Host ("`n• Attempt $attempt of $maxAttempts...") -ForegroundColor DarkGray }
 
-        $body = @{ model = $Model; messages = $chatHistory; temperature = $buildTemperature; max_tokens = $buildMaxTokens }
-        if ($jsonMode) { $body.response_format = @{ type = 'json_object' } }
+        # http: build body with response_format when JSON mode is active; cli: Invoke-GenAIBuildCall
+        # handles the stateless one-shot path and ignores temperature/max_tokens.
+        $buildMessages = $chatHistory
+        if ($jsonMode -and -not ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli')) {
+            # Attach response_format for http providers only: pass via a wrapper body that
+            # Invoke-GenAIRestCall receives when we are NOT in cli mode.
+            $httpBody = @{ model = $Model; messages = $buildMessages; temperature = $buildTemperature; max_tokens = $buildMaxTokens; response_format = @{ type = 'json_object' } }
+        }
 
         # Transport failures are distinct from "the model wrote bad code": they must not
         # silently consume a validation attempt.
-        $response = $null
+        $aiText = $null
         $gatewayHint = $null
         try {
-            $response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Method 'Post' -Body $body
+            if ($jsonMode -and -not ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli')) {
+                $response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Method 'Post' -Body $httpBody
+                $aiText = [string]$response.choices[0].message.content
+            } else {
+                $aiText = Invoke-GenAIBuildCall -Messages $buildMessages -Model $Model -Temperature $buildTemperature -MaxTokens $buildMaxTokens
+            }
         } catch {
-            $response = $null
+            $aiText = $null
             $errMsg = $_.Exception.Message
             try { $gatewayHint = Get-GenAIGatewayErrorHint -ErrorRecord $_ } catch { $gatewayHint = $null }
             if ($gatewayHint) { $errMsg = $gatewayHint.Hint }
             Write-Host ("`n• Gateway error: " + $errMsg) -ForegroundColor Red
         }
 
-        if ($null -eq $response -or $null -eq $response.choices) {
+        if ($null -eq $aiText) {
             $apiFailures++
             $attempt--
             Write-Host ("• Gateway call failed (transport/proxy), not a code problem. ($apiFailures/$maxApiFailures)") -ForegroundColor Red
@@ -254,8 +268,6 @@ if ($response) {
             Start-Sleep -Seconds $waitSeconds
             continue
         }
-
-        $aiText = $response.choices[0].message.content
         $chatHistory += @{ role = 'assistant'; content = $aiText }
 
         # --- Parse + validate the model output (extracted, unit-tested helper) ---
@@ -371,6 +383,7 @@ containing ONLY the function body. Do not include a function declaration, param(
             description  = $description
             request      = $Description
             model        = $Model
+            provider     = $(if ($script:genAIProvider) { $script:genAIProvider.Name } else { 'stark' })
             attempts     = $attempt
             decision     = $decision
             savedPath    = $savedPath

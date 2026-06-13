@@ -145,6 +145,8 @@ Describe 'Get-GenAIFeatureCritique' {
             $r = @(Get-GenAIFeatureCritique -Code 'Get-Florp')
             $r.Count | Should -Be 1
             $r[0] | Should -Match 'Get-Florp'
+            # Critique delegates to Invoke-GenAIBuildCall which forwards to Invoke-GenAIRestCall
+            # with model/temperature/max_tokens (no response_format - Invoke-GenAIBuildCall is format-agnostic).
             Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly -ParameterFilter { $Body.model -eq 'fast-model' -and $Body.temperature -eq 0.2 -and $Body.max_tokens -eq 1000 -and @($Body.messages).Count -eq 2 }
         }
     }
@@ -173,12 +175,12 @@ Describe 'Get-GenAIFeatureCritique' {
             @(Get-GenAIFeatureCritique -Code 'x').Count | Should -Be 0
         }
     }
-    It 'adds response_format when JSON mode is supported' {
+    It 'does not add response_format (Invoke-GenAIBuildCall is format-agnostic)' {
         InModuleScope PowerGenAI {
             $script:genAIJsonModeSupported = $true
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content '{"verdict":"ok","issues":[]}' }
             @(Get-GenAIFeatureCritique -Code 'Write-Host hi').Count | Should -Be 0
-            Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly -ParameterFilter { $Body.response_format.type -eq 'json_object' }
+            Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly -ParameterFilter { $null -eq $Body.response_format }
         }
     }
 }

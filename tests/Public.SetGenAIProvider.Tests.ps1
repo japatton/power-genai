@@ -50,21 +50,41 @@ Describe 'Set-GenAIProvider (/provider)' {
     }
 }
 
-Describe 'buildfeature guards the cli provider' {
-    It 'aborts with a notice and makes no calls when claude is active' {
-        InModuleScope PowerGenAI {
+Describe 'buildfeature works on the cli provider' {
+    BeforeEach {
+        $script:bfTmp = Join-Path ([System.IO.Path]::GetTempPath()) ('pgai_' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $script:bfTmp 'Public') -Force | Out-Null
+    }
+    AfterEach {
+        if ($script:bfTmp -and (Test-Path $script:bfTmp)) { Remove-Item $script:bfTmp -Recurse -Force }
+        InModuleScope PowerGenAI { $script:genAIProvider = $null }
+    }
+
+    It 'with the cli provider active, Test-GenAIJsonModeSupport is NOT invoked, the feature saves, and the audit contains the provider' {
+        $tmp = $script:bfTmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
             $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
-            try {
-                Mock Write-Host { }
-                Mock Invoke-GenAIRestCall { }
-                Mock Invoke-GenAIClaudeCliProcess { }
-                Mock Read-GenAIPrompt { 'should-not-be-asked' }
-                New-GenAIFeature -Description 'anything'
-                Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
-                Should -Invoke Invoke-GenAIClaudeCliProcess -Times 0 -Exactly
-                Should -Invoke Read-GenAIPrompt -Times 0 -Exactly
-                Should -Invoke Write-Host -ParameterFilter { $Object -match 'http provider' }
-            } finally { $script:genAIProvider = $null }
+            $f = [string]([char]96) * 3
+            $good = "COMMAND: greet`nDESCRIPTION: greet someone`n`n${f}powershell`nWrite-Host `"hi `$CommandInput`"`n${f}"
+            $okJson = @{ type = 'result'; is_error = $false; result = $good } | ConvertTo-Json -Depth 3
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $true }   # would force json mode if called -- should NOT be called
+            Mock Get-GenAIFeatureCritique { @() }
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $okJson } }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+
+            New-GenAIFeature -Description 'greet someone'
+
+            # Probe must not have been called
+            Should -Invoke Test-GenAIJsonModeSupport -Times 0 -Exactly
+
+            # Feature file must be saved
+            Test-Path (Join-Path $Tmp 'Public\Invoke-Greet.ps1') | Should -BeTrue
+
+            # Audit must record provider = 'claude'
+            $audit = Get-Content (Join-Path $Tmp 'Logs\buildfeature-audit.jsonl') -Raw
+            $audit | Should -Match '"provider":"claude"'
         }
     }
 }

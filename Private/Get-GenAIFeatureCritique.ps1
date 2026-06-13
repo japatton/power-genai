@@ -36,20 +36,15 @@ Reply with EXACTLY one JSON object, no other text:
 '@
 
     try {
-        $body = @{
-            model       = $Model
-            messages    = @(
-                @{ role = 'system'; content = $system },
-                @{ role = 'user'; content = $Code }
-            )
-            temperature = 0.2
-            max_tokens  = 1000
+        $critiqueModel = $Model
+        if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
+            $critiqueModel = if ($env:GENAI_FAST_MODEL -match '^(sonnet|opus|haiku|fable|claude-)') { $env:GENAI_FAST_MODEL } else { 'haiku' }
         }
-        if (Test-GenAIJsonModeSupport) { $body.response_format = @{ type = 'json_object' } }
-
-        $resp = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Method 'Post' -Body $body
-        $content = $null
-        if ($resp -and $resp.choices) { $content = [string]$resp.choices[0].message.content }
+        $msgs = @(
+            @{ role = 'system'; content = $system },
+            @{ role = 'user'; content = $Code }
+        )
+        $content = Invoke-GenAIBuildCall -Messages $msgs -Model $critiqueModel -Temperature 0.2 -MaxTokens 1000
         if ([string]::IsNullOrWhiteSpace($content)) { return @() }
 
         $first = $content.IndexOf('{')

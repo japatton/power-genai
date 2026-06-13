@@ -254,6 +254,47 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$
             }
         }
 
+        # HARD GATE: any variable READ but never ASSIGNED in the body is a broken feature
+        # (the model invents $path/$FilePath instead of mapping $CommandInput). Collect every
+        # assignment target, then flag reads with no assignment anywhere in the body.
+        $assigned = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        [void]$assigned.Add('CommandInput')
+        $autoVars = @('_', 'PSItem', 'true', 'false', 'null', 'args', 'input', 'this', 'Matches',
+            'Error', 'LASTEXITCODE', 'PSScriptRoot', 'PSCommandPath', 'PWD', 'HOME', 'Host',
+            'PROFILE', 'PSVersionTable', 'ErrorActionPreference', 'VerbosePreference',
+            'ProgressPreference', 'WarningPreference', 'InformationPreference', 'PSBoundParameters', 'PSCmdlet')
+        foreach ($a in $autoVars) { [void]$assigned.Add($a) }
+
+        $assignNodes = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)
+        foreach ($an in $assignNodes) {
+            foreach ($lhsVar in $an.Left.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+                [void]$assigned.Add($lhsVar.VariablePath.UserPath)
+            }
+        }
+        foreach ($fe in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] }, $true)) {
+            if ($fe.Variable) { [void]$assigned.Add($fe.Variable.VariablePath.UserPath) }
+        }
+        foreach ($pd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ParameterAst] }, $true)) {
+            [void]$assigned.Add($pd.Name.VariablePath.UserPath)
+        }
+        foreach ($fl in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ForStatementAst] }, $true)) {
+            if ($fl.Initializer) {
+                foreach ($iv in $fl.Initializer.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+                    [void]$assigned.Add($iv.VariablePath.UserPath)
+                }
+            }
+        }
+
+        $flaggedVars = @{}
+        foreach ($v in $varNodes) {
+            $up = $v.VariablePath.UserPath
+            if ($v.VariablePath.IsDriveQualified -or $up.Contains(':')) { continue }   # $env:, $script:, $global:, $using:
+            if ($assigned.Contains($up)) { continue }
+            if ($flaggedVars.ContainsKey($up)) { continue }
+            $flaggedVars[$up] = $true
+            $issues += ("`$" + $up + " is read but never assigned. The only input is `$CommandInput - map it first (e.g. `$" + $up + " = `$CommandInput.Trim()).")
+        }
+
         # Soft warning (not a hard gate): a hashtable 'model' key set to a string literal means
         # the feature hardcodes a model instead of calling (Get-GenAIDefaultModel), so a central
         # model change won't reach it.  Also validate gateway bodies against the STARK spec keys.
