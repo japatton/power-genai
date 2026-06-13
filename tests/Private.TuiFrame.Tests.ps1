@@ -140,14 +140,20 @@ Describe 'Get-GenAITuiFrame' {
                 $plain.Length | Should -Be 40
                 $plain.Substring(0, 13) | Should -Be (' ' * 13)
             }
-            ($f.Rows[2] -replace "$esc\[[0-9;]*m", '').Substring(13) | Should -Be ('-' * 27)
+            # The rule shares the text's 2-space indent: 13 logo cols, then '  ', then dashes -
+            # so the separator starts in the same column as the wordmark above it.
+            $rule = ($f.Rows[2] -replace "$esc\[[0-9;]*m", '')
+            $rule.Substring(13, 2) | Should -Be '  '
+            $rule.Substring(15) | Should -Be ('-' * 25)
+            $wordmark = ($f.Rows[0] -replace "$esc\[[0-9;]*m", '')
+            $wordmark.IndexOf('P') | Should -Be 15   # rule dashes and the wordmark share column 15
         }
     }
-    It 'is unchanged when LogoCols is absent or zero' {
+    It 'indents the separator to match the header text when no logo is reserved' {
         InModuleScope PowerGenAI {
             $f = Get-GenAITuiFrame -State $script:st
             $esc = [char]27
-            ($f.Rows[2] -replace "$esc\[[0-9;]*m", '') | Should -Be ('-' * 40)
+            ($f.Rows[2] -replace "$esc\[[0-9;]*m", '') | Should -Be ('  ' + ('-' * 38))
         }
     }
 }

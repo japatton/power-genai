@@ -56,7 +56,9 @@ function Get-GenAITuiFrame {
     if ($null -ne $hdr.LastTurnSeconds) { $last = "   last " + ([Math]::Floor([double]$hdr.LastTurnSeconds * 10 + 0.5) / 10) + "s" }
     $h2 = & $padHdr ("  Model: " + $hdr.Model + "   STREAM " + $streamTxt + "   JSON " + $jsonTxt + "   turns " + $hdr.Turns + $tok + $last)
     $rows.Add((& $colorRow $h2 'DarkGray'))
-    $rows.Add((& $colorRow ((' ' * $logoCols) + ('-' * $hdrW)) 'DarkGray'))
+    # The separator carries the same 2-space indent as the text rows above so the rule lines
+    # up under the wordmark/model instead of starting two columns to their left.
+    $rows.Add((& $colorRow (& $padHdr ('  ' + ('-' * [Math]::Max(0, $hdrW - 2)))) 'DarkGray'))
 
     # --- Viewport (rows 4..H-2) ---
     $vis = @(ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $W)
