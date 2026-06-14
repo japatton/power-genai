@@ -26,7 +26,7 @@
     )
 
     if ([string]::IsNullOrWhiteSpace($Description)) {
-        Write-Host "`n• Please provide a description of the feature you want.`n" -ForegroundColor Red
+        Write-GenAIOutput -Text "`n• Please provide a description of the feature you want.`n" -Color Red
         return
     }
 
@@ -48,10 +48,10 @@
             }
         }
         if ([string]::IsNullOrWhiteSpace($exampleSource)) {
-            Write-Host ("• Could not resolve --example '" + $exampleUsed + "'; continuing without it.") -ForegroundColor Yellow
+            Write-GenAIOutput -Text ("• Could not resolve --example '" + $exampleUsed + "'; continuing without it.") -Color Yellow
         }
         if ([string]::IsNullOrWhiteSpace($Description)) {
-            Write-Host "`n• Please describe the feature too (not just --example <command>).`n" -ForegroundColor Red
+            Write-GenAIOutput -Text "`n• Please describe the feature too (not just --example <command>).`n" -Color Red
             return
         }
     }
@@ -67,16 +67,16 @@
         $publicPath = $PSScriptRoot
         $logPath    = Join-Path -Path $PSScriptRoot -ChildPath 'Logs'
     } else {
-        Write-Host "`n• Could not resolve the PowerGenAI module path. Is the module imported?`n" -ForegroundColor Red
+        Write-GenAIOutput -Text "`n• Could not resolve the PowerGenAI module path. Is the module imported?`n" -Color Red
         return
     }
     if (-not (Test-Path -Path $publicPath)) {
-        Write-Host "`n• Public folder not found at: $publicPath`n" -ForegroundColor Red
+        Write-GenAIOutput -Text "`n• Public folder not found at: $publicPath`n" -Color Red
         return
     }
 
     # The function name is the only "creative" naming the human supplies; the scaffold owns the rest.
-    Write-Host ""
+    Write-GenAIOutput -Text ""
     $FeatureName = Read-GenAIPrompt -Prompt "Enter a function name (e.g., Invoke-ServerPing)"
     if ([string]::IsNullOrWhiteSpace($FeatureName)) { $FeatureName = "Invoke-NewFeature" }
     $FeatureName = $FeatureName -replace '[^a-zA-Z0-9\-]', ''
@@ -92,9 +92,9 @@
     } else {
         $jsonMode = Test-GenAIJsonModeSupport
     }
-    Write-Host "`n• Designing feature [$FeatureName]..." -ForegroundColor DarkGray
-    if ($jsonMode) { Write-Host "• JSON mode: on (structured envelope)" -ForegroundColor DarkGray }
-    else { Write-Host "• JSON mode: unavailable, using the fence contract" -ForegroundColor DarkGray }
+    Write-GenAIOutput -Text "`n• Designing feature [$FeatureName]..." -Color DarkGray
+    if ($jsonMode) { Write-GenAIOutput -Text "• JSON mode: on (structured envelope)" -Color DarkGray }
+    else { Write-GenAIOutput -Text "• JSON mode: unavailable, using the fence contract" -Color DarkGray }
 
     # Mode-dependent prompt assembly: the contract core + STARK API card + format contract + worked example.
     $contractCore = @'
@@ -226,7 +226,7 @@ if ($response) {
 
     while (-not $done -and $attempt -lt $maxAttempts) {
         $attempt++
-        if ($attempt -gt 1) { Write-Host ("`n• Attempt $attempt of $maxAttempts...") -ForegroundColor DarkGray }
+        if ($attempt -gt 1) { Write-GenAIOutput -Text ("`n• Attempt $attempt of $maxAttempts...") -Color DarkGray }
 
         # http: build body with response_format when JSON mode is active; cli: Invoke-GenAIBuildCall
         # handles the stateless one-shot path and ignores temperature/max_tokens.
@@ -237,12 +237,18 @@ if ($response) {
             $httpBody = @{ model = $Model; messages = $buildMessages; temperature = $buildTemperature; max_tokens = $buildMaxTokens; response_format = @{ type = 'json_object' } }
         }
 
-        Write-Host "`n• Generating with the model (this can take a few seconds)..." -ForegroundColor DarkGray
+        Write-GenAIOutput -Text "`n• Generating with the model (this can take a few seconds)..." -Color DarkGray
 
         # Transport failures are distinct from "the model wrote bad code": they must not
         # silently consume a validation attempt.
         $aiText = $null
         $gatewayHint = $null
+        # In the TUI, animate a spinner over the otherwise-silent generation. Stop it BEFORE any
+        # render (the catch's error line; the success path's preview) per the spinner discipline.
+        $genSpinner = $null
+        if ($script:genAITuiActive -and $script:genAITuiState) {
+            $genSpinner = Start-GenAISpinner -Row ([int]$script:genAITuiState.Height - 1) -Col 3
+        }
         try {
             if ($jsonMode -and -not ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli')) {
                 $response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Method 'Post' -Body $httpBody
@@ -251,19 +257,22 @@ if ($response) {
                 $aiText = Invoke-GenAIBuildCall -Messages $buildMessages -Model $Model -Temperature $buildTemperature -MaxTokens $buildMaxTokens
             }
         } catch {
+            if ($genSpinner) { Stop-GenAISpinner -Job $genSpinner -Row ([int]$script:genAITuiState.Height - 1) -Col 3; $genSpinner = $null }
             $aiText = $null
             $errMsg = $_.Exception.Message
             try { $gatewayHint = Get-GenAIGatewayErrorHint -ErrorRecord $_ } catch { $gatewayHint = $null }
             if ($gatewayHint) { $errMsg = $gatewayHint.Hint }
-            Write-Host ("`n• Gateway error: " + $errMsg) -ForegroundColor Red
+            Write-GenAIOutput -Text ("`n• Gateway error: " + $errMsg) -Color Red
+        } finally {
+            if ($genSpinner) { Stop-GenAISpinner -Job $genSpinner -Row ([int]$script:genAITuiState.Height - 1) -Col 3; $genSpinner = $null }
         }
 
         if ($null -eq $aiText) {
             $apiFailures++
             $attempt--
-            Write-Host ("• Gateway call failed (transport/proxy), not a code problem. ($apiFailures/$maxApiFailures)") -ForegroundColor Red
+            Write-GenAIOutput -Text ("• Gateway call failed (transport/proxy), not a code problem. ($apiFailures/$maxApiFailures)") -Color Red
             if ($apiFailures -ge $maxApiFailures) {
-                Write-Host "• Giving up after repeated gateway failures.`n" -ForegroundColor Red
+                Write-GenAIOutput -Text "• Giving up after repeated gateway failures.`n" -Color Red
                 break
             }
             $waitSeconds = [Math]::Min(8, 2 * $apiFailures)
@@ -289,7 +298,7 @@ if ($response) {
         if ($issues.Count -gt 0) { $lastIssues = $issues }
 
         if ($issues.Count -gt 0) {
-            Write-Host ("• Validation found $($issues.Count) issue(s). Asking the model to revise...") -ForegroundColor Yellow
+            Write-GenAIOutput -Text ("• Validation found $($issues.Count) issue(s). Asking the model to revise...") -Color Yellow
             $issueText = (($issues | ForEach-Object { "- " + $_ }) -join "`n")
             if ($jsonMode) {
                 $retryPrompt = @'
@@ -320,35 +329,35 @@ containing ONLY the function body. Do not include a function declaration, param(
         if ($lastCritique.Count -gt 0 -and $critiqueRounds -lt 1) {
             $critiqueRounds++
             $attempt--   # critique revisions do not consume generation attempts
-            Write-Host ("• Critique found " + $lastCritique.Count + " concern(s). Asking for one revision...") -ForegroundColor Yellow
+            Write-GenAIOutput -Text ("• Critique found " + $lastCritique.Count + " concern(s). Asking for one revision...") -Color Yellow
             $critText = (($lastCritique | ForEach-Object { "- " + $_ }) -join "`n")
             $chatHistory += @{ role = 'user'; content = ("A code reviewer flagged these runtime concerns:`n" + $critText + "`n`nRevise the body to address them. Keep the same output format as before.") }
             continue
         }
 
         # --- Confirm-before-save gate (human-in-the-loop; required for IL5) ---
-        Write-Host "`n• Validation passed. Review the generated feature:" -ForegroundColor Green
-        Write-Host ("-" * 60) -ForegroundColor DarkGray
+        Write-GenAIOutput -Text "`n• Validation passed. Review the generated feature:" -Color Green
+        Write-GenAIOutput -Text ("-" * 60) -Color DarkGray
         $lineNo = 1
         foreach ($line in ($fullCode -split "`n")) {
-            Write-Host ("{0,4}: {1}" -f $lineNo, ($line -replace "`r", '')) -ForegroundColor Gray
+            Write-GenAIOutput -Text ("{0,4}: {1}" -f $lineNo, ($line -replace "`r", '')) -Color Gray
             $lineNo++
         }
-        Write-Host ("-" * 60) -ForegroundColor DarkGray
-        Write-Host ("• Command : /$command") -ForegroundColor Cyan
-        Write-Host ("• File    : " + (Join-Path -Path $publicPath -ChildPath ($FeatureName + '.ps1'))) -ForegroundColor Cyan
-        if ($willOverwrite) { Write-Host ("• WARNING : /$command already exists and WILL be overwritten.") -ForegroundColor Yellow }
-        foreach ($w in $warnings) { Write-Host ("• NOTE    : " + $w) -ForegroundColor Yellow }
+        Write-GenAIOutput -Text ("-" * 60) -Color DarkGray
+        Write-GenAIOutput -Text ("• Command : /$command") -Color Cyan
+        Write-GenAIOutput -Text ("• File    : " + (Join-Path -Path $publicPath -ChildPath ($FeatureName + '.ps1'))) -Color Cyan
+        if ($willOverwrite) { Write-GenAIOutput -Text ("• WARNING : /$command already exists and WILL be overwritten.") -Color Yellow }
+        foreach ($w in $warnings) { Write-GenAIOutput -Text ("• NOTE    : " + $w) -Color Yellow }
 
-        foreach ($ci in $lastCritique) { Write-Host ("• REVIEW  : " + $ci) -ForegroundColor Yellow }
+        foreach ($ci in $lastCritique) { Write-GenAIOutput -Text ("• REVIEW  : " + $ci) -Color Yellow }
         $targetPreview = Join-Path -Path $publicPath -ChildPath ($FeatureName + '.ps1')
         if (Test-Path -LiteralPath $targetPreview) {
             $oldContent = Get-Content -LiteralPath $targetPreview -Raw
-            Write-Host "• Overwrite diff (old - / new +):" -ForegroundColor Yellow
+            Write-GenAIOutput -Text "• Overwrite diff (old - / new +):" -Color Yellow
             foreach ($dl in @(Get-GenAIDiffPreview -OldText $oldContent -NewText $fullCode)) {
                 $col = 'DarkGray'
                 if ($dl.StartsWith('+')) { $col = 'Green' } elseif ($dl.StartsWith('-')) { $col = 'Red' }
-                Write-Host ("    " + $dl) -ForegroundColor $col
+                Write-GenAIOutput -Text ("    " + $dl) -Color $col
             }
         }
 
@@ -358,22 +367,22 @@ containing ONLY the function body. Do not include a function declaration, param(
             Set-Content -Path $targetPath -Value $fullCode -Encoding UTF8
             $savedPath = $targetPath
             $decision = 'saved'
-            Write-Host ("`n• Saved to: " + $targetPath) -ForegroundColor Green
-            Write-Host "• Type /reload to activate it.`n" -ForegroundColor Yellow
+            Write-GenAIOutput -Text ("`n• Saved to: " + $targetPath) -Color Green
+            Write-GenAIOutput -Text "• Type /reload to activate it.`n" -Color Yellow
             if (-not [string]::IsNullOrWhiteSpace($testHint)) {
-                Write-Host ("• Try     : " + $testHint + "   (type it yourself - nothing runs automatically)") -ForegroundColor Cyan
+                Write-GenAIOutput -Text ("• Try     : " + $testHint + "   (type it yourself - nothing runs automatically)") -Color Cyan
             }
         } else {
             $decision = 'aborted'
-            Write-Host "`n• Aborted. Nothing was written.`n" -ForegroundColor Yellow
+            Write-GenAIOutput -Text "`n• Aborted. Nothing was written.`n" -Color Yellow
         }
         $done = $true
     }
 
     if (-not $done -and $decision -ne 'aborted' -and $decision -ne 'saved') {
         $decision = 'failed'
-        Write-Host "`n• Validation did not pass after $maxAttempts attempts - nothing was saved. Last issues:" -ForegroundColor Red
-        foreach ($i in @($lastIssues | Select-Object -First 5)) { Write-Host ("    - " + $i) -ForegroundColor Red }
+        Write-GenAIOutput -Text "`n• Validation did not pass after $maxAttempts attempts - nothing was saved. Last issues:" -Color Red
+        foreach ($i in @($lastIssues | Select-Object -First 5)) { Write-GenAIOutput -Text ("    - " + $i) -Color Red }
     }
 
     # --- Audit log: append-only JSONL of (prompt, output, decision). Required for IL5 traceability. ---
@@ -403,7 +412,7 @@ containing ONLY the function body. Do not include a function declaration, param(
         }
         Add-Content -Path $auditFile -Value ($record | ConvertTo-Json -Depth 6 -Compress) -Encoding UTF8
     } catch {
-        Write-Host ("• (Audit log write failed: " + $_.Exception.Message + ")") -ForegroundColor DarkYellow
+        Write-GenAIOutput -Text ("• (Audit log write failed: " + $_.Exception.Message + ")") -Color DarkYellow
     }
 }
 

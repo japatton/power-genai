@@ -172,7 +172,14 @@
                             }
                             elseif ($script:GenAISlashCommands.ContainsKey($cmdName)) {
                                 $cmdInfo = $script:GenAISlashCommands[$cmdName]
-                                if (@($script:GenAITuiModalCommands) -contains $cmdName) {
+                                if (@($script:genAIInteractiveCommands) -contains $cmdName) {
+                                    # Uncaptured: the command renders itself live via Write-GenAIOutput
+                                    # and prompts inline via Read-GenAIPrompt. No *>&1 buffering.
+                                    try { & $cmdInfo.Action $cmdArgs }
+                                    catch { Write-GenAIOutput -Text ("Command failed: " + $_) -Color 'Red' }
+                                    $script:genAITuiForceRepaint = $true
+                                }
+                                elseif (@($script:GenAITuiModalCommands) -contains $cmdName) {
                                     Invoke-GenAITuiModal -Script { & $cmdInfo.Action $cmdArgs | Out-Host }.GetNewClosure()
                                     $script:genAITuiPrevRows = @()
                                 }

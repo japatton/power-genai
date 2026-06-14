@@ -90,7 +90,8 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Start-GenAIChat -Stream:$false -PersistHistory:$false
 
             Should -Invoke Read-GenAILine -Times 1 -Exactly
-            @($script:GenAITuiModalCommands) | Should -Contain 'buildfeature'
+            @($script:GenAITuiModalCommands) | Should -Not -Contain 'buildfeature'
+            @($script:genAIInteractiveCommands) | Should -Contain 'buildfeature'
         }
     }
 
