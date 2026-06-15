@@ -95,7 +95,7 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   into a STANDING system prompt prepended to outbound turns (`Get-GenAISystemPrompt`) - never
   trimmed, never in history; /context still appends history system turns. QoL: `/attach`
   (one-shot file with the next message, 200KB cap, kept on failed turns), `/history [text]`
-  (search saved conversations), `/export [path|clip]` (Markdown transcript).
+  (search saved conversations), `/export [path|clip]` (Markdown transcript), `/compact` (summarize older turns, keeping the recent ones).
 
 ## Develop
 
