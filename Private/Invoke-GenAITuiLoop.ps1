@@ -51,12 +51,7 @@
 
     $script:genAITuiPrevRows = @()
     $dirty = $true
-    $emitLogo = {
-        if ([int]$script:genAITuiState.Header.LogoCols -gt 0) {
-            $logo = Get-GenAITuiLogo
-            try { [Console]::Write([char]27 + '[1;1H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
-        }
-    }
+    $emitLogo = { Show-GenAITuiLogo }
 
     $appendLine = {
         param($Text, $Color)

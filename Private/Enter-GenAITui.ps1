@@ -15,6 +15,10 @@ function Enter-GenAITui {
     $e = [char]27
     if (-not (Initialize-GenAITuiInput)) { return $false }
     try {
+        try {
+            $script:genAITuiSavedOutputEncoding = [Console]::OutputEncoding
+            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        } catch { $script:genAITuiSavedOutputEncoding = $null }
         [Console]::Write("$e[?1049h$e[?25l")
         $script:genAITuiActive = $true
         return $true
@@ -39,6 +43,10 @@ function Exit-GenAITui {
     $e = [char]27
     if ($script:genAITuiActive) {
         try { [Console]::Write("$e[0m$e[?25h$e[?1049l") } catch { Write-Verbose 'alt-screen exit write failed' }
+        if ($script:genAITuiSavedOutputEncoding) {
+            try { [Console]::OutputEncoding = $script:genAITuiSavedOutputEncoding } catch { Write-Verbose 'restore output encoding failed' }
+            $script:genAITuiSavedOutputEncoding = $null
+        }
         $script:genAITuiActive = $false
     }
     Restore-GenAITuiInput

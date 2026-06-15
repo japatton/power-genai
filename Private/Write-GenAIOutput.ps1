@@ -28,6 +28,7 @@ function Write-GenAIOutput {
     if ($script:genAITuiActive -and $script:genAITuiState) {
         foreach ($ln in $lines) { Add-GenAITuiLine -State $script:genAITuiState -Text $ln -Color $Color }
         $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame (Get-GenAITuiFrame -State $script:genAITuiState)
+        Show-GenAITuiLogo
     } else {
         foreach ($ln in $lines) { Write-Host -Object $ln -ForegroundColor $Color }
     }

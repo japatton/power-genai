@@ -356,7 +356,7 @@ containing ONLY the function body. Do not include a function declaration, param(
             Write-GenAIOutput -Text "• Overwrite diff (old - / new +):" -Color Yellow
             foreach ($dl in @(Get-GenAIDiffPreview -OldText $oldContent -NewText $fullCode)) {
                 $col = 'DarkGray'
-                if ($dl.StartsWith('+')) { $col = 'Green' } elseif ($dl.StartsWith('-')) { $col = 'Red' }
+                if ($dl.StartsWith('+')) { $col = 'Green' } elseif ($dl.StartsWith('-')) { $col = 'DarkRed' }
                 Write-GenAIOutput -Text ("    " + $dl) -Color $col
             }
         }
