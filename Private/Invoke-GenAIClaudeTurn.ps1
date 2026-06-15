@@ -15,12 +15,16 @@ function Invoke-GenAIClaudeTurn {
     .EXAMPLE
         $reply = Invoke-GenAIClaudeTurn -UserInput 'hello'
     .NOTES
-        PowerShell 7.6+. Private (not exported). Buffered (no token streaming in v1).
+        PowerShell 7.6+. Private (not exported). Buffered by default; pass -OnChunk to stream via claude -p --output-format stream-json.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][string]$UserInput)
+    param(
+        [Parameter(Mandatory = $true)][string]$UserInput,
+        [scriptblock]$OnChunk
+    )
 
-    $baseArgs = @('-p', '--output-format', 'json', '--tools', '', '--disallowedTools', 'mcp__*', '--safe-mode')
+    $outputArgs = if ($OnChunk) { @('--output-format', 'stream-json', '--verbose', '--include-partial-messages') } else { @('--output-format', 'json') }
+    $baseArgs = @('-p') + $outputArgs + @('--tools', '', '--disallowedTools', 'mcp__*', '--safe-mode')
     if ($script:genAIActiveModel -match '^(sonnet|opus|haiku|fable|claude-)') {
         $baseArgs += @('--model', [string]$script:genAIActiveModel)
     }
@@ -36,8 +40,6 @@ function Invoke-GenAIClaudeTurn {
         ($parts -join "`n`n")
     }
 
-    # Helper: given a base args list, conditionally prepend --system-prompt-file and return
-    # @{ Args = ...; SysFile = ... } so the caller can clean up the temp file.
     $buildFreshArgs = {
         param($Base)
         $sysFile = $null
@@ -50,36 +52,49 @@ function Invoke-GenAIClaudeTurn {
         @{ Args = $args2; SysFile = $sysFile }
     }
 
+    # One claude invocation - buffered (json) or streaming (stream-json) - normalized to a
+    # uniform @{ ExitCode; Result; SessionId; Usage; IsError }. The safety flags, session
+    # threading and recovery are identical for both; only the process + parse differ.
+    $runProc = {
+        param($ArgList, $Stdin)
+        if ($OnChunk) {
+            $sr = Invoke-GenAIClaudeStreamProcess -ArgumentList $ArgList -StdinText $Stdin -OnChunk $OnChunk
+            return @{ ExitCode = $sr.ExitCode; Result = [string]$sr.FullText; SessionId = $sr.SessionId; Usage = $sr.Usage; IsError = [bool]$sr.IsError }
+        }
+        $r = Invoke-GenAIClaudeCliProcess -ArgumentList $ArgList -StdinText $Stdin
+        $sid = $null; $resultText = ''; $usage = $null; $isErr = $false
+        if ($r.ExitCode -eq 0) {
+            $parsed = $r.StdOut | ConvertFrom-Json
+            $isErr = [bool]$parsed.is_error
+            if ($parsed.session_id) { $sid = [string]$parsed.session_id }
+            $resultText = [string]$parsed.result
+            if ($parsed.usage) {
+                $pt = [int]$parsed.usage.input_tokens
+                $ct = [int]$parsed.usage.output_tokens
+                $usage = @{ prompt_tokens = $pt; completion_tokens = $ct; total_tokens = ($pt + $ct) }
+            }
+        }
+        return @{ ExitCode = $r.ExitCode; Result = $resultText; SessionId = $sid; Usage = $usage; IsError = $isErr }
+    }
+
     if ($script:genAIClaudeSessionId) {
-        $r = Invoke-GenAIClaudeCliProcess -ArgumentList ($baseArgs + @('--resume', [string]$script:genAIClaudeSessionId)) -StdinText $UserInput
-        if ($r.ExitCode -ne 0) {
+        $res = & $runProc ($baseArgs + @('--resume', [string]$script:genAIClaudeSessionId)) $UserInput
+        if ($res.ExitCode -ne 0) {
             # Stale/lost session: start fresh with the full transcript so no context is lost.
             $script:genAIClaudeSessionId = $null
             $fa = & $buildFreshArgs $baseArgs
-            try {
-                $r = Invoke-GenAIClaudeCliProcess -ArgumentList $fa.Args -StdinText (& $flattenHistory)
-            } finally {
-                if ($fa.SysFile) { Remove-Item -Path $fa.SysFile -Force -ErrorAction SilentlyContinue }
-            }
+            try { $res = & $runProc $fa.Args (& $flattenHistory) }
+            finally { if ($fa.SysFile) { Remove-Item -Path $fa.SysFile -Force -ErrorAction SilentlyContinue } }
         }
     } else {
         $fa = & $buildFreshArgs $baseArgs
-        try {
-            $r = Invoke-GenAIClaudeCliProcess -ArgumentList $fa.Args -StdinText (& $flattenHistory)
-        } finally {
-            if ($fa.SysFile) { Remove-Item -Path $fa.SysFile -Force -ErrorAction SilentlyContinue }
-        }
+        try { $res = & $runProc $fa.Args (& $flattenHistory) }
+        finally { if ($fa.SysFile) { Remove-Item -Path $fa.SysFile -Force -ErrorAction SilentlyContinue } }
     }
 
-    if ($r.ExitCode -ne 0) { throw "claude CLI failed (exit $($r.ExitCode))." }
-    $parsed = $r.StdOut | ConvertFrom-Json
-    if ($parsed.is_error) { throw "claude CLI error: $($parsed.result)" }
-
-    if ($parsed.session_id) { $script:genAIClaudeSessionId = [string]$parsed.session_id }
-    if ($parsed.usage) {
-        $pt = [int]$parsed.usage.input_tokens
-        $ct = [int]$parsed.usage.output_tokens
-        $script:genAILastUsage = @{ prompt_tokens = $pt; completion_tokens = $ct; total_tokens = ($pt + $ct) }
-    }
-    return [string]$parsed.result
+    if ($res.ExitCode -ne 0) { throw "claude CLI failed (exit $($res.ExitCode))." }
+    if ($res.IsError) { throw "claude CLI error: $($res.Result)" }
+    if ($res.SessionId) { $script:genAIClaudeSessionId = [string]$res.SessionId }
+    if ($res.Usage) { $script:genAILastUsage = $res.Usage }
+    return [string]$res.Result
 }

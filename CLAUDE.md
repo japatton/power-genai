@@ -88,7 +88,7 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   (stark default; ollama `http://localhost:11434` `/v1/*`; openwebui `POWERGENAI_OPENWEBUI_URL`
   `/api/*` + key; claude = `claude -p` shell-out via `Invoke-GenAIClaudeTurn` — session-threaded
   `--resume`, stdin prompts, pure-chat safety flags `--tools ""`/`--disallowedTools mcp__*`/
-  `--safe-mode`, buffered). `/provider` switches; `POWERGENAI_PROVIDER` sets startup; header
+  `--safe-mode`, streams via `--output-format stream-json` when /stream is on, buffered otherwise). `/provider` switches; `POWERGENAI_PROVIDER` sets startup; header
   shows `provider:model` when not stark; /buildfeature requires an http provider.
 - Personas & context: `/role` (Roles\*.md built-ins ops-analyst/ps-engineer + %APPDATA% user
   roles; body = system prompt) and `POWERGENAI.md` (global %APPDATA% + per-directory) compose

@@ -76,6 +76,7 @@ Describe 'Invoke-GenAIChatTurn' {
     It 'routes to the claude CLI turn when the cli provider is active' {
         InModuleScope PowerGenAI {
             $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            $script:genAIStreamEnabled = $false
             try {
                 Mock Invoke-GenAIClaudeTurn { 'cli reply' }
                 Mock Invoke-GenAIStreamCall { }
@@ -88,6 +89,42 @@ Describe 'Invoke-GenAIChatTurn' {
                 Should -Invoke Invoke-GenAIStreamCall -Times 0 -Exactly
                 Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
             } finally { $script:genAIProvider = $null }
+        }
+    }
+    It 'streams the claude reply through OnLine when streaming is on (cli provider)' {
+        InModuleScope PowerGenAI {
+            $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            $script:genAIStreamEnabled = $true
+            try {
+                Mock Invoke-GenAIClaudeTurn {
+                    & $OnChunk "stream`n"; & $OnChunk 'ed'
+                    'streamed'
+                }
+                $script:got = [System.Collections.Generic.List[string]]::new()
+                $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) $script:got.Add($Text) }
+                $r | Should -Be 'streamed'
+                $script:got -contains 'stream' | Should -BeTrue
+                $script:genAIChatHistory.Count | Should -Be 2
+            } finally { $script:genAIProvider = $null; $script:genAIStreamEnabled = $true }
+        }
+    }
+    It 'falls back to buffered when the claude stream throws (cli provider)' {
+        InModuleScope PowerGenAI {
+            $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            $script:genAIStreamEnabled = $true
+            try {
+                $script:calls = 0
+                Mock Invoke-GenAIClaudeTurn {
+                    $script:calls++
+                    if ($null -ne $OnChunk) { throw 'no stream' }
+                    'buffered reply'
+                }
+                $script:got = [System.Collections.Generic.List[string]]::new()
+                $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) $script:got.Add($Text) }
+                $r | Should -Be 'buffered reply'
+                $script:got -contains 'buffered reply' | Should -BeTrue
+                $script:calls | Should -Be 2
+            } finally { $script:genAIProvider = $null; $script:genAIStreamEnabled = $true }
         }
     }
     It 'cli provider failure emits a red line and does not poison history' {

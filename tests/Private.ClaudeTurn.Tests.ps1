@@ -133,4 +133,57 @@ Describe 'Invoke-GenAIClaudeTurn' {
             }
         }
     }
+    It 'streams via stream-json with the safety flags and fires OnChunk' {
+        InModuleScope PowerGenAI {
+            $script:genAIClaudeSessionId = $null
+            $script:genAIChatHistory = @()
+            $script:genAIActiveModel = 'sonnet'
+            Mock Invoke-GenAIClaudeStreamProcess {
+                & $OnChunk 'Hel'; & $OnChunk 'lo'
+                @{ ExitCode = 0; FullText = 'Hello'; SessionId = 'sess-s'; Usage = @{ prompt_tokens = 5; completion_tokens = 2; total_tokens = 7 }; IsError = $false }
+            }
+            $script:got = ''
+            $r = Invoke-GenAIClaudeTurn -UserInput 'hi' -OnChunk { param($t) $script:got += $t }
+            $r | Should -Be 'Hello'
+            $script:got | Should -Be 'Hello'
+            $script:genAIClaudeSessionId | Should -Be 'sess-s'
+            $script:genAILastUsage.total_tokens | Should -Be 7
+            Should -Invoke Invoke-GenAIClaudeStreamProcess -Times 1 -Exactly -ParameterFilter {
+                ($ArgumentList -contains 'stream-json') -and
+                ($ArgumentList -contains '--tools') -and ($ArgumentList -contains '') -and ($ArgumentList -contains '--disallowedTools') -and
+                ($ArgumentList -contains 'mcp__*') -and ($ArgumentList -contains '--safe-mode') -and
+                (-not ($ArgumentList -contains '--resume'))
+            }
+        }
+    }
+    It 'a failed resume stream resets the session and retries fresh' {
+        InModuleScope PowerGenAI {
+            $script:genAIClaudeSessionId = 'stale'
+            $script:genAIChatHistory = @(@{ role = 'user'; content = 'old' }, @{ role = 'assistant'; content = 'a' })
+            $script:genAIActiveModel = 'sonnet'
+            $script:n = 0
+            Mock Invoke-GenAIClaudeStreamProcess {
+                $script:n++
+                if ($script:n -eq 1) { @{ ExitCode = 1; FullText = ''; SessionId = $null; Usage = $null; IsError = $false } }
+                else { @{ ExitCode = 0; FullText = 'recovered'; SessionId = 'sess-new'; Usage = $null; IsError = $false } }
+            }
+            $r = Invoke-GenAIClaudeTurn -UserInput 'q' -OnChunk { param($t) }
+            $r | Should -Be 'recovered'
+            $script:n | Should -Be 2
+            $script:genAIClaudeSessionId | Should -Be 'sess-new'
+        }
+    }
+    It 'buffered behavior is unchanged when no OnChunk is given' {
+        InModuleScope PowerGenAI {
+            $script:genAIClaudeSessionId = $null
+            $script:genAIChatHistory = @()
+            $script:genAIActiveModel = 'sonnet'
+            $ok = @{ type = 'result'; is_error = $false; result = 'buffered'; session_id = 'b'; usage = @{ input_tokens = 1; output_tokens = 1 } } | ConvertTo-Json -Compress
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $ok } }
+            Mock Invoke-GenAIClaudeStreamProcess { throw 'should not stream' }
+            (Invoke-GenAIClaudeTurn -UserInput 'hi') | Should -Be 'buffered'
+            Should -Invoke Invoke-GenAIClaudeStreamProcess -Times 0 -Exactly
+            Should -Invoke Invoke-GenAIClaudeCliProcess -ParameterFilter { $ArgumentList -contains 'json' }
+        }
+    }
 }

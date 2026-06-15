@@ -47,17 +47,37 @@ function Invoke-GenAIChatTurn {
     $body = @{ model = $script:genAIActiveModel; messages = $sendMessages }
     $script:genAILastUsage = $null
 
-    # CLI-kind providers (claude) bypass the HTTP stream/buffer paths entirely.
+    # CLI-kind providers (claude): stream via stream-json when enabled, else buffered - mirroring
+    # the HTTP path's stream-with-fallback.
     if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
-        try {
-            $aiText = Invoke-GenAIClaudeTurn -UserInput $effectiveInput
-        } catch {
-            & $OnLine ("Provider error: " + $_.Exception.Message) 'Red'
-            return $null
+        $aiText = $null
+        if ($script:genAIStreamEnabled) {
+            try {
+                $script:genAIStreamState = @{ Buf = ''; InCode = $false }
+                $aiText = Invoke-GenAIClaudeTurn -UserInput $effectiveInput -OnChunk {
+                    param($t)
+                    $rc = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Text $t
+                    $script:genAIStreamState = $rc.State
+                    foreach ($l in $rc.Lines) { & $OnLine $l.Text $l.Color }
+                }
+                $rEnd = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Flush
+                foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color }
+            } catch {
+                & $OnLine '(claude streaming unavailable, using a standard request)' 'DarkGray'
+                $aiText = $null
+            }
         }
-        $lineState = @{ Buf = ''; InCode = $false }
-        $r = ConvertTo-GenAIStreamLine -State $lineState -Text ($aiText + "`n")
-        foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color }
+        if ($null -eq $aiText) {
+            try {
+                $aiText = Invoke-GenAIClaudeTurn -UserInput $effectiveInput
+            } catch {
+                & $OnLine ("Provider error: " + $_.Exception.Message) 'Red'
+                return $null
+            }
+            $lineState = @{ Buf = ''; InCode = $false }
+            $r = ConvertTo-GenAIStreamLine -State $lineState -Text ($aiText + "`n")
+            foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color }
+        }
         $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
         $script:genAIPendingAttachment = $null
         return $aiText
