@@ -157,3 +157,42 @@ Describe 'Get-GenAITuiFrame' {
         }
     }
 }
+
+Describe 'Get-GenAITuiFrame vim badge' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:st = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new()
+                ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false; VimMode = 'Insert' }
+                Width = 40; Height = 12
+                NewWhileScrolled = 0
+                Status = ''
+                Header = @{ Version = '2.0.0'; Model = 'test-model'; Turns = 0; Tokens = 0 }
+            }
+        }
+    }
+    It 'prefixes the input prompt with [N] in Normal mode' {
+        InModuleScope PowerGenAI {
+            $script:st.Input.VimMode = 'Normal'
+            $script:st.Input.Buffer = 'hi'
+            $frame = Get-GenAITuiFrame -State $script:st
+            ($frame.Rows -join "`n") | Should -Match '\[N\]'
+        }
+    }
+    It 'prefixes the input prompt with [V] in Visual mode' {
+        InModuleScope PowerGenAI {
+            $script:st.Input.VimMode = 'Visual'
+            $frame = Get-GenAITuiFrame -State $script:st
+            ($frame.Rows -join "`n") | Should -Match '\[V\]'
+        }
+    }
+    It 'shows no badge in Insert mode' {
+        InModuleScope PowerGenAI {
+            $script:st.Input.VimMode = 'Insert'
+            $frame = Get-GenAITuiFrame -State $script:st
+            ($frame.Rows -join "`n") | Should -Not -Match '\[N\]'
+        }
+    }
+}

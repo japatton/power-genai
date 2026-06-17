@@ -187,3 +187,41 @@ Describe 'Step-GenAILineEditor' {
         }
     }
 }
+
+Describe 'Step-GenAILineEditor vim integration' {
+    # Defined in BeforeAll (run phase) so -Parameters @{ mk = $mk } captures it; a Describe-body
+    # assignment is only visible during Pester 5 discovery, not when the It blocks run.
+    BeforeAll {
+        $mk = { @{ Buffer='abc'; Cursor=1; HistoryIndex=0; Tabbed=$false; VimMode='Insert'
+                   PendingOp=''; Pending=''; Count=0; VisualAnchor=-1; Register=''; UndoBuffer=$null; UndoCursor=0 } }
+    }
+
+    It 'Esc enters Normal mode (cursor left) when vim is enabled' {
+        InModuleScope PowerGenAI -Parameters @{ mk = $mk } { param($mk)
+            $r = Step-GenAILineEditor -State (& $mk) -Vk 27 -Char ([char]27) -VimEnabled
+            $r.VimMode | Should -Be 'Normal'
+            $r.Cursor | Should -Be 0
+            $r.Buffer | Should -Be 'abc'
+        }
+    }
+    It 'Esc still clears the line when vim is disabled (unchanged)' {
+        InModuleScope PowerGenAI -Parameters @{ mk = $mk } { param($mk)
+            $r = Step-GenAILineEditor -State (& $mk) -Vk 27 -Char ([char]27)
+            $r.Buffer | Should -Be ''
+        }
+    }
+    It 'delegates printable keys to the vim reducer in Normal mode' {
+        InModuleScope PowerGenAI -Parameters @{ mk = $mk } { param($mk)
+            $s = & $mk; $s.VimMode = 'Normal'; $s.Cursor = 0
+            $r = Step-GenAILineEditor -State $s -Vk 88 -Char 'x' -VimEnabled    # x deletes
+            $r.Buffer | Should -Be 'bc'
+        }
+    }
+    It 'inserts normally in Insert mode with vim enabled' {
+        InModuleScope PowerGenAI -Parameters @{ mk = $mk } { param($mk)
+            $r = Step-GenAILineEditor -State (& $mk) -Vk 90 -Char 'Z' -VimEnabled
+            $r.Buffer | Should -Be 'aZbc'
+            $r.VimMode | Should -Be 'Insert'
+        }
+    }
+}

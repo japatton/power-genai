@@ -25,7 +25,7 @@
         Lines = [System.Collections.Generic.List[hashtable]]::new()
         ScrollOffset = 0
         Selection = @{ Active = $false; Dragging = $false; Anchor = @{ Line = 0; Char = 0 }; Focus = @{ Line = 0; Char = 0 } }
-        Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = @($script:genAIInputHistory).Count; Tabbed = $false }
+        Input = (Get-GenAIEditorState -HistoryIndex (@($script:genAIInputHistory).Count))
         Width = [Math]::Max(20, [Console]::WindowWidth)
         Height = [Math]::Max(8, [Console]::WindowHeight)
         NewWhileScrolled = 0

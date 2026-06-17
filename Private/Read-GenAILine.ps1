@@ -54,11 +54,11 @@ function Read-GenAILine {
                 Write-Host ("{0} " -f $curPrompt) -NoNewline
                 $start   = $Host.UI.RawUI.CursorPosition
                 $prevLen = 0
-                $state   = @{ Buffer = ''; Cursor = 0; HistoryIndex = @($History).Count; Tabbed = $false }
+                $state   = Get-GenAIEditorState -HistoryIndex (@($History).Count)
 
                 while ($true) {
                     $key   = $Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown')
-                    $state = Step-GenAILineEditor -State $state -Vk $key.VirtualKeyCode -Char $key.Character -History $History -CommandNames $names
+                    $state = Step-GenAILineEditor -State $state -Vk $key.VirtualKeyCode -Char $key.Character -History $History -CommandNames $names -VimEnabled:([bool]$script:genAIVimEnabled)
 
                     if ($state.Action -eq 'Submit') {
                         $endX = $start.X + $state.Buffer.Length

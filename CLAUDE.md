@@ -52,7 +52,9 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   STARK error classifier, overwrite diff).
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
-  arrow-key/Home/End editing). The banner is colour-gated by `Test-GenAIColorSupported` and falls back
+  arrow-key/Home/End editing; opt-in vim keybindings (`/vimode`, `$POWERGENAI_VIMODE`) add
+  Normal/Insert/Visual modal editing to the shared `Step-GenAILineEditor` reducer). The banner is
+  colour-gated by `Test-GenAIColorSupported` and falls back
   to plain text on hosts without VT support or when `$env:POWERGENAI_NOCOLOR` is set. `/stream` toggles
   streaming; `/model` shows or switches the active model; `/save`/`/load`/`/conversations` persist and
   restore a chat (`/save` with no name auto-titles via the fast model; `/rename` renames the current save); `/retry` regenerates the last reply; `/tokens` toggles per-reply token usage; `/role`

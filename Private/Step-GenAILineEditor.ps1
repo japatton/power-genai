@@ -30,7 +30,8 @@ function Step-GenAILineEditor {
         [int]$Vk,
         $Char,
         [string[]]$History = @(),
-        [string[]]$CommandNames = @()
+        [string[]]$CommandNames = @(),
+        [switch]$VimEnabled
     )
 
     # Work on copies so the function never mutates the caller's state.
@@ -41,11 +42,22 @@ function Step-GenAILineEditor {
     $action    = 'Continue'
     $matchList = @()
 
+    # In vim Normal/Visual mode, the modal reducer owns the keystroke entirely.
+    $vimMode = if ([string]$State.VimMode) { [string]$State.VimMode } else { 'Insert' }
+    if ($VimEnabled -and ($vimMode -eq 'Normal' -or $vimMode -eq 'Visual')) {
+        return Step-GenAIVimNormal -State $State -Vk $Vk -Char $Char -History $History
+    }
+
     switch ($Vk) {
         13 { $action = 'Submit' }                                                   # Enter
 
-        27 {                                                                        # Esc -> clear line
-            $buffer = ''; $cursor = 0; $histIdx = $History.Count; $tabbed = $false
+        27 {                                                                        # Esc
+            if ($VimEnabled) {
+                $vimMode = 'Normal'
+                if ($cursor -gt 0) { $cursor-- }
+            } else {
+                $buffer = ''; $cursor = 0; $histIdx = $History.Count; $tabbed = $false
+            }
         }
 
         8 {                                                                         # Backspace
@@ -146,5 +158,13 @@ function Step-GenAILineEditor {
         Tabbed       = $tabbed
         Action       = $action
         Matches      = $matchList
+        VimMode      = $vimMode
+        PendingOp    = [string]$State.PendingOp
+        Pending      = [string]$State.Pending
+        Count        = [int]$State.Count
+        VisualAnchor = $(if ($null -ne $State.VisualAnchor) { [int]$State.VisualAnchor } else { -1 })
+        Register     = [string]$State.Register
+        UndoBuffer   = $State.UndoBuffer
+        UndoCursor   = [int]$State.UndoCursor
     }
 }

@@ -114,6 +114,9 @@ function Get-GenAITuiFrame {
     if ([string]::IsNullOrEmpty($promptLabel)) { $promptLabel = '> ' }
     $maxLabel = $W - 10
     if ($promptLabel.Length -gt $maxLabel) { $promptLabel = $promptLabel.Substring(0, $maxLabel - 3) + '...' }
+    $vimMode = [string]$State.Input.VimMode
+    if ($vimMode -eq 'Normal') { $promptLabel = '[N] ' + $promptLabel }
+    elseif ($vimMode -eq 'Visual') { $promptLabel = '[V] ' + $promptLabel }
     $buf = [string]$State.Input.Buffer
     $cur = [int]$State.Input.Cursor
     $avail = $W - $promptLabel.Length

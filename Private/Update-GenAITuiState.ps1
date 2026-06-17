@@ -107,22 +107,22 @@ function Update-GenAITuiState {
                 $State.Selection.Active = $false
                 $State.Selection.Dragging = $false
             } elseif (-not [string]::IsNullOrEmpty([string]$State.Input.Buffer)) {
-                $State.Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = @($Context.History).Count; Tabbed = $false }
+                $State.Input = Get-GenAIEditorState -HistoryIndex (@($Context.History).Count)
                 $State.Status = 'input cleared'
             } else {
                 $State.Status = 'type /exit to quit'
             }
         }
         'EditorKey' {
-            $newInput = Step-GenAILineEditor -State $State.Input -Vk ([int]$Action.Vk) -Char ($Action.Char) -History @($Context.History) -CommandNames @($Context.CommandNames)
+            $newInput = Step-GenAILineEditor -State $State.Input -Vk ([int]$Action.Vk) -Char ($Action.Char) -History @($Context.History) -CommandNames @($Context.CommandNames) -VimEnabled:([bool]$script:genAIVimEnabled)
             if ($newInput.Action -eq 'Submit') {
                 $effects.Add(@{ Type = 'SubmitLine'; Text = [string]$newInput.Buffer })
-                $State.Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = @($Context.History).Count + 1; Tabbed = $false }
+                $State.Input = Get-GenAIEditorState -HistoryIndex (@($Context.History).Count + 1)
             } elseif ($newInput.Action -eq 'ListMatches') {
                 Add-GenAITuiLine -State $State -Text ('  ' + (@($newInput.Matches | ForEach-Object { '/' + $_ }) -join '   ')) -Color 'DarkGray'
-                $State.Input = @{ Buffer = $newInput.Buffer; Cursor = $newInput.Cursor; HistoryIndex = $newInput.HistoryIndex; Tabbed = $newInput.Tabbed }
+                $State.Input = Get-GenAIEditorNext -From $newInput
             } else {
-                $State.Input = @{ Buffer = $newInput.Buffer; Cursor = $newInput.Cursor; HistoryIndex = $newInput.HistoryIndex; Tabbed = $newInput.Tabbed }
+                $State.Input = Get-GenAIEditorNext -From $newInput
             }
             $State.Status = ''
         }

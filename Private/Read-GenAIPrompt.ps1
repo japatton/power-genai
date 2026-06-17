@@ -36,7 +36,7 @@ function Read-GenAIPrompt {
     # means 'clear prompt input' here (the nested loop does not execute Copy effects).
     $state.Selection = @{ Active = $false; Dragging = $false; Anchor = @{ Line = 0; Char = 0 }; Focus = @{ Line = 0; Char = 0 } }
     $state.InputPrompt = $Prompt + ': '
-    $state.Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+    $state.Input = Get-GenAIEditorState -HistoryIndex 0
     $ctx = @{ History = @(); CommandNames = @() }
 
     $prev = @()
