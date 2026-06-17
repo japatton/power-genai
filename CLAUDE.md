@@ -55,7 +55,7 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   arrow-key/Home/End editing). The banner is colour-gated by `Test-GenAIColorSupported` and falls back
   to plain text on hosts without VT support or when `$env:POWERGENAI_NOCOLOR` is set. `/stream` toggles
   streaming; `/model` shows or switches the active model; `/save`/`/load`/`/conversations` persist and
-  restore a chat; `/retry` regenerates the last reply; `/tokens` toggles per-reply token usage; `/role`
+  restore a chat (`/save` with no name auto-titles via the fast model; `/rename` renames the current save); `/retry` regenerates the last reply; `/tokens` toggles per-reply token usage; `/role`
   sets the active persona; `/attach` stages a file for the next message; `/history` searches saves;
   `/export` writes a Markdown transcript; and an input line ending in `\` continues onto the next
   (multi-line).

@@ -78,6 +78,7 @@
         }
     }
 
+    $script:genAICurrentConversation = $safe
     Write-Host ("`n• Loaded " + $msgs.Count + " turns from '" + $name + "'. Keep chatting, or /clear to reset.`n") -ForegroundColor Green
 }
 

@@ -25,12 +25,29 @@
     }
 
     $name = ([string]$CommandInput).Trim()
-    if ([string]::IsNullOrWhiteSpace($name)) { $name = 'session-' + (Get-Date -Format 'yyyyMMdd-HHmmss') }
+    $autoNamed = $false
+    if ([string]::IsNullOrWhiteSpace($name)) {
+        $auto = Get-GenAIAutoTitle -History $hist
+        if ([string]::IsNullOrWhiteSpace($auto)) {
+            $name = 'session-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+        } else {
+            $name = $auto
+            $autoNamed = $true
+        }
+    }
     $name = ($name -replace '[^\w\.-]', '_')
 
     $dir = Get-GenAIConversationPath
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $path = Join-Path $dir ($name + '.json')
+
+    # Auto-named saves never clobber an existing file - disambiguate with -2, -3, ...
+    if ($autoNamed -and (Test-Path -LiteralPath $path)) {
+        $n = 2
+        while (Test-Path -LiteralPath (Join-Path $dir ($name + '-' + $n + '.json'))) { $n++ }
+        $name = $name + '-' + $n
+        $path = Join-Path $dir ($name + '.json')
+    }
 
     try {
         $payload = @{
@@ -42,7 +59,12 @@
         Write-Host ("`n• Could not save: " + $_.Exception.Message + "`n") -ForegroundColor Red
         return
     }
-    Write-Host ("`n• Saved " + $hist.Count + " turns to " + $path + "`n") -ForegroundColor Green
+    $script:genAICurrentConversation = $name
+    if ($autoNamed) {
+        Write-Host ("`n• Saved " + $hist.Count + " turns as '" + $name + "' to " + $path + "`n") -ForegroundColor Green
+    } else {
+        Write-Host ("`n• Saved " + $hist.Count + " turns to " + $path + "`n") -ForegroundColor Green
+    }
 }
 
 Register-GenAISlashCommand -Name 'save' -Description 'Save the current conversation (e.g. /save mychat)' -Type 'Action' -Action {

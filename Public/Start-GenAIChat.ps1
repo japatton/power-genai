@@ -56,6 +56,7 @@
     # Commands that run UNCAPTURED in the TUI so their progressive output streams live via
     # Write-GenAIOutput and their inline Read-GenAIPrompt prompts render in place.
     $script:genAIInteractiveCommands = @('buildfeature')
+    $script:genAICurrentConversation = $null   # /save and /load set it; /rename uses it
     if ($useTui) {
         $finished = Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens $MaxHistoryTokens
         if ($finished) { Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
