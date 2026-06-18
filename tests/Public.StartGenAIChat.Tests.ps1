@@ -156,3 +156,39 @@ Describe 'Start-GenAIChat streaming' {
         }
     }
 }
+
+Describe 'Start-GenAIChat TUI session-state initialization' {
+    # Regression: the session vars the TUI loop reads (and its turns depend on) must be initialized
+    # BEFORE Invoke-GenAITuiLoop is entered - not only on the classic fall-through path.
+    It 'initializes model/stream/history before entering the TUI loop' {
+        InModuleScope PowerGenAI {
+            Mock Show-GenAIBanner { }
+            Mock Write-Host { }
+            Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
+            Mock Test-GenAITuiSupported { $true }
+
+            # Force a clean slate so a leftover value can't mask the bug.
+            $script:genAIActiveModel = $null
+            $script:genAIStreamEnabled = $null
+            $script:genAIChatHistory = $null
+            $script:genAIInputHistory = $null
+
+            $script:capModel = $null; $script:capStream = $null; $script:capHist = 'unset'; $script:capInput = 'unset'
+            Mock Invoke-GenAITuiLoop {
+                $script:capModel = $script:genAIActiveModel
+                $script:capStream = $script:genAIStreamEnabled
+                $script:capHist = $script:genAIChatHistory
+                $script:capInput = $script:genAIInputHistory
+                return $true   # session ended in the TUI
+            }
+
+            Start-GenAIChat -Model 'init-probe-model' -Stream:$true -PersistHistory:$false | Out-Null
+
+            Should -Invoke Invoke-GenAITuiLoop -Times 1 -Exactly
+            $script:capModel  | Should -Be 'init-probe-model'
+            $script:capStream | Should -BeTrue
+            $script:capHist   | Should -Not -Be 'unset'   # assigned (to @())
+            @($script:capInput).Count | Should -Be 0       # assigned to an (empty) array, not $null
+        }
+    }
+}

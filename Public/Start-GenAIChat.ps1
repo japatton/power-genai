@@ -69,13 +69,11 @@
     $script:genAIInteractiveCommands = @('buildfeature')
     $script:genAICurrentConversation = $null   # /save and /load set it; /rename uses it
     $script:genAIVimEnabled = (Test-GenAITruthy -Value $env:POWERGENAI_VIMODE)   # /vimode toggles it
-    if ($useTui) {
-        $finished = Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens $MaxHistoryTokens
-        if ($finished) { Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
-        # $false = user chose /classic (or TUI failed late): fall through to the classic loop.
-        Write-Host "• Classic mode." -ForegroundColor DarkGray
-    }
 
+    # Session state - initialized BEFORE the TUI loop so the TUI (which reads genAIInputHistory /
+    # genAIHistoryFile and runs turns against genAIActiveModel / genAIStreamEnabled) and the classic
+    # REPL share ONE initialization. Falling through TUI -> /classic then keeps the same live state
+    # (conversation, model, stream toggle, input history) instead of resetting it.
     $script:genAIChatHistory = @()
     # Session input-line history for Up/Down recall; persisted across sessions when -PersistHistory.
     if ($PersistHistory) {
@@ -91,6 +89,14 @@
     $script:genAIShowTokens = $false    # /tokens toggles per-reply token usage display
     $script:genAILastUsage = $null
     $script:genAISessionUsage = @{ Turns = 0; prompt_tokens = 0; completion_tokens = 0; total_tokens = 0 }  # /usage, /cost ledger
+
+    if ($useTui) {
+        $finished = Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens $MaxHistoryTokens
+        if ($finished) { Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
+        # $false = user chose /classic (or TUI failed late): fall through to the classic loop with the
+        # same live session state already initialized above.
+        Write-Host "• Classic mode." -ForegroundColor DarkGray
+    }
 
     while ($true) {
         $width = 80
