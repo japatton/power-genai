@@ -59,6 +59,33 @@ function Convert-GenAITuiEvent {
             if (-not $RawEvent.KeyDown) { return @{ Type = 'None' } }
             $vk = [int]$RawEvent.VirtualKey
             $ctrl = [bool]$RawEvent.Ctrl
+
+            # Ctrl+R reverse-incremental-search mode owns the keystroke while active.
+            if ($State.ReverseSearch -and $State.ReverseSearch.Active) {
+                if ($ctrl -and $vk -eq 82) { return @{ Type = 'ReverseSearchNext' } }       # Ctrl+R again -> older
+                if ($vk -eq 27) { return @{ Type = 'ReverseSearchCancel' } }                 # Esc
+                if ($vk -eq 13) { return @{ Type = 'ReverseSearchAccept' } }                 # Enter
+                if ($vk -eq 8)  { return @{ Type = 'ReverseSearchBackspace' } }              # Backspace
+                if (@(37, 39, 36, 35, 38, 40) -contains $vk) { return @{ Type = 'ReverseSearchAccept' } }  # arrows/Home/End exit to edit
+                $ch = [string]$RawEvent.Char
+                if ($ch.Length -ge 1 -and [int][char]$ch[0] -ge 32) { return @{ Type = 'ReverseSearchType'; Char = $ch[0] } }
+                return @{ Type = 'None' }
+            }
+
+            # While the slash-command dropdown is open, a few keys drive the popup instead of the
+            # editor; everything else (printable chars, Backspace) falls through to EditorKey, whose
+            # buffer edit re-runs the matcher and updates/closes the popup.
+            if ($State.Autocomplete -and $State.Autocomplete.Visible -and -not $ctrl) {
+                switch ($vk) {
+                    38 { return @{ Type = 'CompletionMove'; Dir = -1 } }   # Up
+                    40 { return @{ Type = 'CompletionMove'; Dir = 1 } }    # Down
+                    9  { return @{ Type = 'CompletionAccept' } }           # Tab
+                    13 { return @{ Type = 'CompletionAccept' } }           # Enter
+                    27 { return @{ Type = 'CompletionDismiss' } }          # Esc
+                }
+            }
+
+            if ($ctrl -and $vk -eq 82) { return @{ Type = 'ReverseSearchStart' } }   # Ctrl+R
             if ($ctrl -and $vk -eq 67) { return @{ Type = 'CopyOrClear' } }
             if ($vk -eq 33) { return @{ Type = 'ScrollUp'; Amount = 'Page' } }
             if ($vk -eq 34) { return @{ Type = 'ScrollDown'; Amount = 'Page' } }

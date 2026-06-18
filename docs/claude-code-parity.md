@@ -1,0 +1,146 @@
+# Claude Code CLI — Feature Parity Checklist
+
+**Status:** Active. Captured 2026-06-17 as the working feature inventory for making PowerGenAI feel
+like the Claude Code CLI; a large batch was implemented 2026-06-18 (see the ✅ items). Remaining
+unchecked items each become their own brainstorm → spec → plan when picked up.
+
+This doc tracks *behavioural / feature* parity. The *visual / TUI rendering* target (bordered tables,
+collapsible tool output, task panel, richer spinner) lives in [`ui-target.md`](./ui-target.md) — the
+two are complementary.
+
+Legend: **[x]** PowerGenAI has it · **[~]** partial / different shape · **[ ]** gap. Items marked
+*(IL5: out of scope)* are deliberate non-goals given the deploy boundary and security posture.
+
+---
+
+## 1. Input / REPL experience
+
+- [x] **Live slash-command dropdown** — type `/` and a filtering list of commands + descriptions
+  appears above the input, arrow-key select, Enter/Tab to accept, Esc dismisses. **Implemented in the
+  TUI 2026-06-17** (`Get-GenAITuiAutocomplete` + reducer/event/frame wiring); see
+  [`slash-autocomplete-design.md`](./slash-autocomplete-design.md). *Classic line mode still uses the
+  older Tab/LCP completion — a follow-up.*
+- [x] **`@` file-path autocomplete** — type `@<path>` and a filesystem dropdown filters files/dirs;
+  Tab/Enter inserts, directories drill in. **Implemented 2026-06-18** (`Get-GenAITuiPathComplete` +
+  `Get-GenAITuiCompletionState`, sharing the dropdown machinery). *Inserts a path reference; it does
+  not yet auto-include file contents — use `/attach` for that.*
+- [x] **Multi-line input** — `\` continuation (`Resolve-GenAILineContinuation`).
+- [x] **Persisted input history** — Up/Down recall across sessions
+  (`Import/Save-GenAIInputHistory`).
+- [x] **Reverse history search** — Ctrl+R incremental search over input history; Ctrl+R steps older,
+  Enter accepts, Esc cancels. **Implemented 2026-06-18** (`Get-GenAIReverseSearchMatch` + reducer/
+  event/frame wiring).
+- [x] **Vim keybindings** — modal editing (`/vimode`, `Step-GenAIVimNormal`).
+- [x] **`!` shell prefix** — run native PowerShell inline (human-typed only).
+- [x] **`#` memory shortcut** — prefix a line with `#` to remember the rest as standing context.
+  **Implemented 2026-06-18** (dispatcher in the TUI loop + classic).
+- [ ] **Esc to interrupt** a running turn; **double-Esc** to edit/rewind the previous message.
+  *Deferred: interrupting a streaming turn needs an async/cancellation path the synchronous turn loop
+  doesn't have yet — a separate architecture change.*
+- [ ] **Paste handling** — collapse large pastes; image paste/drag-drop. *(Images likely IL5: out of
+  scope.)*
+
+## 2. Built-in slash commands
+
+Already mirrored: `/help` `/clear` `/model` `/models` `/compact` `/export` `/save` `/load`
+`/conversations` `/retry` `/role` `/attach` `/stream` `/tokens` `/reload` `/provider` `/skills`.
+
+Gaps worth considering:
+
+- [x] **`/cost` + `/usage`** — per-session token ledger (turns + prompt/completion/total) plus the
+  last reply; `/cost` adds a pricing note. **Implemented 2026-06-18** (`Get-GenAIUsage` +
+  `Add-GenAISessionUsage` accumulator). *Dollar pricing isn't available from the genai.mil gateway.*
+- [x] **`/context`** — with **no argument** now prints a context-window meter (% used / ~tokens /
+  message count); with text it still adds a standing note. **Implemented 2026-06-18**
+  (`Get-GenAIContextMeter`). Kept the existing add-note behaviour rather than renaming.
+- [x] **`/doctor`** — offline environment health check (pwsh version, key set, provider, model,
+  command/skill counts, conversations dir, terminal caps). **Implemented 2026-06-18** (`Get-GenAIDoctor`).
+- [x] **`/rewind [n]`** — undo the last n conversation exchanges in memory. **Implemented 2026-06-18**
+  (`Invoke-GenAIRewind`). *Conversation-only; working-tree/code rewind is still a separate effort.*
+- [x] **`/resume [n]`** — list recent conversations and resume one by number (delegates to `/load`).
+  **Implemented 2026-06-18** (`Resume-GenAIConversation`). *In-session menu; a launch-time picker is a
+  later refinement.*
+- [x] **`/init`** — scaffolds a `POWERGENAI.md` standing-instructions file in the cwd (never
+  overwrites). **Implemented 2026-06-18** (`New-GenAIProjectContext`).
+
+## 3. Custom commands & extensibility
+
+- [~] **Custom slash commands** — user-authored command files with arguments / embedded context.
+  *Today: Skills (`SKILL.md`) + `/buildfeature` cover this from a different angle (prompt packs +
+  AI-generated commands).*
+- [x] **Skills** — prompt packs auto-registered as `/<name>` (`Import-GenAISkill`).
+- [ ] **MCP servers** — connect external tool servers. *(IL5: likely out of scope — would add an
+  egress/tool surface the deploy boundary intentionally avoids.)*
+- [ ] **Hooks** — run scripts on lifecycle events (pre/post turn, on submit). *(IL5: evaluate
+  carefully — local-only hooks could be in scope; anything that executes model output is not.)*
+- [ ] **Subagents** — spawn specialized agents / parallel work. *(IL5: out of scope — single
+  provider-layer, no autonomous tool execution.)*
+
+## 4. Context & memory
+
+- [x] **Hierarchical standing instructions** — global + per-directory `POWERGENAI.md`
+  (`Get-GenAISystemPrompt`); roles compose in too.
+- [x] **Auto-compaction + manual `/compact`** — token-aware history trim (`Limit-GenAIHistory`) plus
+  summarization of older turns.
+- [x] **Context-window meter** — `/context` (no arg) prints a used/budget gauge (`Get-GenAIContextMeter`).
+
+## 5. Sessions & state
+
+- [x] **Session persistence** — `/save` `/load` `/conversations` `/history` (content search), plus
+  `/resume` (recent-list resume) and `/rewind` (undo recent turns).
+- [~] **Checkpoint / rewind** — `/rewind` restores **conversation** state; restoring **working-tree**
+  state to a point in time still needs a snapshot mechanism.
+- [x] **Headless / print mode** — `Start-GenAIChat -Prompt '<text>' -OutputFormat text|markdown|json`
+  runs one turn and writes the result (no banner/TUI/REPL). **Implemented 2026-06-18**
+  (`Invoke-GenAIHeadlessChat`). *Named params rather than `-p`/`--output-format`; stream-json output
+  not exposed.*
+
+## 6. Display & UX polish
+
+> Most of this section is tracked in detail in [`ui-target.md`](./ui-target.md).
+
+- [x] **Streaming with markdown colorization** — token-by-token, buffered fallback.
+- [x] **Thinking spinner** — braille spinner (`Start-GenAISpinner`).
+- [ ] **Tool-call display** — collapsible blocks, syntax-highlighted diffs. *(N/A unless tool use is
+  added; mostly IL5: out of scope.)*
+- [ ] **TODO / task panel** — live checklist for multi-step work (see `ui-target.md`).
+- [~] **Status line** — live TUI header (model / STREAM / JSON / turns / tokens / timing). *Claude
+  Code's is **user-scriptable** via a shell command; ours is fixed.*
+- [ ] **Output styles / themes.**
+
+## 7. Model & cost controls
+
+- [x] **Model switching** — `/model`, `/models` per provider.
+- [x] **Cost & usage tracking** — session token ledger via `/usage` / `/cost` (see §2). *Dollar
+  pricing and rate-limit view aren't exposed by the gateway.*
+- [ ] **Extended "thinking"** — escalation keywords. *(Provider/gateway-dependent; may not be
+  exposed by the genai.mil gateway.)*
+
+## 8. Permissions & safety *(deliberate design divergence)*
+
+- [~] **Permission model.** Claude Code uses per-tool allow/deny + modes (plan / accept-edits /
+  bypass). PowerGenAI's posture is **human-confirm gates** (`/buildfeature` confirm-before-save,
+  never-executes-generated-code, `/run` & `!` human-typed-only) — a deliberately different and
+  tighter model for IL5. *Not a gap to close; a difference to preserve.*
+- [ ] **Plan mode** — propose-before-acting. *(Partly N/A without tool execution.)*
+
+---
+
+## Shipped so far
+
+- 2026-06-17: live `/` slash-command dropdown (see `slash-autocomplete-design.md`).
+- 2026-06-18: `@` file-path autocomplete, Ctrl+R reverse history search, `#` memory shortcut,
+  `/usage`+`/cost` ledger, `/context` window meter, `/doctor`, `/rewind`, `/resume`, `/init`,
+  and headless `Start-GenAIChat -Prompt … -OutputFormat …`.
+
+## Remaining (by rough priority)
+
+1. **Esc-to-interrupt a running turn** — needs an async/cancellation path (architecture work).
+2. **Working-tree checkpoint/rewind** — pair `/rewind` with a code-snapshot mechanism.
+3. **User-scriptable status line** / **output styles & themes** — UI polish.
+4. **Bordered tables + inline-span color** — tracked in [`ui-target.md`](./ui-target.md).
+5. **`@` content inclusion** — make `@path` optionally inline file contents (today it inserts a path).
+
+Everything involving external tool execution, MCP, subagents, hooks that run model output, or
+extended "thinking" is **out of scope by design** — the value is the *interaction* parity, not the
+autonomy.

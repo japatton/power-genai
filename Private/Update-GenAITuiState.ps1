@@ -108,6 +108,7 @@ function Update-GenAITuiState {
                 $State.Selection.Dragging = $false
             } elseif (-not [string]::IsNullOrEmpty([string]$State.Input.Buffer)) {
                 $State.Input = Get-GenAIEditorState -HistoryIndex (@($Context.History).Count)
+                $State.Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
                 $State.Status = 'input cleared'
             } else {
                 $State.Status = 'type /exit to quit'
@@ -124,7 +125,106 @@ function Update-GenAITuiState {
             } else {
                 $State.Input = Get-GenAIEditorNext -From $newInput
             }
+            # Recompute the live dropdown (slash-command, then @-file path) from the edited buffer.
+            $cmdMeta = if ($Context.CommandMeta) { $Context.CommandMeta } else { @{} }
+            $State.Autocomplete = Get-GenAITuiCompletionState -Buffer ([string]$State.Input.Buffer) -Cursor ([int]$State.Input.Cursor) -CommandMeta $cmdMeta -Cwd ([string]$Context.Cwd)
             $State.Status = ''
+        }
+        'CompletionMove' {
+            if ($State.Autocomplete -and $State.Autocomplete.Visible) {
+                $count = @($State.Autocomplete.Candidates).Count
+                if ($count -gt 0) {
+                    $sel = [int]$State.Autocomplete.Selected + [int]$Action.Dir
+                    if ($sel -lt 0) { $sel = 0 }
+                    if ($sel -ge $count) { $sel = $count - 1 }
+                    $State.Autocomplete.Selected = $sel
+                }
+            }
+        }
+        'CompletionAccept' {
+            if ($State.Autocomplete -and $State.Autocomplete.Visible -and @($State.Autocomplete.Candidates).Count -gt 0) {
+                $cands = @($State.Autocomplete.Candidates)
+                $sel = [int]$State.Autocomplete.Selected
+                if ($sel -lt 0) { $sel = 0 }
+                if ($sel -ge $cands.Count) { $sel = $cands.Count - 1 }
+                if ([string]$State.Autocomplete.Kind -eq 'path') {
+                    # Replace just the @token span (TokenStart..cursor) with the candidate's Insert.
+                    $ins = [string]$cands[$sel].Insert
+                    $ts = [int]$State.Autocomplete.TokenStart
+                    $buf = [string]$State.Input.Buffer
+                    $cur = [Math]::Min([int]$State.Input.Cursor, $buf.Length)
+                    if ($ts -lt 0) { $ts = 0 }
+                    $State.Input.Buffer = $buf.Substring(0, $ts) + $ins + $buf.Substring($cur)
+                    $State.Input.Cursor = $ts + $ins.Length
+                } else {
+                    $buf = '/' + [string]$cands[$sel].Name + ' '
+                    $State.Input.Buffer = $buf
+                    $State.Input.Cursor = $buf.Length
+                }
+                $State.Input.Tabbed = $false
+            }
+            # Recompute: a directory accept re-opens the dropdown to drill in; command/file closes it.
+            $cmdMeta = if ($Context.CommandMeta) { $Context.CommandMeta } else { @{} }
+            $State.Autocomplete = Get-GenAITuiCompletionState -Buffer ([string]$State.Input.Buffer) -Cursor ([int]$State.Input.Cursor) -CommandMeta $cmdMeta -Cwd ([string]$Context.Cwd)
+            $State.Status = ''
+        }
+        'CompletionDismiss' {
+            $State.Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
+        }
+        'ReverseSearchStart' {
+            $h = @($Context.History)
+            $idx = if ($h.Count -gt 0) { $h.Count - 1 } else { -1 }
+            $match = if ($idx -ge 0) { [string]$h[$idx] } else { '' }
+            $State.ReverseSearch = @{ Active = $true; Query = ''; Index = $idx; Match = $match }
+            $State.Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
+            $State.Status = ''
+        }
+        'ReverseSearchType' {
+            if ($State.ReverseSearch) {
+                $h = @($Context.History)
+                $q = [string]$State.ReverseSearch.Query + [string]$Action.Char
+                $idx = Get-GenAIReverseSearchMatch -History $h -Query $q -StartIndex ($h.Count - 1) -Direction -1
+                $State.ReverseSearch.Query = $q
+                $State.ReverseSearch.Index = $idx
+                $State.ReverseSearch.Match = if ($idx -ge 0) { [string]$h[$idx] } else { '' }
+            }
+        }
+        'ReverseSearchBackspace' {
+            if ($State.ReverseSearch) {
+                $q = [string]$State.ReverseSearch.Query
+                if ($q.Length -gt 0) { $q = $q.Substring(0, $q.Length - 1) }
+                $h = @($Context.History)
+                $idx = Get-GenAIReverseSearchMatch -History $h -Query $q -StartIndex ($h.Count - 1) -Direction -1
+                $State.ReverseSearch.Query = $q
+                $State.ReverseSearch.Index = $idx
+                $State.ReverseSearch.Match = if ($idx -ge 0) { [string]$h[$idx] } else { '' }
+            }
+        }
+        'ReverseSearchNext' {
+            if ($State.ReverseSearch) {
+                $h = @($Context.History)
+                $cur = [int]$State.ReverseSearch.Index
+                $idx = Get-GenAIReverseSearchMatch -History $h -Query ([string]$State.ReverseSearch.Query) -StartIndex ($cur - 1) -Direction -1
+                if ($idx -ge 0) {
+                    $State.ReverseSearch.Index = $idx
+                    $State.ReverseSearch.Match = [string]$h[$idx]
+                }
+            }
+        }
+        'ReverseSearchAccept' {
+            if ($State.ReverseSearch) {
+                $h = @($Context.History)
+                $idx = [int]$State.ReverseSearch.Index
+                if ($idx -ge 0 -and $idx -lt $h.Count) {
+                    $b = [string]$h[$idx]
+                    $State.Input.Buffer = $b
+                    $State.Input.Cursor = $b.Length
+                }
+            }
+            $State.ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
+        }
+        'ReverseSearchCancel' {
+            $State.ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
         }
         'Resize' {
             $State.Width = [int]$Action.Width

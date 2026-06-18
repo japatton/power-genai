@@ -66,6 +66,17 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a
   command without running it), `/explain-error` (last error or pasted text), `/summarize-log <path>`,
   `/man <cmd>` (print a command's CBH).
+- Claude-Code-parity commands (see `docs/claude-code-parity.md`): `/usage`+`/cost` (session token
+  ledger via the `Add-GenAISessionUsage` accumulator + `Get-GenAIUsage`), `/doctor` (offline env
+  health check), `/rewind [n]` (undo recent exchanges), `/resume [n]` (recent-list resume -> `/load`),
+  `/init` (scaffold a `POWERGENAI.md`), and `/context` with no arg (context-window meter via
+  `Get-GenAIContextMeter`). Headless: `Start-GenAIChat -Prompt <text> -OutputFormat text|markdown|json`
+  runs one turn through `Invoke-GenAIHeadlessChat` (no banner/TUI/REPL).
+- Editor affordances in the TUI line: `/` opens the slash-command dropdown and `@` opens a
+  filesystem path dropdown (`Get-GenAITuiCompletionState` chooses command vs `Get-GenAITuiPathComplete`;
+  accept/navigate handled by the `Autocomplete` state). Ctrl+R is reverse-incremental input-history
+  search (`Get-GenAIReverseSearchMatch` + the `ReverseSearch` state), and a line starting with `#`
+  is remembered as standing context.
 - Skills (Claude-Code-style prompt packs): `SKILL.md` files (frontmatter `name`/`description`/optional
   `context` + an instruction body) under `Skills\<name>\SKILL.md` (built-in) and
   `%APPDATA%\PowerGenAI\Skills\` (user). `Import-GenAISkill` auto-registers each as a `/<name>` Prompt

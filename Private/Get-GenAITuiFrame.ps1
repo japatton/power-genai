@@ -110,6 +110,16 @@ function Get-GenAITuiFrame {
     $rows.Add((& $colorRow (& $padRow ('  ' + $scrollTxt + $newTxt + $extra)) 'DarkGray'))
 
     # --- Input row (H) ---
+    # Reverse-incremental-search mode repurposes the input row: (reverse-i-search)`query`: match
+    if ($State.ReverseSearch -and $State.ReverseSearch.Active) {
+        $q = [string]$State.ReverseSearch.Query
+        $match = [string]$State.ReverseSearch.Match
+        $rsLabel = "(reverse-i-search)``" + $q + "``: "
+        $rsText = $rsLabel + $match
+        $rows.Add((& $colorRow (& $padRow $rsText) 'Yellow'))
+        $rsCursor = [Math]::Min($W, $rsLabel.Length + 1)
+        return @{ Rows = $rows.ToArray(); CursorCol = $rsCursor }
+    }
     $promptLabel = [string]$State.InputPrompt
     if ([string]::IsNullOrEmpty($promptLabel)) { $promptLabel = '> ' }
     $maxLabel = $W - 10
@@ -125,6 +135,43 @@ function Get-GenAITuiFrame {
     $view = if ($viewLen -gt 0) { $buf.Substring($viewStart, $viewLen) } else { '' }
     $rows.Add((& $colorRow (& $padRow ($promptLabel + $view)) 'White'))
     $cursorCol = $promptLabel.Length + ($cur - $viewStart) + 1   # 1-based screen column
+
+    # --- Autocomplete dropdown (overlaid directly above the input row) ---
+    # Overwrites the bottom viewport/status rows in place so the frame stays exactly H rows and
+    # the input row + CursorCol are untouched. Candidate rows are windowed to keep Selected visible.
+    if ($State.Autocomplete -and $State.Autocomplete.Visible -and @($State.Autocomplete.Candidates).Count -gt 0) {
+        $cands = @($State.Autocomplete.Candidates)
+        $sel = [int]$State.Autocomplete.Selected
+        if ($sel -lt 0) { $sel = 0 }
+        if ($sel -ge $cands.Count) { $sel = $cands.Count - 1 }
+
+        $maxPopup = [Math]::Min(8, [Math]::Max(1, $viewH))
+        $k = [Math]::Min($cands.Count, $maxPopup)
+        $winStart = 0
+        if ($sel -ge $k) { $winStart = $sel - $k + 1 }
+        $shown = @($cands[$winStart..($winStart + $k - 1)])
+
+        $nameW = 0
+        foreach ($c in $shown) { $nameW = [Math]::Max($nameW, ('/' + [string]$c.Name).Length) }
+        $nameW = [Math]::Min($nameW, [Math]::Max(4, $W - 12))
+
+        for ($j = 0; $j -lt $k; $j++) {
+            $c = $shown[$j]
+            $absIdx = $winStart + $j
+            $label = '/' + [string]$c.Name
+            if ($label.Length -gt $nameW) { $label = $label.Substring(0, $nameW) }
+            $more = ''
+            if ($j -eq ($k - 1) -and $cands.Count -gt $k) { $more = '  (+' + ($cands.Count - $k) + ' more)' }
+            $text = '  ' + $label.PadRight($nameW) + '  ' + [string]$c.Description + $more
+            $plain = & $padRow $text
+            $rowIdx = ($H - 1 - $k) + $j   # 0-based; input row is H-1, so popup ends at H-2
+            if ($absIdx -eq $sel) {
+                $rows[$rowIdx] = "$e[7m" + $plain + "$e[0m"      # selected: inverse video
+            } else {
+                $rows[$rowIdx] = & $colorRow $plain 'Cyan'
+            }
+        }
+    }
 
     return @{ Rows = $rows.ToArray(); CursorCol = $cursorCol }
 }

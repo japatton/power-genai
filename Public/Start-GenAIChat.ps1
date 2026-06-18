@@ -13,6 +13,9 @@
         Start-GenAIChat
     .EXAMPLE
         Start-GenAIChat -Model 'gemini-3.1-pro-preview'
+    .EXAMPLE
+        Start-GenAIChat -Prompt 'Summarize TLS 1.3 in two sentences.' -OutputFormat json
+        Headless: runs one turn and writes the result (no banner/TUI/REPL) for scripting.
     .NOTES
         PowerShell 7.6+. The module's exported entry point. Type /help inside the REPL.
     #>
@@ -21,8 +24,16 @@
         [int]$MaxHistoryTokens = 12000,
         [bool]$Stream = $true,
         [bool]$PersistHistory = $true,
-        [switch]$Classic
+        [switch]$Classic,
+        [string]$Prompt = '',
+        [ValidateSet('text', 'markdown', 'json')][string]$OutputFormat = 'text'
     )
+
+    # Headless mode: a non-empty -Prompt runs a single turn and writes the result to the pipeline,
+    # skipping the banner, TUI, and REPL entirely (for scripting / -OutputFormat json|markdown).
+    if (-not [string]::IsNullOrWhiteSpace($Prompt)) {
+        return (Invoke-GenAIHeadlessChat -Prompt $Prompt -Model $Model -MaxHistoryTokens $MaxHistoryTokens -OutputFormat $OutputFormat)
+    }
 
     # Static, colourized startup banner (plain text on hosts without VT support or when
     # $env:POWERGENAI_NOCOLOR is set). See Private\Show-GenAIBanner.ps1.
@@ -79,6 +90,7 @@
     $script:genAIActiveModel = $Model   # live model; /model switches it mid-session
     $script:genAIShowTokens = $false    # /tokens toggles per-reply token usage display
     $script:genAILastUsage = $null
+    $script:genAISessionUsage = @{ Turns = 0; prompt_tokens = 0; completion_tokens = 0; total_tokens = 0 }  # /usage, /cost ledger
 
     while ($true) {
         $width = 80
@@ -96,6 +108,14 @@
             if ($PersistHistory -and $script:genAIHistoryFile) {
                 Save-GenAIInputHistory -Path $script:genAIHistoryFile -History $script:genAIInputHistory -Max 500
             }
+        }
+
+        # --- MEMORY SHORTCUT (# prefix remembers the rest of the line as standing context) ---
+        if ($userInput.StartsWith("#")) {
+            $note = $userInput.Substring(1).Trim()
+            if ($note) { Set-GenAIContext -ContextDescription $note }
+            else { Write-Host "`n• Nothing after #; usage: # <note to remember>`n" -ForegroundColor Yellow }
+            continue
         }
 
         # --- NATIVE POWERSHELL (! prefix runs a local command, never the AI) ---

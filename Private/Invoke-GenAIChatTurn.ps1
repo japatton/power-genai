@@ -80,6 +80,7 @@ function Invoke-GenAIChatTurn {
         }
         $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
         $script:genAIPendingAttachment = $null
+        Add-GenAISessionUsage -Usage $script:genAILastUsage
         return $aiText
     }
 
@@ -128,6 +129,7 @@ function Invoke-GenAIChatTurn {
     if ($null -ne $aiText) {
         $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
         $script:genAIPendingAttachment = $null
+        Add-GenAISessionUsage -Usage $script:genAILastUsage
     }
     return $aiText
 }

@@ -31,6 +31,8 @@
         NewWhileScrolled = 0
         Status = ''
         InputPrompt = '> '
+        Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
+        ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
         Header = @{ Version = '2.0.0'; Model = $Model; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null }
     }
     $m = Get-Module PowerGenAI
@@ -123,7 +125,12 @@
                 continue
             }
 
-            $ctx = @{ History = @($script:genAIInputHistory); CommandNames = @($script:GenAISlashCommands.Keys) }
+            $cmdMeta = @{}
+            foreach ($k in $script:GenAISlashCommands.Keys) {
+                $info = $script:GenAISlashCommands[$k]
+                $cmdMeta[[string]$k] = @{ Description = [string]$info.Description; Type = [string]$info.Type }
+            }
+            $ctx = @{ History = @($script:genAIInputHistory); CommandNames = @($script:GenAISlashCommands.Keys); CommandMeta = $cmdMeta; Cwd = (Get-Location).Path }
             $action = Convert-GenAITuiEvent -RawEvent $ev -State $state
             if ($action.Type -eq 'None') { continue }
             $r = Update-GenAITuiState -State $state -Action $action -Context $ctx
@@ -144,7 +151,17 @@
                         Add-GenAITuiLine -State $state -Text ('> ' + $userInput) -Color 'DarkGray'
 
                         # --- Dispatch (mirrors the classic dispatcher) ---
-                        if ($userInput.StartsWith('!')) {
+                        if ($userInput.StartsWith('#')) {
+                            # '#' shortcut: remember the rest of the line as standing context (a system turn).
+                            $note = $userInput.Substring(1).Trim()
+                            if ($note) {
+                                $script:genAIChatHistory = @($script:genAIChatHistory) + @{ role = 'system'; content = "SYSTEM CONTEXT / MEMORY UPDATE: $note" }
+                                Add-GenAITuiLine -State $state -Text '• Noted to memory for this session.' -Color 'Cyan'
+                            } else {
+                                Add-GenAITuiLine -State $state -Text '• Nothing after #; usage: # <note to remember>' -Color 'Yellow'
+                            }
+                        }
+                        elseif ($userInput.StartsWith('!')) {
                             $captured = @(Invoke-GenAINativeCommand -CommandLine $userInput.Substring(1) *>&1)
                             foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $captured)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
                         }

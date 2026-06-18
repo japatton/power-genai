@@ -103,9 +103,12 @@ models per-session with `/model <id>`.
 ## Using it
 
 Type a message to chat; the reply streams in. Type `/help` (or `?`) for the command list.
-Prefix a line with **`!`** to run native PowerShell. End a line with **`\`** to continue it
-on the next line. **Up/Down** recalls input history (persisted across sessions); **Tab**
-completes `/commands`.
+Prefix a line with **`!`** to run native PowerShell, or **`#`** to remember the rest of the line as
+standing context. End a line with **`\`** to continue it on the next line. **Up/Down** recalls input
+history (persisted across sessions); **Ctrl+R** reverse-searches it; **Tab** completes `/commands`.
+
+Typing **`/`** opens a live command dropdown, and typing **`@`** opens a file-path dropdown
+(arrow keys to move, Tab/Enter to accept, Esc to dismiss; directories drill in).
 
 **In the TUI:** scroll with the mouse wheel / PgUp / PgDn / Ctrl+Home / Ctrl+End; drag to
 select text and **Ctrl+C** to copy it (Shift+drag for the terminal's native selection);
@@ -125,6 +128,9 @@ session; `Start-GenAIChat -Classic` starts there.
 | `/copy` | Copy the last AI reply to the clipboard |
 | `/stream` | Toggle token streaming |
 | `/tokens` | Toggle per-reply token usage display |
+| `/usage`, `/cost` | Show the session token ledger (`/cost` adds a pricing note) |
+| `/doctor` | Offline environment health check |
+| `/init` | Scaffold a `POWERGENAI.md` standing-instructions file in the current directory |
 
 **Models & providers**
 
@@ -140,16 +146,18 @@ session; `Start-GenAIChat -Classic` starts there.
 |---|---|
 | `/save [name]` / `/load <name>` | Persist / restore a conversation (JSON) |
 | `/conversations` | List saved conversations |
+| `/resume [n]` | List recent conversations, or resume one by number |
 | `/history [text]` | List saves, or search their content |
 | `/export [path\|clip]` | Write a Markdown transcript (or copy it) |
 | `/retry` | Regenerate the last reply |
+| `/rewind [n]` | Undo the last n conversation exchanges (default 1) |
 
 **Personas & context**
 
 | Command | What it does |
 |---|---|
 | `/role [name\|none]` | List, activate, or clear a persona (built-ins: `ops-analyst`, `ps-engineer`) |
-| `/context <text>` | Add a standing note to the conversation |
+| `/context [text]` | Add a standing note, or with no text show the context-window meter |
 | `/attach [path\|clear]` | Stage a file (≤200KB) to send with your next message |
 
 **Host triage & utilities** *(read-only collection → AI analysis; secrets redacted)*
@@ -175,6 +183,16 @@ session; `Start-GenAIChat -Classic` starts there.
 | `/code-review`, `/commit-msg`, `/readme` | Built-in skills (git/repo-aware prompts) |
 | `/buildfeature <description>` | Have the model build a new command (human-gated) |
 | `/reload` | Hot-reload all features without restarting |
+
+### Headless / scripting
+
+Run a single turn non-interactively (no banner, TUI, or REPL) and write the result to the pipeline:
+
+```powershell
+Start-GenAIChat -Prompt 'Summarize TLS 1.3 in two sentences.'                    # plain text
+Start-GenAIChat -Prompt 'List three IL5 logging tips' -OutputFormat markdown      # markdown
+Start-GenAIChat -Prompt 'What is STIG?' -OutputFormat json                         # { model, reply, usage, ok }
+```
 
 ---
 
