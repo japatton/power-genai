@@ -28,7 +28,7 @@ function Update-GenAITuiState {
     )
 
     $effects = [System.Collections.Generic.List[hashtable]]::new()
-    $W = [Math]::Max(20, [int]$State.Width)
+    $W = Get-GenAITuiContentWidth -State $State
     $viewH = [Math]::Max(8, [int]$State.Height) - 5
 
     $getVis = { @(ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $W) }
@@ -226,10 +226,49 @@ function Update-GenAITuiState {
         'ReverseSearchCancel' {
             $State.ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
         }
+        'SessionPanelFocus' {
+            if ($State.SessionPanel -and [bool]$State.SessionPanel.Visible) {
+                $State.SessionPanel.Focused = $true
+                $items = @($State.SessionPanel.Items)
+                $sel = 0
+                for ($i = 0; $i -lt $items.Count; $i++) { if ([bool]$items[$i].Active) { $sel = $i; break } }
+                $State.SessionPanel.Selected = $sel
+            }
+        }
+        'SessionBlur' {
+            if ($State.SessionPanel) { $State.SessionPanel.Focused = $false }
+        }
+        'SessionMove' {
+            if ($State.SessionPanel -and [bool]$State.SessionPanel.Focused) {
+                $n = @($State.SessionPanel.Items).Count
+                if ($n -gt 0) {
+                    $sel = [int]$State.SessionPanel.Selected + [int]$Action.Dir
+                    if ($sel -lt 0) { $sel = 0 }
+                    if ($sel -ge $n) { $sel = $n - 1 }
+                    $State.SessionPanel.Selected = $sel
+                }
+            }
+        }
+        'SessionActivate' {
+            if ($State.SessionPanel) {
+                $items = @($State.SessionPanel.Items)
+                $sel = [int]$State.SessionPanel.Selected
+                if ($sel -ge 0 -and $sel -lt $items.Count -and -not [bool]$items[$sel].Active) {
+                    $effects.Add(@{ Type = 'SwitchSession'; Name = [string]$items[$sel].Name })
+                }
+                $State.SessionPanel.Focused = $false
+            }
+        }
+        'SessionPanelToggle' {
+            if ($State.SessionPanel) {
+                $State.SessionPanel.Visible = -not [bool]$State.SessionPanel.Visible
+                if (-not [bool]$State.SessionPanel.Visible) { $State.SessionPanel.Focused = $false }
+            }
+        }
         'Resize' {
             $State.Width = [int]$Action.Width
             $State.Height = [int]$Action.Height
-            $W = [Math]::Max(20, [int]$State.Width)
+            $W = Get-GenAITuiContentWidth -State $State
             $viewH = [Math]::Max(8, [int]$State.Height) - 5
             & $clampOffset (& $getVis)
         }

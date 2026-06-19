@@ -36,12 +36,18 @@ function Convert-GenAITuiEvent {
             $viewTop = 4; $viewBottom = $H - 2
             $inView = ($screenRow -ge $viewTop -and $screenRow -le $viewBottom)
 
+            # When the sidebar is visible the conversation occupies only the content columns; clamp
+            # selection there so drags never bleed into the sidebar (which has no mouse role in v1).
+            $contentW = Get-GenAITuiContentWidth -State $State
+            $mx = [int]$RawEvent.MouseX
+            $col = [Math]::Min($mx, [Math]::Max(0, $contentW - 1))
+
             if ($RawEvent.Moved) {
                 if ($State.Selection.Dragging) {
                     return @{
                         Type = 'SelectExtend'
                         Row = ($screenRow - $viewTop)
-                        Col = [int]$RawEvent.MouseX
+                        Col = $col
                         EdgeUp = ($screenRow -lt $viewTop)
                         EdgeDown = ($screenRow -gt $viewBottom)
                     }
@@ -49,7 +55,7 @@ function Convert-GenAITuiEvent {
                 return @{ Type = 'None' }
             }
             if ([int]$RawEvent.MouseButton -eq 1) {
-                if ($inView) { return @{ Type = 'SelectStart'; Row = ($screenRow - $viewTop); Col = [int]$RawEvent.MouseX } }
+                if ($inView -and $mx -lt $contentW) { return @{ Type = 'SelectStart'; Row = ($screenRow - $viewTop); Col = $col } }
                 return @{ Type = 'None' }
             }
             if ([int]$RawEvent.MouseButton -eq 0 -and $State.Selection.Dragging) { return @{ Type = 'SelectEnd' } }
@@ -59,6 +65,21 @@ function Convert-GenAITuiEvent {
             if (-not $RawEvent.KeyDown) { return @{ Type = 'None' } }
             $vk = [int]$RawEvent.VirtualKey
             $ctrl = [bool]$RawEvent.Ctrl
+
+            # Session switcher panel: when focused, it owns nav keys (and swallows the rest); when
+            # only visible, Ctrl+S grabs focus. Guarded so a state without SessionPanel is unaffected.
+            $sp = $State.SessionPanel
+            if ($sp -and [bool]$sp.Focused) {
+                if ($ctrl -and $vk -eq 83) { return @{ Type = 'SessionBlur' } }   # Ctrl+S toggles off
+                switch ($vk) {
+                    38 { return @{ Type = 'SessionMove'; Dir = -1 } }   # Up
+                    40 { return @{ Type = 'SessionMove'; Dir = 1 } }    # Down
+                    13 { return @{ Type = 'SessionActivate' } }         # Enter
+                    27 { return @{ Type = 'SessionBlur' } }             # Esc
+                }
+                return @{ Type = 'None' }   # nav mode swallows all other keys
+            }
+            if ($ctrl -and $vk -eq 83 -and $sp -and [bool]$sp.Visible) { return @{ Type = 'SessionPanelFocus' } }
 
             # Ctrl+R reverse-incremental-search mode owns the keystroke while active.
             if ($State.ReverseSearch -and $State.ReverseSearch.Active) {

@@ -136,3 +136,68 @@ Describe 'Update-GenAITuiState' {
         }
     }
 }
+
+Describe 'Update-GenAITuiState session panel' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:sp = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new()
+                ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+                Width = 100; Height = 24
+                NewWhileScrolled = 0; Status = ''
+                Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
+                ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
+                SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28
+                    Items = @(
+                        @{ Name = 'a'; Pinned = $false; Active = $false },
+                        @{ Name = 'b'; Pinned = $false; Active = $true },
+                        @{ Name = 'c'; Pinned = $false; Active = $false }
+                    ) }
+            }
+        }
+    }
+    It 'focus sets Focused and selects the active item' {
+        InModuleScope PowerGenAI {
+            $r = Update-GenAITuiState -State $script:sp -Action @{ Type = 'SessionPanelFocus' }
+            $r.State.SessionPanel.Focused | Should -BeTrue
+            $r.State.SessionPanel.Selected | Should -Be 1
+        }
+    }
+    It 'move clamps within the item bounds' {
+        InModuleScope PowerGenAI {
+            $script:sp.SessionPanel.Focused = $true; $script:sp.SessionPanel.Selected = 0
+            (Update-GenAITuiState -State $script:sp -Action @{ Type='SessionMove'; Dir=-1 }).State.SessionPanel.Selected | Should -Be 0
+            $script:sp.SessionPanel.Selected = 2
+            (Update-GenAITuiState -State $script:sp -Action @{ Type='SessionMove'; Dir=1 }).State.SessionPanel.Selected | Should -Be 2
+            $script:sp.SessionPanel.Selected = 0
+            (Update-GenAITuiState -State $script:sp -Action @{ Type='SessionMove'; Dir=1 }).State.SessionPanel.Selected | Should -Be 1
+        }
+    }
+    It 'activate on a non-active pick emits SwitchSession and clears focus' {
+        InModuleScope PowerGenAI {
+            $script:sp.SessionPanel.Focused = $true; $script:sp.SessionPanel.Selected = 2
+            $r = Update-GenAITuiState -State $script:sp -Action @{ Type = 'SessionActivate' }
+            $r.State.SessionPanel.Focused | Should -BeFalse
+            @($r.Effects | Where-Object { $_.Type -eq 'SwitchSession' }).Count | Should -Be 1
+            @($r.Effects | Where-Object { $_.Type -eq 'SwitchSession' })[0].Name | Should -Be 'c'
+        }
+    }
+    It 'activate on the already-active pick emits no effect' {
+        InModuleScope PowerGenAI {
+            $script:sp.SessionPanel.Focused = $true; $script:sp.SessionPanel.Selected = 1
+            $r = Update-GenAITuiState -State $script:sp -Action @{ Type = 'SessionActivate' }
+            @($r.Effects | Where-Object { $_.Type -eq 'SwitchSession' }).Count | Should -Be 0
+        }
+    }
+    It 'blur clears focus and toggle flips visibility' {
+        InModuleScope PowerGenAI {
+            $script:sp.SessionPanel.Focused = $true
+            (Update-GenAITuiState -State $script:sp -Action @{ Type='SessionBlur' }).State.SessionPanel.Focused | Should -BeFalse
+            $r = Update-GenAITuiState -State $script:sp -Action @{ Type='SessionPanelToggle' }
+            $r.State.SessionPanel.Visible | Should -BeFalse
+            $r.State.SessionPanel.Focused | Should -BeFalse
+        }
+    }
+}

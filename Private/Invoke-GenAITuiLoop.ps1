@@ -33,6 +33,7 @@
         InputPrompt = '> '
         Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
         ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
+        SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28; Items = @(Get-GenAITuiSessionItems) }
         Header = @{ Version = '2.0.0'; Model = $Model; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null }
         ColorMap = (Get-GenAIThemeColorMap -Theme $(if ($script:genAIActiveTheme) { $script:genAIActiveTheme } else { Resolve-GenAITheme -Name 'default' }) -TrueColor:$([bool](Get-GenAITerminalCapability).TrueColor))
     }
@@ -141,6 +142,16 @@
             foreach ($fx in @($r.Effects)) {
                 switch ($fx.Type) {
                     'Copy' { try { Set-Clipboard -Value $fx.Text } catch { $state.Status = 'clipboard unavailable' } }
+                    'SwitchSession' {
+                        $target = Import-GenAISession -Name ([string]$fx.Name)
+                        if ($target) {
+                            Save-GenAIActiveSession
+                            Switch-GenAISessionTo -Session $target
+                            $state.SessionPanel.Items = @(Get-GenAITuiSessionItems)
+                            Add-GenAITuiLine -State $state -Text ("• Switched to session '" + $target.Name + "'.") -Color 'notice-info'
+                        }
+                        $script:genAITuiForceRepaint = $true
+                    }
                     'SubmitLine' {
                         $userInput = [string]$fx.Text
                         if ([string]::IsNullOrWhiteSpace($userInput)) { continue }
@@ -231,6 +242,11 @@
                                         }
                                     }
                                     foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $captured)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
+                                }
+                                # A /session mutation can change the registry; refresh the sidebar snapshot.
+                                if ($cmdName -eq 'session') {
+                                    $state.SessionPanel.Items = @(Get-GenAITuiSessionItems)
+                                    $script:genAITuiForceRepaint = $true
                                 }
                             }
                             else {
