@@ -46,3 +46,48 @@ Describe 'Set-GenAISession list/pin' {
         }
     }
 }
+Describe 'Set-GenAISession new/switch' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sroot }
+            Mock Write-Host { }
+            Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
+            $script:genAIActiveSession = $null
+            $script:genAIChatHistory = @()
+            $script:genAIActiveModel = 'm0'; $script:genAIActiveRole = $null; $script:genAIProvider = $null
+            $script:genAISessionWorkingDir = $null
+        }
+    }
+    It 'new creates and activates a session bound to the given path' {
+        InModuleScope PowerGenAI {
+            $p = (Get-Item $TestDrive).FullName
+            Set-GenAISession -CommandInput "new demo `"$p`""
+            $script:genAIActiveSession.Name | Should -Be 'demo'
+            $script:genAISessionWorkingDir | Should -Be $p
+            @($script:genAIChatHistory).Count | Should -Be 0
+            (Import-GenAISession -Name 'demo') | Should -Not -BeNullOrEmpty
+        }
+    }
+    It 'switch saves the current conversation and restores the target' {
+        InModuleScope PowerGenAI {
+            $p = (Get-Item $TestDrive).FullName
+            Set-GenAISession -CommandInput "new one `"$p`""
+            $script:genAIChatHistory = @(@{ role='user'; content='in one' }, @{ role='assistant'; content='ok' })
+            Set-GenAISession -CommandInput "new two `"$p`""        # creating two saves one? no - new just creates+activates
+            # explicitly switch back to one and confirm its history came back
+            Set-GenAISession -CommandInput 'switch one'
+            $script:genAIActiveSession.Name | Should -Be 'one'
+            @($script:genAIChatHistory | Where-Object { $_.content -eq 'in one' }).Count | Should -Be 1
+        }
+    }
+    It 'switch to a missing session warns and keeps the current one' {
+        InModuleScope PowerGenAI {
+            $p = (Get-Item $TestDrive).FullName
+            Set-GenAISession -CommandInput "new keep `"$p`""
+            Set-GenAISession -CommandInput 'switch ghost'
+            $script:genAIActiveSession.Name | Should -Be 'keep'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'ghost|No session' } -Times 1
+        }
+    }
+}

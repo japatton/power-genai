@@ -37,8 +37,33 @@ function Set-GenAISession {
         }
         'pin'   { Set-GenAISessionPinFlag -Name $rest -Pinned $true;  return }
         'unpin' { Set-GenAISessionPinFlag -Name $rest -Pinned $false; return }
-        'new'    { Write-Host "• (new) implemented in Task 7" -ForegroundColor DarkGray; return }
-        'switch' { Write-Host "• (switch) implemented in Task 7" -ForegroundColor DarkGray; return }
+        'new' {
+            $argParts = $rest -split '\s+', 2
+            $name = ($argParts[0]).Trim('"')
+            if ([string]::IsNullOrWhiteSpace($name)) { Write-Host "`n• Usage: /session new <name> [path]`n" -ForegroundColor Yellow; return }
+            $path = if ($argParts.Count -gt 1) { $argParts[1].Trim().Trim('"') }
+                    elseif ($script:genAISessionWorkingDir) { [string]$script:genAISessionWorkingDir }
+                    else { (Get-Location).Path }
+            if (-not (Test-Path -LiteralPath $path -PathType Container)) { Write-Host ("`n• Not a directory: " + $path + "`n") -ForegroundColor Yellow; return }
+            if (Import-GenAISession -Name $name) { Write-Host ("`n• A session named '" + $name + "' already exists. Use /session switch " + $name + ".`n") -ForegroundColor Yellow; return }
+            Save-GenAIActiveSession
+            $now = (Get-Date).ToString('o')
+            $rec = New-GenAISessionRecord -Name $name -WorkingDir ((Resolve-Path -LiteralPath $path).Path) -Model $(if ($script:genAIActiveModel) { $script:genAIActiveModel } else { (Get-GenAIDefaultModel) }) -Role ([string]$(if($script:genAIActiveRole){$script:genAIActiveRole.Name})) -Provider ([string]$(if($script:genAIProvider){$script:genAIProvider.Name})) -Now $now
+            Save-GenAISession -Session $rec
+            Switch-GenAISessionTo -Session $rec
+            Write-Host ("`n• Created and switched to session '" + $name + "' (" + $rec.WorkingDir + ").`n") -ForegroundColor Cyan
+            return
+        }
+        'switch' {
+            $name = $rest.Trim('"')
+            if ([string]::IsNullOrWhiteSpace($name)) { Write-Host "`n• Usage: /session switch <name>`n" -ForegroundColor Yellow; return }
+            $target = Import-GenAISession -Name $name
+            if (-not $target) { Write-Host ("`n• No session named '" + $name + "'.`n") -ForegroundColor Yellow; return }
+            Save-GenAIActiveSession
+            Switch-GenAISessionTo -Session $target
+            Write-Host ("`n• Switched to session '" + $target.Name + "' (" + $target.WorkingDir + ").`n") -ForegroundColor Cyan
+            return
+        }
         'rename' { Write-Host "• (rename) implemented in Task 8" -ForegroundColor DarkGray; return }
         'rm'     { Write-Host "• (rm) implemented in Task 8" -ForegroundColor DarkGray; return }
         default  { Write-Host ("`n• Unknown /session subcommand '" + $sub + "'. Usage: /session [list|new|switch|rename|rm|pin|unpin]`n") -ForegroundColor Yellow; return }
@@ -70,6 +95,61 @@ function Set-GenAISessionPinFlag {
     Save-GenAISession -Session $rec
     if ($script:genAIActiveSession -and [string]$script:genAIActiveSession.Name -eq [string]$rec.Name) { $script:genAIActiveSession.Pinned = $Pinned }
     Write-Host ("`n• " + $(if ($Pinned) { 'Pinned' } else { 'Unpinned' }) + " '" + $rec.Name + "'.`n") -ForegroundColor Cyan
+}
+
+function Save-GenAIActiveSession {
+    <#
+    .SYNOPSIS
+        Snapshots the live conversation + settings into the active session record and persists it.
+    .DESCRIPTION
+        No-op when no session is active. Uses Set-GenAISessionState to update Messages/Model/Role/
+        Provider/LastUsed without mutating other fields, then Save-GenAISession.
+    .EXAMPLE
+        Save-GenAIActiveSession
+    .NOTES
+        PowerShell 7.6+. Lives with Set-GenAISession.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Persists the in-memory session.')]
+    [CmdletBinding()]
+    param()
+    if (-not $script:genAIActiveSession) { return }
+    $now = (Get-Date).ToString('o')
+    $role = [string]$(if ($script:genAIActiveRole) { $script:genAIActiveRole.Name })
+    $prov = [string]$(if ($script:genAIProvider) { $script:genAIProvider.Name })
+    $snap = Set-GenAISessionState -Session $script:genAIActiveSession -Messages @($script:genAIChatHistory) -Model ([string]$script:genAIActiveModel) -Role $role -Provider $prov -Now $now
+    $script:genAIActiveSession = $snap
+    Save-GenAISession -Session $snap
+}
+
+function Switch-GenAISessionTo {
+    <#
+    .SYNOPSIS
+        Makes the given session record the active one: applies its state and working dir.
+    .DESCRIPTION
+        Replaces $script:genAIChatHistory and settings from the record, sets the active session +
+        working dir, reloads the working dir's POWERGENAI.md into $script:genAIProjectContext, updates
+        LastUsed, and requests a TUI repaint. Does NOT change the host shell cwd.
+    .PARAMETER Session
+        The target session record.
+    .EXAMPLE
+        Switch-GenAISessionTo -Session $rec
+    .NOTES
+        PowerShell 7.6+. Lives with Set-GenAISession.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Sets in-memory session state.')]
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][hashtable]$Session)
+    $script:genAIChatHistory = @($Session.Messages)
+    if ([string]$Session.Model) { $script:genAIActiveModel = [string]$Session.Model }
+    $script:genAISessionWorkingDir = [string]$Session.WorkingDir
+    $Session.LastUsed = (Get-Date).ToString('o')
+    $script:genAIActiveSession = $Session
+    Save-GenAISession -Session $Session
+    try {
+        $local = Join-Path ([string]$Session.WorkingDir) 'POWERGENAI.md'
+        $script:genAIProjectContext = (Import-GenAIProjectContext -LocalPath $local).Context
+    } catch { }
+    $script:genAITuiForceRepaint = $true
 }
 
 Register-GenAISlashCommand -Name 'session' -Description 'Manage sessions/workspaces (/session list|new|switch|rename|rm|pin)' -Type 'Action' -Action {
