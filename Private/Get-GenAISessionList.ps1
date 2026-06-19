@@ -1,0 +1,28 @@
+function Get-GenAISessionList {
+    <#
+    .SYNOPSIS
+        Enumerates all session records, sorted pinned-first then most-recently-used.
+    .DESCRIPTION
+        Reads each <Root>\<name>\session.json via Import-GenAISession (skipping corrupt ones) and
+        returns the records sorted by Pinned (desc) then LastUsed (desc). -Root defaults to
+        Get-GenAISessionPath. Never crawls outside the registry.
+    .PARAMETER Root
+        Registry root (for tests); defaults to Get-GenAISessionPath.
+    .EXAMPLE
+        Get-GenAISessionList
+    .NOTES
+        PowerShell 7.6+. Private (not exported).
+    #>
+    [CmdletBinding()]
+    param([string]$Root)
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-GenAISessionPath }
+    if (-not (Test-Path -LiteralPath $Root)) { return @() }
+    $recs = [System.Collections.Generic.List[hashtable]]::new()
+    foreach ($d in @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue)) {
+        if (Test-Path -LiteralPath (Join-Path $d.FullName 'session.json')) {
+            $r = Import-GenAISession -Name $d.Name -Root $Root
+            if ($r) { $recs.Add($r) }
+        }
+    }
+    @($recs | Sort-Object @{ Expression = { [bool]$_.Pinned }; Descending = $true }, @{ Expression = { [string]$_.LastUsed }; Descending = $true })
+}
