@@ -211,7 +211,7 @@ Describe 'Get-GenAITuiFrame segmented rows' {
             $f = Get-GenAITuiFrame -State $st
             $f.Rows.Count | Should -Be 10
             $e = [char]27
-            ($f.Rows -join "`n") | Should -Match "$e\[96m"   # cyan segment rendered
+            ($f.Rows -join "`n") | Should -Match "$e\[96mcode"
         }
     }
 }
