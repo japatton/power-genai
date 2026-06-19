@@ -18,17 +18,23 @@
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '',
         Justification = 'By design: /run and ! execute ONLY human-typed input (never model output). Documented IL5 control.')]
-    param([string]$CommandLine)
+    param([string]$CommandLine, [string]$WorkingDirectory)
 
     if ([string]::IsNullOrWhiteSpace($CommandLine)) {
         Write-Host "Usage: /run <PowerShell command>   (or  !<command> )" -ForegroundColor Yellow
         return
     }
 
+    $pushed = $false
     try {
+        if (-not [string]::IsNullOrWhiteSpace($WorkingDirectory) -and (Test-Path -LiteralPath $WorkingDirectory -PathType Container)) {
+            Push-Location -LiteralPath $WorkingDirectory; $pushed = $true
+        }
         Invoke-Expression -Command $CommandLine
     } catch {
         Write-Host ("• Command error: " + $_.Exception.Message) -ForegroundColor Red
+    } finally {
+        if ($pushed) { Pop-Location }
     }
 }
 
