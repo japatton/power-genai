@@ -57,6 +57,13 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   (role -> SGR string; truecolor 24-bit when capable, else `ConvertTo-GenAINearest16`) +
   `Get-GenAIThemeConsoleColor` (role -> ConsoleColor name for Write-Host paths). User themes live in
   `%APPDATA%\PowerGenAI\Themes\*.json`. Selected by `/theme` / `$POWERGENAI_THEME`.
+  Sessions/workspaces: `Get-GenAISessionPath` (registry dir, mirrors `Get-GenAIConversationPath`;
+  accepts `-Root` for tests) + `ConvertTo-GenAISessionSafeName` (name -> filesystem-safe dir) +
+  `New-GenAISessionRecord` (build the record `@{ Name; WorkingDir; Created; LastUsed; Pinned; Model;
+  Role; Provider; Messages }`) + `Save-GenAISession`/`Import-GenAISession` (persist/load one record
+  as `session.json`) + `Get-GenAISessionList` (all records, sorted Pinned desc then LastUsed desc) +
+  `Set-GenAISessionState` (apply a record to the live `$script:*` session state). Pure where possible;
+  IO touches only the Sessions registry.
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing; opt-in vim keybindings (`/vimode`, `$POWERGENAI_VIMODE`) add
@@ -69,6 +76,17 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `/export` writes a Markdown transcript; `/theme` shows or switches the active color theme
   (`$POWERGENAI_THEME` selects at startup); and an input line ending in `\` continues onto the next
   (multi-line).
+- Sessions / workspaces: `/session list|new|switch|rename|rm|pin` (Set-GenAISession) over the central
+  `%APPDATA%\PowerGenAI\Sessions\<safe-name>\session.json` registry (separate from the `/save`
+  `conversations\` store). A session binds a conversation + settings (model/role/provider) to a
+  user-chosen working directory. `/session new <name> [path]` (path defaults to cwd) creates+switches;
+  `/session switch <name>` loads another session's history, settings, and working dir; `rename`/`rm`/
+  `pin`/`unpin` manage them; bare `/session` lists (Pinned desc, then LastUsed desc; active marked).
+  The active session's working dir drives `!`/`/run` (both), `/export`, `/attach`, and per-directory
+  `POWERGENAI.md` — applied via `Push-Location`/`Pop-Location`, never persistently `Set-Location`-ing
+  the host. Startup resumes the most-recently-used session (or creates a `default` bound to the launch
+  cwd); the active session is saved on `/session switch` and on exit. Additive: does NOT touch
+  `/save`/`/load`/`/conversations`/`/resume`.
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a

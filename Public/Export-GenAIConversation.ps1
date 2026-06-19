@@ -4,8 +4,10 @@ function Export-GenAIConversation {
         Exports the current conversation as readable Markdown (the /export command).
     .DESCRIPTION
         Bare: writes %APPDATA%\PowerGenAI\exports\chat-<timestamp>.md and prints the path.
-        With a path: writes there. 'clip': copies the Markdown to the clipboard. /save stays
-        the resumable JSON format; /export is for documentation and evidence.
+        When a session is active, the bare default (and any relative path) resolves under the
+        active session's working directory instead. With a path: writes there. 'clip': copies
+        the Markdown to the clipboard. /save stays the resumable JSON format; /export is for
+        documentation and evidence.
     .PARAMETER CommandInput
         Output path, 'clip', or empty for the default exports folder.
     .EXAMPLE

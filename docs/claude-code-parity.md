@@ -88,6 +88,13 @@ Gaps worth considering:
 
 - [x] **Session persistence** — `/save` `/load` `/conversations` `/history` (content search), plus
   `/resume` (recent-list resume) and `/rewind` (undo recent turns).
+- [~] **Sessions / workspaces** — `/session list|new|switch|rename|rm|pin` binds a conversation +
+  settings to a chosen working directory (a central `%APPDATA%\PowerGenAI\Sessions` registry, separate
+  from the `/save` store); the active session's working dir drives `!`/`/run`/`/export`/`/attach` and
+  per-directory `POWERGENAI.md`; startup resumes the most-recently-used session (or creates a `default`
+  bound to the launch cwd) and the active session is saved on exit. **Sub-project A shipped 2026-06-19**
+  (core + `/session`). *Remaining: **B** a TUI switcher panel, and **C** a launch-time session picker
+  plus reconciling sessions with the existing `conversations\` store.*
 - [~] **Checkpoint / rewind** — `/rewind` restores **conversation** state; restoring **working-tree**
   state to a point in time still needs a snapshot mechanism.
 - [x] **Headless / print mode** — `Start-GenAIChat -Prompt '<text>' -OutputFormat text|markdown|json`
@@ -142,6 +149,10 @@ Gaps worth considering:
 - 2026-06-18: **themes / output styles** — `/theme`, `$POWERGENAI_THEME`, semantic-role color
   model (truecolor + nearest-16 fallback), built-ins + `%APPDATA%\PowerGenAI\Themes\*.json`;
   classic line mode deprecated.
+- 2026-06-19: **sessions / workspaces (Sub-project A)** — `/session list|new|switch|rename|rm|pin`
+  over a central `%APPDATA%\PowerGenAI\Sessions` registry; a session binds a conversation + settings
+  to a working directory that drives `!`/`/run`/`/export`/`/attach`/`POWERGENAI.md`; startup resumes
+  the most-recently-used session, saved on exit.
 
 ## Remaining (by rough priority)
 
@@ -149,6 +160,8 @@ Gaps worth considering:
 2. **Working-tree checkpoint/rewind** — pair `/rewind` with a code-snapshot mechanism.
 3. **User-scriptable status line** — UI polish. *(Output styles / themes shipped 2026-06-18.)*
 4. **`@` content inclusion** — make `@path` optionally inline file contents (today it inserts a path).
+5. **Sessions / workspaces B + C** — a TUI session-switcher panel, and a launch-time session picker
+   plus reconciling sessions with the existing `conversations\` store. *(Sub-project A shipped 2026-06-19.)*
 
 Everything involving external tool execution, MCP, subagents, hooks that run model output, or
 extended "thinking" is **out of scope by design** — the value is the *interaction* parity, not the

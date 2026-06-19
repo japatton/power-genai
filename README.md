@@ -126,6 +126,7 @@ session; `Start-GenAIChat -Classic` starts there.
 |---|---|
 | `/help`, `?` | List all commands |
 | `/exit`, `/quit` | End the session |
+| `/session [list\|new\|switch\|rename\|rm\|pin]` | List, create, or switch sessions/workspaces (see **Sessions / workspaces**) |
 | `/clear` | Wipe the conversation history |
 | `/classic` | Drop from the TUI to plain line mode *(deprecated; will be removed in a future version)* |
 | `/copy` | Copy the last AI reply to the clipboard |
@@ -214,6 +215,26 @@ anything else. The other providers exist for development and testing away from I
 
 Switch with `/provider <name>`; the header shows `provider:model` whenever you're off the
 default. `/buildfeature` requires an HTTP provider.
+
+## Sessions / workspaces
+
+A **session** binds a conversation plus its settings (model, role, provider) to a working
+directory you choose — like a project workspace. Sessions live in a central registry at
+`%APPDATA%\PowerGenAI\Sessions\<safe-name>\session.json`, separate from the `/save`/`/load`
+conversation store.
+
+- **`/session`** (or `/session list`) lists sessions, newest-used first (pinned ones float to
+  the top); the active one is marked `*`.
+- **`/session new <name> [path]`** creates a session bound to `path` (defaults to the current
+  working directory) and switches to it. **`/session switch <name>`** loads another session's
+  conversation, settings, and working directory. **`/session rename [old] <new>`**,
+  **`/session rm <name>`**, and **`/session pin`/`unpin <name>`** round out management.
+- The active session's **working directory** is where `!`/`/run` execute, where `/export` and
+  `/attach` resolve relative paths, and which directory's `POWERGENAI.md` is loaded — without
+  ever changing your host shell's location.
+- On startup PowerGenAI **resumes the most-recently-used session**; if none exist it creates a
+  `default` session bound to the launch directory. The active session is saved on exit (and as
+  you switch).
 
 ## Personas & standing context
 
