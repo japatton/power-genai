@@ -35,4 +35,11 @@ Describe 'Get-GenAIInlineSegment (roles)' {
             $s.Count | Should -Be 1; $s[0].Color | Should -Be 'code'
         }
     }
+    It 'treats an unmatched backtick as literal base text (no code segment)' {
+        InModuleScope PowerGenAI {
+            $s = @(Get-GenAIInlineSegment -Line 'a `b' -BaseRole 'text')
+            ($s | ForEach-Object Text) -join '' | Should -Be 'a `b'
+            ($s | Where-Object Color -eq 'code').Count | Should -Be 0
+        }
+    }
 }

@@ -93,6 +93,17 @@ A dim hint row beneath the pinned input: `esc to interrupt · ctrl+t to show tas
 contextual to the current mode (streaming vs idle vs task-panel open). Small, high-polish win;
 slots into `Get-GenAITuiFrame`’s input/status rows.
 
+### Themes / output styles — *implemented (2026-06-18)*
+
+The whole-line and inline colorizers, the TUI chrome, and the startup banner accent now resolve
+through a **semantic-role color model** rather than literal `ConsoleColor` names: each colorizer emits
+a role (`heading`, `code`, `glyph-ok`, `header-title`, `notice-warn`, …) and the active theme maps
+that role to RGB. `Get-GenAIThemeColorMap` emits **truecolor** (24-bit SGR) on capable terminals and
+falls back to the nearest of the 16 ConsoleColors (`ConvertTo-GenAINearest16`) otherwise. `/theme`
+and `$POWERGENAI_THEME` switch themes; built-ins are **default / mono / high-contrast / nord /
+solarized-dark**, and users can drop JSON theme files in `%APPDATA%\PowerGenAI\Themes\`. Missing roles
+inherit from the default theme (`Resolve-GenAITheme`), so partial user themes are safe.
+
 ## Rough sequencing (smallest, highest-impact first)
 
 1. **Bordered tables (#1)** + **status glyphs (#2)** + **inline-span color (#3)** — pure renderer

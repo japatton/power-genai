@@ -35,6 +35,11 @@
         return (Invoke-GenAIHeadlessChat -Prompt $Prompt -Model $Model -MaxHistoryTokens $MaxHistoryTokens -OutputFormat $OutputFormat)
     }
 
+    # Active color theme: $POWERGENAI_THEME selects at startup (default 'default'). Resolved BEFORE
+    # the banner so its primary accent (header-title role) follows the active theme.
+    $themeName = if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_THEME)) { $env:POWERGENAI_THEME } else { 'default' }
+    $script:genAIActiveTheme = Resolve-GenAITheme -Name $themeName
+
     # Static, colourized startup banner (plain text on hosts without VT support or when
     # $env:POWERGENAI_NOCOLOR is set). See Private\Show-GenAIBanner.ps1.
     Show-GenAIBanner -Model $Model
@@ -57,10 +62,6 @@
         $suffix = if ($projCtx.Truncated) { ' (truncated at 16k chars)' } else { '' }
         Write-Host ("* Project context: " + $names + $suffix) -ForegroundColor DarkGray
     }
-
-    # Active color theme: $POWERGENAI_THEME selects at startup (default 'default').
-    $themeName = if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_THEME)) { $env:POWERGENAI_THEME } else { 'default' }
-    $script:genAIActiveTheme = Resolve-GenAITheme -Name $themeName
 
     $useTui = -not $Classic
     if ($useTui -and -not (Test-GenAITuiSupported)) {
@@ -99,7 +100,7 @@
         if ($finished) { Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
         # $false = user chose /classic (or TUI failed late): fall through to the classic loop with the
         # same live session state already initialized above.
-        Write-Host "• Classic mode." -ForegroundColor DarkGray
+        Write-Host "• Classic mode (deprecated; will be removed in a future version)." -ForegroundColor DarkGray
     }
 
     while ($true) {
@@ -245,8 +246,8 @@ Register-GenAISlashCommand -Name 'tokens' -Description 'Toggle showing token usa
     Write-Host ("`n• Token usage display is now " + $state + ".`n") -ForegroundColor Cyan
 }
 
-Register-GenAISlashCommand -Name 'classic' -Description 'Drop to the classic line-mode REPL (TUI sessions only)' -Type 'Action' -Action {
-    Write-Host "`n• /classic takes effect in TUI mode; you are already in classic." -ForegroundColor DarkGray
+Register-GenAISlashCommand -Name 'classic' -Description 'Drop to the classic line-mode REPL (deprecated; TUI sessions only)' -Type 'Action' -Action {
+    Write-Host "`n• Classic mode is deprecated and will be removed in a future version.`n" -ForegroundColor DarkGray
 }
 
 Register-GenAISlashCommand -Name 'copy' -Description 'Copy the last AI reply to the clipboard' -Type 'Action' -Action {

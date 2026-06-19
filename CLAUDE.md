@@ -50,6 +50,13 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `Get-GenAIGatewayErrorHint` + `Get-GenAIDiffPreview` (the /buildfeature v2 helpers: cached
   response_format probe, $env:GENAI_FAST_MODEL critique model, advisory fast-model review,
   STARK error classifier, overwrite diff).
+  Themes (semantic-role color model): colorizers/chrome/banner emit a ROLE (`heading`, `code`,
+  `glyph-ok`, `header-title`, `notice-warn`, ...) and the active theme maps role->RGB.
+  `Get-GenAIThemeRegistry` (built-in themes default/mono/high-contrast/nord/solarized-dark) +
+  `Resolve-GenAITheme` (name -> theme, missing roles inherit from default) + `Get-GenAIThemeColorMap`
+  (role -> SGR string; truecolor 24-bit when capable, else `ConvertTo-GenAINearest16`) +
+  `Get-GenAIThemeConsoleColor` (role -> ConsoleColor name for Write-Host paths). User themes live in
+  `%APPDATA%\PowerGenAI\Themes\*.json`. Selected by `/theme` / `$POWERGENAI_THEME`.
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing; opt-in vim keybindings (`/vimode`, `$POWERGENAI_VIMODE`) add
@@ -59,7 +66,8 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   streaming; `/model` shows or switches the active model; `/save`/`/load`/`/conversations` persist and
   restore a chat (`/save` with no name auto-titles via the fast model; `/rename` renames the current save); `/retry` regenerates the last reply; `/tokens` toggles per-reply token usage; `/role`
   sets the active persona; `/attach` stages a file for the next message; `/history` searches saves;
-  `/export` writes a Markdown transcript; and an input line ending in `\` continues onto the next
+  `/export` writes a Markdown transcript; `/theme` shows or switches the active color theme
+  (`$POWERGENAI_THEME` selects at startup); and an input line ending in `\` continues onto the next
   (multi-line).
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,

@@ -106,7 +106,11 @@ Gaps worth considering:
 - [ ] **TODO / task panel** — live checklist for multi-step work (see `ui-target.md`).
 - [~] **Status line** — live TUI header (model / STREAM / JSON / turns / tokens / timing). *Claude
   Code's is **user-scriptable** via a shell command; ours is fixed.*
-- [ ] **Output styles / themes.**
+- [x] **Output styles / themes** *(2026-06-18)* — `/theme` (show/switch) and `$POWERGENAI_THEME`
+  select a semantic-role color theme; built-ins **default / mono / high-contrast / nord /
+  solarized-dark** plus user theme files in `%APPDATA%\PowerGenAI\Themes\*.json`. Colorizers,
+  chrome, and the startup banner accent all resolve through the theme's roles. *Classic line mode is
+  now deprecated; the TUI is the supported UI.*
 
 ## 7. Model & cost controls
 
@@ -135,13 +139,15 @@ Gaps worth considering:
 - 2026-06-18: **bordered markdown tables + inline-span color** (segment-line model:
   `Get-GenAIInlineSegment`, `Format-GenAITable`, `Format-GenAISegmentRow`); see
   [`ui-target.md`](./ui-target.md) §1–3.
+- 2026-06-18: **themes / output styles** — `/theme`, `$POWERGENAI_THEME`, semantic-role color
+  model (truecolor + nearest-16 fallback), built-ins + `%APPDATA%\PowerGenAI\Themes\*.json`;
+  classic line mode deprecated.
 
 ## Remaining (by rough priority)
 
 1. **Esc-to-interrupt a running turn** — needs an async/cancellation path (architecture work).
 2. **Working-tree checkpoint/rewind** — pair `/rewind` with a code-snapshot mechanism.
-3. **User-scriptable status line** / **output styles & themes** — UI polish (themes can reuse the
-   new segment/color layer).
+3. **User-scriptable status line** — UI polish. *(Output styles / themes shipped 2026-06-18.)*
 4. **`@` content inclusion** — make `@path` optionally inline file contents (today it inserts a path).
 
 Everything involving external tool execution, MCP, subagents, hooks that run model output, or

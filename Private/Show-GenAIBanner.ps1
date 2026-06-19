@@ -20,6 +20,10 @@ function Format-GenAIBanner {
         The tagline shown under the mascot.
     .PARAMETER UseAnsi
         When set, embed ANSI colour codes; when not, emit plain text.
+    .PARAMETER AccentSgr
+        SGR substring (between ESC[ and m) for the wordmark accent. Defaults to '96' (bright cyan),
+        which equals the default theme's 'header-title' role, so themes drive the banner accent while
+        the default stays pixel-identical to before. Only used when -UseAnsi is set.
     .EXAMPLE
         Format-GenAIBanner -Model (Get-GenAIDefaultModel) -Path 'C:\' -UseAnsi $true
     .NOTES
@@ -31,12 +35,14 @@ function Format-GenAIBanner {
         [string]$Path = '',
         [string]$Version = '2.0.0',
         [string]$Tagline = 'Secure DoD GenAI, right in your shell.',
-        [bool]$UseAnsi = $false
+        [bool]$UseAnsi = $false,
+        [string]$AccentSgr = '96'
     )
 
     $e = [char]27
     if ($UseAnsi) {
-        $cReset = "$e[0m"; $cFig = "$e[91m"; $cWord = "$e[96m"; $cDim = "$e[90m"; $cVal = "$e[97m"
+        $accent = if ([string]::IsNullOrWhiteSpace($AccentSgr)) { '96' } else { $AccentSgr }
+        $cReset = "$e[0m"; $cFig = "$e[91m"; $cWord = "$e[${accent}m"; $cDim = "$e[90m"; $cVal = "$e[97m"
     } else {
         $cReset = ''; $cFig = ''; $cWord = ''; $cDim = ''; $cVal = ''
     }
@@ -109,7 +115,23 @@ function Show-GenAIBanner {
     $ver = '2.0.0'
     $moduleInfo = Get-Module PowerGenAI
     if ($moduleInfo -and $moduleInfo.Version) { $ver = $moduleInfo.Version.ToString() }
+
+    # Wordmark accent follows the active theme's 'header-title' role (default = bright cyan, SGR 96,
+    # so the default theme is byte-identical to the original banner). Best-effort: any failure here
+    # falls back to the default accent rather than blocking startup.
+    $accent = '96'
+    if ($useAnsi) {
+        try {
+            $theme = if ($script:genAIActiveTheme) { $script:genAIActiveTheme } else { Resolve-GenAITheme -Name 'default' }
+            $trueColor = [bool](Get-GenAITerminalCapability).TrueColor
+            $map = Get-GenAIThemeColorMap -Theme $theme -TrueColor:$trueColor
+            if ($map.ContainsKey('header-title')) { $accent = [string]$map['header-title'] }
+        } catch {
+            Write-Verbose "Banner accent theme resolve failed: $_"
+        }
+    }
+
     Write-Host ''
-    Write-Host (Format-GenAIBanner -Model $Model -Path (Get-Location).Path -Version $ver -UseAnsi $useAnsi)
+    Write-Host (Format-GenAIBanner -Model $Model -Path (Get-Location).Path -Version $ver -UseAnsi $useAnsi -AccentSgr $accent)
     Write-Host ''
 }

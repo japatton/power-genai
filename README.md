@@ -20,8 +20,10 @@ command that writes new commands for you under a human confirm gate.
 - **Full-screen TUI by default** — persistent header (model, provider, stream/JSON badges,
   token totals, last-turn timing), 5000-line scrollback (mouse wheel, PgUp/PgDn,
   Ctrl+Home/End), drag-selection with Ctrl+C copy, a pixel-art robot mascot (sixel), a
-  thinking spinner, and a gradient shimmer on launch. `/classic` drops to plain line mode;
-  hosts without a real console fall back automatically.
+  thinking spinner, and a gradient shimmer on launch. (Hosts without a real console fall back to
+  the now-deprecated `/classic` line mode automatically.)
+- **Themeable colors** — a semantic-role color model drives markdown, glyphs, tables, chrome, and
+  the banner accent; switch with `/theme` or `POWERGENAI_THEME` (built-ins + user JSON themes).
 - **Token-by-token streaming** with colorized markdown, and a buffered fallback when the
   gateway can't stream.
 - **Multi-provider** — `stark` (the DoD gateway, default), `ollama`, `openwebui`, and
@@ -94,6 +96,7 @@ command that writes new commands for you under a human confirm gate.
 | `POWERGENAI_NOCOLOR` | Plain-text mode (also disables the TUI) |
 | `POWERGENAI_NOANIM` | Disable the spinner and shimmer animations |
 | `POWERGENAI_NOSIXEL` | Disable the sixel mascot (use if your terminal prints garbage at launch) |
+| `POWERGENAI_THEME` | Startup color theme: `default`, `mono`, `high-contrast`, `nord`, `solarized-dark`, or a user theme name |
 
 **Default model:** lives in exactly one place — `Private\Get-GenAIDefaultModel.ps1`. Switch
 models per-session with `/model <id>`.
@@ -124,9 +127,10 @@ session; `Start-GenAIChat -Classic` starts there.
 | `/help`, `?` | List all commands |
 | `/exit`, `/quit` | End the session |
 | `/clear` | Wipe the conversation history |
-| `/classic` | Drop from the TUI to plain line mode |
+| `/classic` | Drop from the TUI to plain line mode *(deprecated; will be removed in a future version)* |
 | `/copy` | Copy the last AI reply to the clipboard |
 | `/stream` | Toggle token streaming |
+| `/theme [name]` | Show or switch the color theme (`default`, `mono`, `high-contrast`, `nord`, `solarized-dark`, + user themes) |
 | `/tokens` | Toggle per-reply token usage display |
 | `/usage`, `/cost` | Show the session token ledger (`/cost` adds a pricing note) |
 | `/doctor` | Offline environment health check |
@@ -221,6 +225,22 @@ default. `/buildfeature` requires an HTTP provider.
   or per-project facts the model should always know.
 - Both compose into a system prompt that is sent with every turn but never trimmed and never
   stored in your history.
+
+## Themes
+
+PowerGenAI colors output through a **semantic-role model** — markdown, status glyphs, tables, TUI
+chrome, and the startup banner accent all map roles (`heading`, `code`, `glyph-ok`, `header-title`,
+`notice-warn`, …) to colors, so a theme restyles the whole UI consistently. Themes emit 24-bit
+truecolor on capable terminals and fall back to the nearest of the 16 console colors elsewhere.
+
+- Switch at runtime with `/theme` (no arg lists themes; `/theme <name>` activates one) or set
+  `POWERGENAI_THEME` to pick the startup theme.
+- Built-ins: `default`, `mono`, `high-contrast`, `nord`, `solarized-dark`.
+- Add your own as JSON files in `%APPDATA%\PowerGenAI\Themes\*.json`; any roles you omit inherit
+  from the default theme, so a partial theme is safe.
+
+> The `/classic` line mode is **deprecated** and will be removed in a future version — the TUI is
+> the supported interface.
 
 ## Skills
 
