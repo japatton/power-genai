@@ -28,14 +28,34 @@ function ConvertTo-GenAITuiVisualLine {
     for ($i = 0; $i -lt $Lines.Count; $i++) {
         $text = [string]$Lines[$i].Text
         $color = [string]$Lines[$i].Color
+        $segs = $Lines[$i].Segments
+        $sliceSegs = {
+            param($start, $len)
+            $acc = [System.Collections.Generic.List[hashtable]]::new()
+            $end = $start + $len
+            $cur = 0
+            foreach ($s in @($segs)) {
+                $sText = [string]$s.Text; $sLen = $sText.Length
+                $sStart = $cur; $sEnd = $cur + $sLen; $cur = $sEnd
+                if ($sEnd -le $start -or $sStart -ge $end) { continue }
+                $from = [Math]::Max($start, $sStart) - $sStart
+                $to = [Math]::Min($end, $sEnd) - $sStart
+                $acc.Add(@{ Text = $sText.Substring($from, $to - $from); Color = [string]$s.Color })
+            }
+            $acc.ToArray()
+        }
         if ($text.Length -eq 0) {
-            $rows.Add(@{ LineIndex = $i; CharStart = 0; Length = 0; Text = ''; Color = $color })
+            $row = @{ LineIndex = $i; CharStart = 0; Length = 0; Text = ''; Color = $color }
+            if ($segs) { $row.Segments = @() }
+            $rows.Add($row)
             continue
         }
         $pos = 0
         while ($pos -lt $text.Length) {
             $len = [Math]::Min($Width, $text.Length - $pos)
-            $rows.Add(@{ LineIndex = $i; CharStart = $pos; Length = $len; Text = $text.Substring($pos, $len); Color = $color })
+            $row = @{ LineIndex = $i; CharStart = $pos; Length = $len; Text = $text.Substring($pos, $len); Color = $color }
+            if ($segs) { $row.Segments = & $sliceSegs $pos $len }
+            $rows.Add($row)
             $pos += $len
         }
     }

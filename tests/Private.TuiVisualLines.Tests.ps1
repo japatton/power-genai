@@ -51,6 +51,27 @@ Describe 'ConvertTo-GenAITuiVisualLine' {
     }
 }
 
+Describe 'ConvertTo-GenAITuiVisualLine segments' {
+    It 'slices segments per visual row preserving the plain-text invariant' {
+        InModuleScope PowerGenAI {
+            $segs = @(@{ Text = 'abcd'; Color = 'Cyan' }, @{ Text = 'efgh'; Color = 'Gray' })
+            $lines = @(@{ Text = 'abcdefgh'; Color = 'Gray'; Segments = $segs })
+            $rows = @(ConvertTo-GenAITuiVisualLine -Lines $lines -Width 5)
+            $rows.Count | Should -Be 2
+            (($rows[0].Segments | ForEach-Object Text) -join '') | Should -Be $rows[0].Text   # 'abcde'
+            (($rows[1].Segments | ForEach-Object Text) -join '') | Should -Be $rows[1].Text   # 'fgh'
+            $rows[0].Text | Should -Be 'abcde'
+            $rows[1].Text | Should -Be 'fgh'
+        }
+    }
+    It 'leaves rows from a no-Segments line without a Segments field (back-compat)' {
+        InModuleScope PowerGenAI {
+            $rows = @(ConvertTo-GenAITuiVisualLine -Lines @(@{ Text = 'hello'; Color = 'Gray' }) -Width 80)
+            $rows[0].ContainsKey('Segments') | Should -BeFalse
+        }
+    }
+}
+
 Describe 'ConvertTo-GenAITuiBufferPosition' {
     It 'maps a visual row+column back to logical line+char across wraps' {
         InModuleScope PowerGenAI {
