@@ -34,6 +34,7 @@
         Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
         ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
         Header = @{ Version = '2.0.0'; Model = $Model; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null }
+        ColorMap = (Get-GenAIThemeColorMap -Theme $(if ($script:genAIActiveTheme) { $script:genAIActiveTheme } else { Resolve-GenAITheme -Name 'default' }) -TrueColor:$([bool](Get-GenAITerminalCapability).TrueColor))
     }
     $m = Get-Module PowerGenAI
     if ($m -and $m.Version) { $state.Header.Version = $m.Version.ToString() }
@@ -43,7 +44,7 @@
     $caps = Get-GenAITerminalCapability
     if ($caps.Sixel) { $state.Header.LogoCols = (Get-GenAITuiLogo).Cols } else { $state.Header.LogoCols = 0 }
 
-    Add-GenAITuiLine -State $state -Text 'Welcome. Type a message, /help for commands, /classic for line mode.' -Color 'DarkGray'
+    Add-GenAITuiLine -State $state -Text 'Welcome. Type a message, /help for commands, /classic for line mode.' -Color 'notice-dim'
 
     if (-not (Enter-GenAITui)) {
         $script:genAITuiState = $null
@@ -148,7 +149,7 @@
                             $script:genAIInputHistory += $userInput
                             if ($script:genAIHistoryFile) { Save-GenAIInputHistory -Path $script:genAIHistoryFile -History $script:genAIInputHistory -Max 500 }
                         }
-                        Add-GenAITuiLine -State $state -Text ('> ' + $userInput) -Color 'DarkGray'
+                        Add-GenAITuiLine -State $state -Text ('> ' + $userInput) -Color 'user-echo'
 
                         # --- Dispatch (mirrors the classic dispatcher) ---
                         if ($userInput.StartsWith('#')) {
@@ -156,9 +157,9 @@
                             $note = $userInput.Substring(1).Trim()
                             if ($note) {
                                 $script:genAIChatHistory = @($script:genAIChatHistory) + @{ role = 'system'; content = "SYSTEM CONTEXT / MEMORY UPDATE: $note" }
-                                Add-GenAITuiLine -State $state -Text '• Noted to memory for this session.' -Color 'Cyan'
+                                Add-GenAITuiLine -State $state -Text '• Noted to memory for this session.' -Color 'notice-info'
                             } else {
-                                Add-GenAITuiLine -State $state -Text '• Nothing after #; usage: # <note to remember>' -Color 'Yellow'
+                                Add-GenAITuiLine -State $state -Text '• Nothing after #; usage: # <note to remember>' -Color 'notice-warn'
                             }
                         }
                         elseif ($userInput.StartsWith('!')) {
@@ -174,12 +175,12 @@
                             if ($cmdName -eq 'classic') { return $false }
 
                             if ($cmdName -eq 'help') {
-                                Add-GenAITuiLine -State $state -Text 'Commands (Tab completes):' -Color 'Yellow'
-                                Add-GenAITuiLine -State $state -Text '  /help ?   /exit /quit   !<cmd> native   /classic line mode' -Color 'Gray'
+                                Add-GenAITuiLine -State $state -Text 'Commands (Tab completes):' -Color 'notice-warn'
+                                Add-GenAITuiLine -State $state -Text '  /help ?   /exit /quit   !<cmd> native   /classic line mode' -Color 'text'
                                 foreach ($key in ($script:GenAISlashCommands.Keys | Sort-Object)) {
                                     $info = $script:GenAISlashCommands[$key]
                                     $tag = if ($info.Type -eq 'Prompt') { '[AI]' } else { '[cmd]' }
-                                    Add-GenAITuiLine -State $state -Text ('  /' + $key.PadRight(16) + ' ' + $info.Description + ' ' + $tag) -Color 'Gray'
+                                    Add-GenAITuiLine -State $state -Text ('  /' + $key.PadRight(16) + ' ' + $info.Description + ' ' + $tag) -Color 'text'
                                 }
                             }
                             elseif ($script:GenAISlashCommands.ContainsKey($cmdName)) {
@@ -201,7 +202,7 @@
                                     foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $notices)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
                                     $prompt = @($captured | Where-Object { $_ -is [string] }) | Select-Object -Last 1
                                     if (-not [string]::IsNullOrWhiteSpace([string]$prompt)) {
-                                        Add-GenAITuiLine -State $state -Text ('Processing /' + $cmdName + '...') -Color 'Cyan'
+                                        Add-GenAITuiLine -State $state -Text ('Processing /' + $cmdName + '...') -Color 'notice-info'
                                         $turnStart = Get-Date
                                         $script:genAITuiSpinnerJob = Start-GenAISpinner -Row ([int]$state.Height - 1) -Col 3
                                         try {
@@ -233,7 +234,7 @@
                                 }
                             }
                             else {
-                                Add-GenAITuiLine -State $state -Text ('Unknown command: /' + $cmdName + '. Type /help') -Color 'Red'
+                                Add-GenAITuiLine -State $state -Text ('Unknown command: /' + $cmdName + '. Type /help') -Color 'notice-error'
                             }
                         }
                         else {

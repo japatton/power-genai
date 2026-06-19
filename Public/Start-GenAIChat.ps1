@@ -58,6 +58,10 @@
         Write-Host ("* Project context: " + $names + $suffix) -ForegroundColor DarkGray
     }
 
+    # Active color theme: $POWERGENAI_THEME selects at startup (default 'default').
+    $themeName = if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_THEME)) { $env:POWERGENAI_THEME } else { 'default' }
+    $script:genAIActiveTheme = Resolve-GenAITheme -Name $themeName
+
     $useTui = -not $Classic
     if ($useTui -and -not (Test-GenAITuiSupported)) {
         Write-Host "• TUI unavailable on this host - using classic mode." -ForegroundColor DarkGray

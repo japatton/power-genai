@@ -43,7 +43,7 @@ function Get-GenAITuiFrame {
         (' ' * $logoCols) + $t
     }
     $h1 = & $padHdr ("  PowerGenAI v" + $hdr.Version + "   PgUp/PgDn scroll  drag+Ctrl+C copy  /classic  /exit")
-    $rows.Add((& $colorRow $h1 'Cyan'))
+    $rows.Add((& $colorRow $h1 'header-title'))
     $streamTxt = if ($hdr.StreamOn) { 'on' } else { 'off' }
     $jsonTxt = [string]$hdr.JsonMode
     if ([string]::IsNullOrEmpty($jsonTxt)) { $jsonTxt = '?' }
@@ -51,10 +51,10 @@ function Get-GenAITuiFrame {
     $last = ''
     if ($null -ne $hdr.LastTurnSeconds) { $last = "   last " + ([Math]::Floor([double]$hdr.LastTurnSeconds * 10 + 0.5) / 10) + "s" }
     $h2 = & $padHdr ("  Model: " + $hdr.Model + "   STREAM " + $streamTxt + "   JSON " + $jsonTxt + "   turns " + $hdr.Turns + $tok + $last)
-    $rows.Add((& $colorRow $h2 'DarkGray'))
+    $rows.Add((& $colorRow $h2 'header-meta'))
     # The separator carries the same 2-space indent as the text rows above so the rule lines
     # up under the wordmark/model instead of starting two columns to their left.
-    $rows.Add((& $colorRow (& $padHdr ('  ' + ('-' * [Math]::Max(0, $hdrW - 2)))) 'DarkGray'))
+    $rows.Add((& $colorRow (& $padHdr ('  ' + ('-' * [Math]::Max(0, $hdrW - 2)))) 'separator'))
 
     # --- Viewport (rows 4..H-2) ---
     $vis = @(ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $W)
@@ -115,7 +115,7 @@ function Get-GenAITuiFrame {
     }
     $newTxt = ''; if ([int]$State.NewWhileScrolled -gt 0) { $newTxt = '  [' + $State.NewWhileScrolled + ' new]' }
     $extra = ''; if (-not [string]::IsNullOrWhiteSpace([string]$State.Status)) { $extra = '  ' + $State.Status }
-    $rows.Add((& $colorRow (& $padRow ('  ' + $scrollTxt + $newTxt + $extra)) 'DarkGray'))
+    $rows.Add((& $colorRow (& $padRow ('  ' + $scrollTxt + $newTxt + $extra)) 'status'))
 
     # --- Input row (H) ---
     # Reverse-incremental-search mode repurposes the input row: (reverse-i-search)`query`: match
@@ -141,7 +141,7 @@ function Get-GenAITuiFrame {
     $viewStart = [Math]::Max(0, $cur - $avail + 1)
     $viewLen = [Math]::Min($buf.Length - $viewStart, $avail)
     $view = if ($viewLen -gt 0) { $buf.Substring($viewStart, $viewLen) } else { '' }
-    $rows.Add((& $colorRow (& $padRow ($promptLabel + $view)) 'White'))
+    $rows.Add((& $colorRow (& $padRow ($promptLabel + $view)) 'input'))
     $cursorCol = $promptLabel.Length + ($cur - $viewStart) + 1   # 1-based screen column
 
     # --- Autocomplete dropdown (overlaid directly above the input row) ---
