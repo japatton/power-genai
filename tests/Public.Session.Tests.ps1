@@ -91,3 +91,48 @@ Describe 'Set-GenAISession new/switch' {
         }
     }
 }
+
+Describe 'Set-GenAISession rename/rm' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sroot }
+            Mock Write-Host { }
+            Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
+            $p = (Get-Item $TestDrive).FullName
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'aaa' -WorkingDir $p -Model 'm' -Now '2026-06-01T00:00:00')
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'bbb' -WorkingDir $p -Model 'm' -Now '2026-06-02T00:00:00')
+            $script:genAIActiveSession = Import-GenAISession -Name 'aaa'
+            $script:genAIChatHistory = @()
+        }
+    }
+    It 'renames a session' {
+        InModuleScope PowerGenAI {
+            Set-GenAISession -CommandInput 'rename bbb ccc'
+            Import-GenAISession -Name 'bbb' | Should -BeNullOrEmpty
+            (Import-GenAISession -Name 'ccc').Name | Should -Be 'ccc'
+        }
+    }
+    It 'removes a non-active session' {
+        InModuleScope PowerGenAI {
+            Set-GenAISession -CommandInput 'rm bbb'
+            Import-GenAISession -Name 'bbb' | Should -BeNullOrEmpty
+            @(Get-GenAISessionList).Count | Should -Be 1
+        }
+    }
+    It 'removing the active session switches to the remaining one' {
+        InModuleScope PowerGenAI {
+            Set-GenAISession -CommandInput 'rm aaa'   # aaa is active
+            Import-GenAISession -Name 'aaa' | Should -BeNullOrEmpty
+            $script:genAIActiveSession.Name | Should -Be 'bbb'
+        }
+    }
+    It 'refuses to remove the last session' {
+        InModuleScope PowerGenAI {
+            Set-GenAISession -CommandInput 'rm bbb'
+            Set-GenAISession -CommandInput 'rm aaa'   # would be the last
+            @(Get-GenAISessionList).Count | Should -Be 1
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'last|only|cannot' } -Times 1
+        }
+    }
+}

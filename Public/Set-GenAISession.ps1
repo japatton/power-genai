@@ -64,8 +64,39 @@ function Set-GenAISession {
             Write-Host ("`n• Switched to session '" + $target.Name + "' (" + $target.WorkingDir + ").`n") -ForegroundColor Cyan
             return
         }
-        'rename' { Write-Host "• (rename) implemented in Task 8" -ForegroundColor DarkGray; return }
-        'rm'     { Write-Host "• (rm) implemented in Task 8" -ForegroundColor DarkGray; return }
+        'rename' {
+            $rp = $rest -split '\s+', 2
+            if ($rp.Count -eq 1) { $old = $activeName; $new = ($rp[0]).Trim('"') } else { $old = ($rp[0]).Trim('"'); $new = ($rp[1]).Trim().Trim('"') }
+            if ([string]::IsNullOrWhiteSpace($old) -or [string]::IsNullOrWhiteSpace($new)) { Write-Host "`n• Usage: /session rename [old] <new>`n" -ForegroundColor Yellow; return }
+            $rec = Import-GenAISession -Name $old
+            if (-not $rec) { Write-Host ("`n• No session named '" + $old + "'.`n") -ForegroundColor Yellow; return }
+            if (Import-GenAISession -Name $new) { Write-Host ("`n• A session named '" + $new + "' already exists.`n") -ForegroundColor Yellow; return }
+            $root = Get-GenAISessionPath
+            $oldDir = Join-Path $root (ConvertTo-GenAISessionSafeName -Name $old)
+            $rec.Name = $new
+            Save-GenAISession -Session $rec        # writes the new-name folder
+            $newDir = Join-Path $root (ConvertTo-GenAISessionSafeName -Name $new)
+            if ((Test-Path -LiteralPath $oldDir) -and ($oldDir -ne $newDir)) { Remove-Item -LiteralPath $oldDir -Recurse -Force }
+            if ($script:genAIActiveSession -and [string]$script:genAIActiveSession.Name -eq $old) { $script:genAIActiveSession.Name = $new }
+            Write-Host ("`n• Renamed '" + $old + "' to '" + $new + "'.`n") -ForegroundColor Cyan
+            return
+        }
+        'rm' {
+            $name = $rest.Trim('"')
+            if ([string]::IsNullOrWhiteSpace($name)) { Write-Host "`n• Usage: /session rm <name>`n" -ForegroundColor Yellow; return }
+            $rec = Import-GenAISession -Name $name
+            if (-not $rec) { Write-Host ("`n• No session named '" + $name + "'.`n") -ForegroundColor Yellow; return }
+            if (@(Get-GenAISessionList).Count -le 1) { Write-Host "`n• Cannot remove the last session.`n" -ForegroundColor Yellow; return }
+            $isActive = ($activeName -eq [string]$rec.Name)
+            $dir = Join-Path (Get-GenAISessionPath) (ConvertTo-GenAISessionSafeName -Name $name)
+            if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+            Write-Host ("`n• Removed session '" + $name + "'.`n") -ForegroundColor Cyan
+            if ($isActive) {
+                $next = @(Get-GenAISessionList)[0]
+                if ($next) { Switch-GenAISessionTo -Session $next; Write-Host ("• Now on '" + $next.Name + "'.`n") -ForegroundColor Cyan }
+            }
+            return
+        }
         default  { Write-Host ("`n• Unknown /session subcommand '" + $sub + "'. Usage: /session [list|new|switch|rename|rm|pin|unpin]`n") -ForegroundColor Yellow; return }
     }
 }
