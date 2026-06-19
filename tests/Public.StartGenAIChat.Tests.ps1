@@ -6,6 +6,8 @@ BeforeAll {
 Describe 'Start-GenAIChat dispatcher routing' {
     It 'routes a ! prefix to the native command runner, not the gateway' {
         InModuleScope PowerGenAI {
+            $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sessRoot }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('!Get-Date'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -25,6 +27,8 @@ Describe 'Start-GenAIChat dispatcher routing' {
 
     It 'sends plain text to the gateway and commits both turns to history (buffered)' {
         InModuleScope PowerGenAI {
+            $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sessRoot }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('hello there'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -45,6 +49,8 @@ Describe 'Start-GenAIChat dispatcher routing' {
 
     It 'does not poison history when the gateway call fails (buffered)' {
         InModuleScope PowerGenAI {
+            $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sessRoot }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('will fail'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -61,6 +67,8 @@ Describe 'Start-GenAIChat dispatcher routing' {
 
     It 'runs an Action slash command (/models) without calling the gateway' {
         InModuleScope PowerGenAI {
+            $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sessRoot }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('/models'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -80,6 +88,8 @@ Describe 'Start-GenAIChat dispatcher routing' {
 
     It 'auto-falls back to classic with a notice when the TUI cannot start' {
         InModuleScope PowerGenAI {
+            $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sessRoot }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -118,6 +128,8 @@ Describe 'Start-GenAIChat dispatcher routing' {
 Describe 'Start-GenAIChat streaming' {
     It 'streams the reply when enabled and commits it to history' {
         InModuleScope PowerGenAI {
+            $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sessRoot }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('hello'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -138,6 +150,8 @@ Describe 'Start-GenAIChat streaming' {
 
     It 'falls back to the buffered request when streaming throws' {
         InModuleScope PowerGenAI {
+            $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sessRoot }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('hello'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -157,11 +171,62 @@ Describe 'Start-GenAIChat streaming' {
     }
 }
 
+Describe 'Start-GenAIChat session activation' {
+    It 'creates and activates a default session when none exist' {
+        InModuleScope PowerGenAI {
+            $script:root = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:root }
+            Mock Show-GenAIBanner { }; Mock Write-Host { }
+            Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
+            Mock Test-GenAITuiSupported { $true }
+            Mock Invoke-GenAITuiLoop { $true }   # end immediately
+            Start-GenAIChat | Out-Null
+            $script:genAIActiveSession | Should -Not -BeNullOrEmpty
+            $script:genAIActiveSession.Name | Should -Be 'default'
+        }
+    }
+    It 'activates the most-recently-used session when one exists' {
+        InModuleScope PowerGenAI {
+            $script:root = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:root }
+            Mock Show-GenAIBanner { }; Mock Write-Host { }
+            Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
+            Mock Test-GenAITuiSupported { $true }; Mock Invoke-GenAITuiLoop { $true }
+            $p = (Get-Item $TestDrive).FullName
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'recent' -WorkingDir $p -Model 'm' -Now '2026-06-18T10:00:00')
+            Start-GenAIChat | Out-Null
+            $script:genAIActiveSession.Name | Should -Be 'recent'
+        }
+    }
+    It 'persists the active session conversation on a normal classic exit' {
+        InModuleScope PowerGenAI {
+            $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sessRoot }
+            Mock Show-GenAIBanner { }; Mock Write-Host { }
+            Mock Test-GenAITuiSupported { $false }   # force the classic loop
+            $script:q = [System.Collections.Queue]::new()
+            $script:q.Enqueue('hello there'); $script:q.Enqueue('/exit')
+            Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'hi back' }
+
+            Start-GenAIChat -Stream:$false -PersistHistory:$false | Out-Null
+
+            $script:genAIActiveSession | Should -Not -BeNullOrEmpty
+            $saved = Import-GenAISession -Name $script:genAIActiveSession.Name
+            @($saved.Messages).Count | Should -Be 2
+            $saved.Messages[0].role | Should -Be 'user'
+            $saved.Messages[1].role | Should -Be 'assistant'
+        }
+    }
+}
+
 Describe 'Start-GenAIChat TUI session-state initialization' {
     # Regression: the session vars the TUI loop reads (and its turns depend on) must be initialized
     # BEFORE Invoke-GenAITuiLoop is entered - not only on the classic fall-through path.
     It 'initializes model/stream/history before entering the TUI loop' {
         InModuleScope PowerGenAI {
+            $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sessRoot }
             Mock Show-GenAIBanner { }
             Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }

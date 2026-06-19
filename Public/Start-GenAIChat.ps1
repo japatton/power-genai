@@ -95,9 +95,21 @@
     $script:genAILastUsage = $null
     $script:genAISessionUsage = @{ Turns = 0; prompt_tokens = 0; completion_tokens = 0; total_tokens = 0 }  # /usage, /cost ledger
 
+    # Activate a session: resume the most-recently-used, or create a 'default' bound to the launch cwd.
+    $script:genAIActiveSession = $null
+    $sessList = @(Get-GenAISessionList)
+    if ($sessList.Count -gt 0) {
+        Switch-GenAISessionTo -Session $sessList[0]
+    } else {
+        $now = (Get-Date).ToString('o')
+        $def = New-GenAISessionRecord -Name 'default' -WorkingDir (Get-Location).Path -Model $Model -Now $now
+        Save-GenAISession -Session $def
+        Switch-GenAISessionTo -Session $def
+    }
+
     if ($useTui) {
         $finished = Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens $MaxHistoryTokens
-        if ($finished) { Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
+        if ($finished) { Save-GenAIActiveSession; Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
         # $false = user chose /classic (or TUI failed late): fall through to the classic loop with the
         # same live session state already initialized above.
         Write-Host "• Classic mode (deprecated; will be removed in a future version)." -ForegroundColor DarkGray
@@ -205,6 +217,9 @@
             if ($usageLine) { Write-Host ("  " + $usageLine) -ForegroundColor DarkGray }
         }
     }
+
+    # Persist the active session on a normal classic exit (/exit, /quit). No-op when no session.
+    Save-GenAIActiveSession
 }
 
 function Test-GenAITuiSupported {
