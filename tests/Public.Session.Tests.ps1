@@ -196,3 +196,23 @@ Describe 'Switch-GenAISessionTo rehydrates role/provider' {
         }
     }
 }
+
+Describe 'Set-GenAISession panel subcommand' {
+    It 'toggles SessionPanel.Visible and requests a repaint when the TUI is live' {
+        InModuleScope PowerGenAI {
+            $script:genAITuiState = @{ SessionPanel = @{ Visible = $true; Focused = $false } }
+            $script:genAITuiForceRepaint = $false
+            Set-GenAISession -CommandInput 'panel' 6>$null
+            $script:genAITuiState.SessionPanel.Visible | Should -BeFalse
+            $script:genAITuiForceRepaint | Should -BeTrue
+            Set-GenAISession -CommandInput 'panel' 6>$null
+            $script:genAITuiState.SessionPanel.Visible | Should -BeTrue
+        }
+    }
+    It 'reports TUI-only when no live TUI state is present' {
+        InModuleScope PowerGenAI {
+            $script:genAITuiState = $null
+            { Set-GenAISession -CommandInput 'panel' 6>$null } | Should -Not -Throw
+        }
+    }
+}

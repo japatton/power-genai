@@ -37,6 +37,17 @@ function Set-GenAISession {
         }
         'pin'   { Set-GenAISessionPinFlag -Name $rest -Pinned $true;  return }
         'unpin' { Set-GenAISessionPinFlag -Name $rest -Pinned $false; return }
+        'panel' {
+            if ($script:genAITuiState -and $script:genAITuiState.SessionPanel) {
+                $script:genAITuiState.SessionPanel.Visible = -not [bool]$script:genAITuiState.SessionPanel.Visible
+                $script:genAITuiForceRepaint = $true
+                $word = if ($script:genAITuiState.SessionPanel.Visible) { 'shown' } else { 'hidden' }
+                Write-Host ("`n• Session panel " + $word + ".`n") -ForegroundColor Cyan
+            } else {
+                Write-Host "`n• The session panel is only available in the TUI.`n" -ForegroundColor Yellow
+            }
+            return
+        }
         'new' {
             $argParts = $rest -split '\s+', 2
             $name = ($argParts[0]).Trim('"')
@@ -198,7 +209,7 @@ function Switch-GenAISessionTo {
     $script:genAITuiForceRepaint = $true
 }
 
-Register-GenAISlashCommand -Name 'session' -Description 'Manage sessions/workspaces (/session list|new|switch|rename|rm|pin)' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name 'session' -Description 'Manage sessions/workspaces (/session list|new|switch|rename|rm|pin|panel)' -Type 'Action' -Action {
     param($CommandInput)
     Set-GenAISession -CommandInput $CommandInput
 }
