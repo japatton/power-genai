@@ -26,25 +26,58 @@ function ConvertTo-GenAIStreamLine {
         [switch]$Flush
     )
 
-    if (-not $State) { $State = @{ Buf = ''; InCode = $false } }
+    if (-not $State) { $State = @{ Buf = ''; InCode = $false; Table = $null } }
     $buf = [string]$State.Buf + $Text
     $inCode = [bool]$State.InCode
+    $table = $State.Table   # $null, or a [List[string]] of buffered raw table rows
+    $width = if ($script:genAITuiState -and $script:genAITuiState.Width) { [Math]::Max(20, [int]$script:genAITuiState.Width) } else { 80 }
+    $ascii = -not (Test-GenAIColorSupported)
     $lines = [System.Collections.Generic.List[hashtable]]::new()
 
-    while ($buf.Contains("`n")) {
-        $nl = $buf.IndexOf("`n")
-        $line = $buf.Substring(0, $nl).TrimEnd("`r")
-        $buf = $buf.Substring($nl + 1)
-        $col = Get-GenAILineColor -Line $line -InCodeBlock $inCode
-        $lines.Add(@{ Text = $line; Color = [string]$col.Color })
-        $inCode = [bool]$col.InCodeBlock
+    # Emit one ordinary line (paragraph/code) with inline segments; returns the new InCode.
+    $emitNormal = {
+        param($line, [bool]$code)
+        $col = Get-GenAILineColor -Line $line -InCodeBlock $code
+        $segs = @(Get-GenAIInlineSegment -Line $line -BaseColor ([string]$col.Color) -InCodeBlock:$code)
+        $lines.Add(@{ Text = $line; Color = [string]$col.Color; Segments = $segs })
+        [bool]$col.InCodeBlock
     }
-    if ($Flush -and $buf.Length -gt 0) {
-        $col = Get-GenAILineColor -Line $buf -InCodeBlock $inCode
-        $lines.Add(@{ Text = $buf; Color = [string]$col.Color })
-        $inCode = [bool]$col.InCodeBlock
-        $buf = ''
+    # Render a buffered table block to bordered segment-lines.
+    $renderTable = {
+        param($tbl)
+        foreach ($tl in @(Format-GenAITable -Rows $tbl.ToArray() -Width $width -Ascii:$ascii -Mono:$ascii)) { $lines.Add($tl) }
+    }
+    # Process one completed line; returns @{ InCode; Table } (new state). Mutates $lines by reference.
+    $consume = {
+        param($line, [bool]$code, $tbl)
+        $isFence = $line.StartsWith([string]([char]96) * 3)
+        $kind = if ($code -or $isFence) { 'None' } else { Test-GenAITableRow -Line $line }
+
+        if ($tbl) {
+            if ($kind -eq 'Delimiter') { $tbl.Add($line); return @{ InCode = $code; Table = $tbl } }
+            if ($tbl.Count -ge 2 -and $kind -eq 'Pipe') { $tbl.Add($line); return @{ InCode = $code; Table = $tbl } }
+            if ($tbl.Count -eq 1) { $code = & $emitNormal $tbl[0] $code; $tbl = $null }   # lone pipe -> ordinary text
+            else { & $renderTable $tbl; $tbl = $null }                                     # confirmed table closes
+        }
+        if (-not $tbl -and $kind -eq 'Pipe') {
+            $tbl = [System.Collections.Generic.List[string]]::new(); $tbl.Add($line)
+            return @{ InCode = $code; Table = $tbl }
+        }
+        $code = & $emitNormal $line $code   # ordinary line (incl. a delimiter with no preceding pipe)
+        return @{ InCode = $code; Table = $tbl }
     }
 
-    return @{ State = @{ Buf = $buf; InCode = $inCode }; Lines = $lines.ToArray() }
+    while ($buf.Contains("`n")) {
+        $nl = $buf.IndexOf("`n"); $line = $buf.Substring(0, $nl).TrimEnd("`r"); $buf = $buf.Substring($nl + 1)
+        $r = & $consume $line $inCode $table; $inCode = $r.InCode; $table = $r.Table
+    }
+    if ($Flush) {
+        if ($buf.Length -gt 0) { $r = & $consume $buf $inCode $table; $inCode = $r.InCode; $table = $r.Table; $buf = '' }
+        if ($table) {
+            if ($table.Count -ge 2) { & $renderTable $table } else { $inCode = & $emitNormal $table[0] $inCode }
+            $table = $null
+        }
+    }
+
+    return @{ State = @{ Buf = $buf; InCode = $inCode; Table = $table }; Lines = $lines.ToArray() }
 }

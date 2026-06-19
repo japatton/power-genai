@@ -51,3 +51,48 @@ Describe 'ConvertTo-GenAIStreamLine' {
         }
     }
 }
+
+Describe 'ConvertTo-GenAIStreamLine segments & tables' {
+    BeforeEach {
+        # Force Unicode borders deterministically regardless of the test host's VT support.
+        Mock Test-GenAIColorSupported { $true } -ModuleName PowerGenAI
+    }
+    It 'attaches inline segments to a paragraph line' {
+        InModuleScope PowerGenAI {
+            $r = ConvertTo-GenAIStreamLine -State $null -Text ('see `Get-Date` ok' + "`n")
+            $r.Lines[0].Segments | Should -Not -BeNullOrEmpty
+            ($r.Lines[0].Segments | Where-Object Color -eq 'Cyan').Text | Should -Be 'Get-Date'
+        }
+    }
+    It 'buffers a table block and emits bordered lines when it closes' {
+        InModuleScope PowerGenAI {
+            $txt = "| A | B |`n| --- | --- |`n| 1 | 2 |`n`n"   # blank line closes the table
+            $r = ConvertTo-GenAIStreamLine -State $null -Text $txt
+            $tableLines = @($r.Lines | Where-Object { $_.Text -match '┌|│|└' })
+            $tableLines.Count | Should -BeGreaterThan 0
+            ($r.Lines | ForEach-Object Text) -join "`n" | Should -Match 'A'
+        }
+    }
+    It 'emits a buffered table on Flush at end of stream' {
+        InModuleScope PowerGenAI {
+            $r1 = ConvertTo-GenAIStreamLine -State $null -Text "| A | B |`n| --- | --- |`n| 1 | 2 |`n"
+            $r2 = ConvertTo-GenAIStreamLine -State $r1.State -Flush
+            ($r2.Lines | ForEach-Object Text) -join '' | Should -Match '└'  # bottom border emitted on flush
+        }
+    }
+    It 'renders a lone pipe row (no delimiter) as a normal line, not a table' {
+        InModuleScope PowerGenAI {
+            # A lone pipe row with no delimiter following it must flush as a normal line
+            # when the next non-table line arrives (not buffered as a table block).
+            $r = ConvertTo-GenAIStreamLine -State $null -Text "a | b is not a table`nnext line`n"
+            ($r.Lines | ForEach-Object Text) -join '' | Should -Not -Match '┌'
+            ($r.Lines | ForEach-Object Text) -join '' | Should -Match 'not a table'
+        }
+    }
+    It 'does not treat ordinary text as a table' {
+        InModuleScope PowerGenAI {
+            $r = ConvertTo-GenAIStreamLine -State $null -Text "just text`n"
+            ($r.Lines | ForEach-Object Text) -join '' | Should -Not -Match '┌'
+        }
+    }
+}
