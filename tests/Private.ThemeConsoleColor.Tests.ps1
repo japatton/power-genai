@@ -20,4 +20,9 @@ Describe 'Get-GenAIThemeConsoleColor' {
             Get-GenAIThemeConsoleColor -Theme (Resolve-GenAITheme -Name 'default') -Role 'nope' | Should -Be 'Gray'
         }
     }
+    It 'passes a literal ConsoleColor name through unchanged' {
+        InModuleScope PowerGenAI {
+            Get-GenAIThemeConsoleColor -Theme (Resolve-GenAITheme -Name 'default') -Role 'Red' | Should -Be 'Red'
+        }
+    }
 }

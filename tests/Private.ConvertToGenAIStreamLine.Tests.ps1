@@ -26,8 +26,8 @@ Describe 'ConvertTo-GenAIStreamLine' {
             $f = [string]([char]96) * 3
             $r = ConvertTo-GenAIStreamLine -State $null -Text ("$f`ncode line`n$f`nplain`n")
             $r.Lines.Count | Should -Be 4
-            $r.Lines[1].Color | Should -Be 'Cyan'
-            $r.Lines[3].Color | Should -Not -Be 'Cyan'
+            $r.Lines[1].Color | Should -Be 'code'
+            $r.Lines[3].Color | Should -Not -Be 'code'
             $r.State.InCode | Should -BeFalse
         }
     }

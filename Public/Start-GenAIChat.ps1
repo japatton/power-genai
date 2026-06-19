@@ -185,13 +185,14 @@
 
         # --- AI PROCESSING (For standard text OR "Prompt" type commands) ---
         Write-Host "• " -ForegroundColor White -NoNewline
+        $aiTheme = if ($script:genAIActiveTheme) { $script:genAIActiveTheme } else { Resolve-GenAITheme -Name 'default' }
         $aiText = Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine {
             param($Text, $Color, $Segments)
             if ($Segments) {
-                foreach ($seg in @($Segments)) { Write-Host -NoNewline ([string]$seg.Text) -ForegroundColor ([string]$seg.Color) }
+                foreach ($seg in @($Segments)) { Write-Host -NoNewline ([string]$seg.Text) -ForegroundColor (Get-GenAIThemeConsoleColor -Theme $aiTheme -Role ([string]$seg.Color)) }
                 Write-Host ''
             } else {
-                Write-Host $Text -ForegroundColor $Color
+                Write-Host $Text -ForegroundColor (Get-GenAIThemeConsoleColor -Theme $aiTheme -Role ([string]$Color))
             }
         }
         if ($null -ne $aiText -and $script:genAIShowTokens) {

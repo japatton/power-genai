@@ -2,47 +2,24 @@ BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
 }
-
-Describe 'Get-GenAILineColor' {
-    It 'colors a heading yellow' {
+Describe 'Get-GenAILineColor (roles)' {
+    It 'a code fence toggles the block and is the fence role' {
         InModuleScope PowerGenAI {
-            (Get-GenAILineColor -Line '# Title' -InCodeBlock $false).Color | Should -Be 'Yellow'
+            $tick = [string]([char]96) * 3
+            $r = Get-GenAILineColor -Line $tick -InCodeBlock $false
+            $r.Color | Should -Be 'fence'; $r.InCodeBlock | Should -BeTrue
         }
     }
-
-    It 'colors a code fence dark-gray and enters the code block' {
-        InModuleScope PowerGenAI {
-            $f = [string]([char]96) * 3
-            $r = Get-GenAILineColor -Line $f -InCodeBlock $false
-            $r.Color | Should -Be 'DarkGray'
-            $r.InCodeBlock | Should -BeTrue
-        }
+    It 'lines inside a code block are the code role' {
+        InModuleScope PowerGenAI { (Get-GenAILineColor -Line 'x=1' -InCodeBlock $true).Color | Should -Be 'code' }
     }
-
-    It 'colors in-code lines cyan and stays in the block' {
-        InModuleScope PowerGenAI {
-            $r = Get-GenAILineColor -Line 'Write-Host hi' -InCodeBlock $true
-            $r.Color | Should -Be 'Cyan'
-            $r.InCodeBlock | Should -BeTrue
-        }
+    It 'headings are the heading role' {
+        InModuleScope PowerGenAI { (Get-GenAILineColor -Line '# H' -InCodeBlock $false).Color | Should -Be 'heading' }
     }
-
-    It 'exits the code block on the closing fence' {
-        InModuleScope PowerGenAI {
-            $f = [string]([char]96) * 3
-            (Get-GenAILineColor -Line $f -InCodeBlock $true).InCodeBlock | Should -BeFalse
-        }
+    It 'bold lines are the bold role' {
+        InModuleScope PowerGenAI { (Get-GenAILineColor -Line 'a **b** c' -InCodeBlock $false).Color | Should -Be 'bold' }
     }
-
-    It 'colors a bold line white' {
-        InModuleScope PowerGenAI {
-            (Get-GenAILineColor -Line 'this is **bold** here' -InCodeBlock $false).Color | Should -Be 'White'
-        }
-    }
-
-    It 'colors plain text gray' {
-        InModuleScope PowerGenAI {
-            (Get-GenAILineColor -Line 'just some text' -InCodeBlock $false).Color | Should -Be 'Gray'
-        }
+    It 'plain lines are the text role' {
+        InModuleScope PowerGenAI { (Get-GenAILineColor -Line 'plain' -InCodeBlock $false).Color | Should -Be 'text' }
     }
 }
