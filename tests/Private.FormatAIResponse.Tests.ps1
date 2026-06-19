@@ -33,3 +33,23 @@ Describe 'Format-AIResponse coloring' {
         }
     }
 }
+
+Describe 'Format-AIResponse segments' {
+    It 'writes inline code in its own color (segment-by-segment)' {
+        InModuleScope PowerGenAI {
+            $script:calls = @()
+            Mock Write-Host { $script:calls += @{ Object = $Object; Color = $ForegroundColor } }
+            Format-AIResponse -Text 'use `Get-Date` now'
+            ($script:calls | Where-Object { $_.Color -eq 'Cyan' -and $_.Object -eq 'Get-Date' }).Count | Should -BeGreaterThan 0
+        }
+    }
+    It 'renders a markdown table with borders' {
+        InModuleScope PowerGenAI {
+            Mock Test-GenAIColorSupported { $true }
+            $script:txt = ''
+            Mock Write-Host { $script:txt += [string]$Object }
+            Format-AIResponse -Text "| A | B |`n| --- | --- |`n| 1 | 2 |"
+            $script:txt | Should -Match '┌'   # top-left border drawn
+        }
+    }
+}
