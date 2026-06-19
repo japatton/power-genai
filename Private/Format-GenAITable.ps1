@@ -39,7 +39,7 @@ function Format-GenAITable {
         if ($s.EndsWith('|')) { $s = $s.Substring(0, [Math]::Max(0, $s.Length - 1)) }
         @($s -split '\|' | ForEach-Object { $_.Trim() })
     }
-    $plainOf = { param($t) ((@(Get-GenAIInlineSegment -Line ([string]$t) -BaseColor 'Gray') | ForEach-Object Text) -join '') }
+    $plainOf = { param($t) ((@(Get-GenAIInlineSegment -Line ([string]$t) -BaseRole 'text') | ForEach-Object Text) -join '') }
 
     # Split into header + body, dropping the delimiter row.
     $headerCells = $null; $body = @()
@@ -89,7 +89,7 @@ function Format-GenAITable {
         } elseif ($forceColor) {
             @(@{ Text = $plain; Color = $forceColor })
         } else {
-            @(Get-GenAIInlineSegment -Line ([string]$txt) -BaseColor 'Gray')
+            @(Get-GenAIInlineSegment -Line ([string]$txt) -BaseRole 'text')
         }
         $padLen = $w - $plain.Length
         if ($padLen -gt 0) { $segs = @($segs) + @{ Text = (' ' * $padLen); Color = $bColor } }

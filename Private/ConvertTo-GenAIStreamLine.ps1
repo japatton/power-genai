@@ -38,7 +38,7 @@ function ConvertTo-GenAIStreamLine {
     $emitNormal = {
         param($line, [bool]$code)
         $col = Get-GenAILineColor -Line $line -InCodeBlock $code
-        $segs = @(Get-GenAIInlineSegment -Line $line -BaseColor ([string]$col.Color) -InCodeBlock:$code)
+        $segs = @(Get-GenAIInlineSegment -Line $line -BaseRole ([string]$col.Color) -InCodeBlock:$code)
         $lines.Add(@{ Text = $line; Color = [string]$col.Color; Segments = $segs })
         [bool]$col.InCodeBlock
     }

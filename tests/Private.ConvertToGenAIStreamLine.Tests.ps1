@@ -61,7 +61,7 @@ Describe 'ConvertTo-GenAIStreamLine segments & tables' {
         InModuleScope PowerGenAI {
             $r = ConvertTo-GenAIStreamLine -State $null -Text ('see `Get-Date` ok' + "`n")
             $r.Lines[0].Segments | Should -Not -BeNullOrEmpty
-            ($r.Lines[0].Segments | Where-Object Color -eq 'Cyan').Text | Should -Be 'Get-Date'
+            ($r.Lines[0].Segments | Where-Object Color -eq 'code').Text | Should -Be 'Get-Date'
         }
     }
     It 'buffers a table block and emits bordered lines when it closes' {

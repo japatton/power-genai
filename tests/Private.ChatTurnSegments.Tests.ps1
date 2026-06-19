@@ -20,8 +20,8 @@ Describe 'Invoke-GenAIChatTurn passes Segments to OnLine' {
                 $captured.Add(@{ Text = $Text; Color = $Color; Segments = $Segments })
             }
 
-            # An inline-code line arrived with a Cyan 'Get-Date' segment.
-            $codeLine = $captured | Where-Object { $_.Segments -and (@($_.Segments) | Where-Object { $_.Color -eq 'Cyan' -and $_.Text -eq 'Get-Date' }) }
+            # An inline-code line arrived with a 'code'-role 'Get-Date' segment.
+            $codeLine = $captured | Where-Object { $_.Segments -and (@($_.Segments) | Where-Object { $_.Color -eq 'code' -and $_.Text -eq 'Get-Date' }) }
             @($codeLine).Count | Should -BeGreaterThan 0
             # Bordered table lines arrived WITH segments (not raw pipe text).
             $borderLine = $captured | Where-Object { $_.Text -match '┌|│|└' -and $_.Segments }
