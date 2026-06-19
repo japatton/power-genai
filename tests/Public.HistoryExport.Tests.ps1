@@ -100,3 +100,16 @@ Describe 'Search-GenAIConversation (/history)' {
         }
     }
 }
+
+Describe 'Export-GenAIConversation defaults to the session dir' {
+    It 'writes the transcript into the session working dir when no path is given' {
+        InModuleScope PowerGenAI {
+            $dir = (Get-Item $TestDrive).FullName
+            $script:genAISessionWorkingDir = $dir
+            $script:genAIChatHistory = @(@{ role='user'; content='hi' }, @{ role='assistant'; content='yo' })
+            Mock Write-Host { }
+            Export-GenAIConversation -CommandInput ''
+            @(Get-ChildItem -LiteralPath $dir -Filter 'chat-*.md').Count | Should -BeGreaterThan 0
+        }
+    }
+}

@@ -52,3 +52,18 @@ Describe 'Add-GenAIAttachment (/attach)' {
         }
     }
 }
+
+Describe 'Add-GenAIAttachment resolves relative paths against the session dir' {
+    It 'stages a file given relative to the session working dir' {
+        InModuleScope PowerGenAI {
+            $dir = (Get-Item $TestDrive).FullName
+            Set-Content -LiteralPath (Join-Path $dir 'note.txt') -Value 'hello'
+            $script:genAISessionWorkingDir = $dir
+            $script:genAIPendingAttachment = $null
+            Mock Write-Host { }
+            Add-GenAIAttachment -CommandInput 'note.txt'
+            $script:genAIPendingAttachment | Should -Not -BeNullOrEmpty
+            $script:genAIPendingAttachment.Content | Should -Match 'hello'
+        }
+    }
+}

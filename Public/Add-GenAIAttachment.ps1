@@ -33,6 +33,9 @@ function Add-GenAIAttachment {
         Write-Host "`n* Attachment cleared.`n" -ForegroundColor Green
         return
     }
+    if (-not [System.IO.Path]::IsPathRooted($arg) -and $script:genAISessionWorkingDir) {
+        $arg = Join-Path $script:genAISessionWorkingDir $arg
+    }
     if (-not (Test-Path $arg -PathType Leaf)) {
         Write-Host "`n* File not found: $arg`n" -ForegroundColor Red
         return

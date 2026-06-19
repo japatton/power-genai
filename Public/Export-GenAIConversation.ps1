@@ -35,9 +35,15 @@ function Export-GenAIConversation {
     }
     $path = $arg
     if ([string]::IsNullOrWhiteSpace($path)) {
-        $dir = Join-Path $env:APPDATA 'PowerGenAI\exports'
+        if ($script:genAISessionWorkingDir) {
+            $dir = $script:genAISessionWorkingDir
+        } else {
+            $dir = Join-Path $env:APPDATA 'PowerGenAI\exports'
+        }
         if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
         $path = Join-Path $dir ("chat-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.md')
+    } elseif (-not [System.IO.Path]::IsPathRooted($path) -and $script:genAISessionWorkingDir) {
+        $path = Join-Path $script:genAISessionWorkingDir $path
     }
     try {
         Set-Content -Path $path -Value $md -Encoding utf8 -ErrorAction Stop
