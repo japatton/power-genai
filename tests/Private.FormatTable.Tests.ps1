@@ -48,6 +48,16 @@ Describe 'Format-GenAITable' {
             (($out | ForEach-Object Text) -join '') | Should -Match ([char]0x2026)  # ellipsis present
         }
     }
+    It 'uses table-border and table-header roles' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:rows } {
+            param($R)
+            $out = @(Format-GenAITable -Rows $R -Width 60)
+            # the top border line's single segment is the table-border role
+            $out[0].Segments[0].Color | Should -Be 'table-border'
+            # the header row contains at least one table-header-colored cell segment
+            ($out[1].Segments | Where-Object Color -eq 'table-header').Count | Should -BeGreaterThan 0
+        }
+    }
     It 'falls back to ASCII borders with -Ascii' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:rows } {
             param($R)

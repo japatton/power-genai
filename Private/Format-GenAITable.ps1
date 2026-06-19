@@ -5,9 +5,11 @@ function Format-GenAITable {
     .DESCRIPTION
         Pure. Takes the raw lines of a table block (header row, delimiter row, body rows), splits
         cells, fits column widths to -Width (ellipsis-truncating overflow, min 3 cols), and emits one
-        segment-line per output row (top border, header, separator, body, bottom). Borders are
-        DarkGray; the header row is White; body cells keep their inline-span colors
-        (Get-GenAIInlineSegment). -Ascii uses + - | borders; -Mono drops cell colors (all Gray).
+        segment-line per output row (top border, header, separator, body, bottom). Borders use the
+        'table-border' role token; the header row uses the 'table-header' role token; body cells keep
+        their inline-span colors (Get-GenAIInlineSegment -BaseRole 'text'). Role tokens are resolved by
+        the frame colorMap (which also passes literal color names through), so default rendering is
+        unchanged while tables become theme-aware. -Ascii uses + - | borders; -Mono drops cell colors.
         Each returned line's Text is the plain concatenation of its Segments.
     .PARAMETER Rows
         Raw markdown lines of the table block.
@@ -25,7 +27,7 @@ function Format-GenAITable {
     [CmdletBinding()]
     param([string[]]$Rows = @(), [int]$Width = 80, [switch]$Ascii, [switch]$Mono)
 
-    $bColor = 'DarkGray'
+    $bColor = 'table-border'
     $g = if ($Ascii) {
         @{ TL='+'; TM='+'; TR='+'; ML='+'; MM='+'; MR='+'; BL='+'; BM='+'; BR='+'; H='-'; V='|' }
     } else {
@@ -82,7 +84,7 @@ function Format-GenAITable {
         $plain = & $plainOf $txt
         if ($plain.Length -gt $w) {
             $trunc = if ($w -le 1) { $plain.Substring(0, $w) } else { $plain.Substring(0, $w - 1) + [char]0x2026 }
-            return @(@{ Text = $trunc; Color = ($forceColor ?? 'Gray') })
+            return @(@{ Text = $trunc; Color = ($forceColor ?? 'text') })
         }
         $segs = if ($Mono) {
             @(@{ Text = $plain; Color = 'Gray' })
@@ -113,7 +115,7 @@ function Format-GenAITable {
 
     $out = [System.Collections.Generic.List[hashtable]]::new()
     $out.Add((& $mkBorder $g.TL $g.TM $g.TR))
-    $out.Add((& $mkRow $header ($Mono ? 'Gray' : 'White')))
+    $out.Add((& $mkRow $header ($Mono ? 'text' : 'table-header')))
     $out.Add((& $mkBorder $g.ML $g.MM $g.MR))
     foreach ($r in $bodyRows) { $out.Add((& $mkRow $r $null)) }
     $out.Add((& $mkBorder $g.BL $g.BM $g.BR))
