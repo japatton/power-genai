@@ -33,4 +33,7 @@ Register-GenAISlashCommand -Name "clear" -Description "Wipe current conversation
 # Discover and register SKILL.md skill packs (built-in Skills\ + per-user %APPDATA%\PowerGenAI\Skills\).
 Import-GenAISkill -BuiltinPath (Join-Path $PSScriptRoot 'Skills')
 
+# Discover built-in + user themes (%APPDATA%\PowerGenAI\Themes).
+Import-GenAITheme
+
 Export-ModuleMember -Function $public.BaseName
