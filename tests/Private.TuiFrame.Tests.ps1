@@ -215,3 +215,37 @@ Describe 'Get-GenAITuiFrame segmented rows' {
         }
     }
 }
+
+Describe 'Get-GenAITuiFrame theming' {
+    It 'uses a custom State.ColorMap to recolor a role token' {
+        InModuleScope PowerGenAI {
+            $st = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new(); ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+                Width = 40; Height = 10; NewWhileScrolled = 0; Status = ''; InputPrompt = '> '
+                Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0 }
+                ColorMap = @{ heading = '38;2;1;2;3'; Gray = '37' }
+            }
+            $st.Lines.Add(@{ Text = 'Hi'; Color = 'heading' })
+            $f = Get-GenAITuiFrame -State $st
+            $e = [char]27
+            ($f.Rows -join "`n") | Should -Match "$e\[38;2;1;2;3m"
+        }
+    }
+    It 'still renders literal color names when no ColorMap is present (back-compat)' {
+        InModuleScope PowerGenAI {
+            $st = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new(); ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+                Width = 40; Height = 10; NewWhileScrolled = 0; Status = ''; InputPrompt = '> '
+                Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0 }
+            }
+            $st.Lines.Add(@{ Text = 'x'; Color = 'Cyan' })
+            $f = Get-GenAITuiFrame -State $st
+            $e = [char]27
+            ($f.Rows -join "`n") | Should -Match "$e\[96m"
+        }
+    }
+}

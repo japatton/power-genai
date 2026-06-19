@@ -24,11 +24,7 @@ function Get-GenAITuiFrame {
     $H = [Math]::Max(8, [int]$State.Height)
     $viewH = $H - 5
 
-    $colorMap = @{
-        'Black' = 30; 'DarkBlue' = 34; 'DarkGreen' = 32; 'DarkCyan' = 36; 'DarkRed' = 31
-        'DarkMagenta' = 35; 'DarkYellow' = 33; 'Gray' = 37; 'DarkGray' = 90; 'Blue' = 94
-        'Green' = 92; 'Cyan' = 96; 'Red' = 91; 'Magenta' = 95; 'Yellow' = 93; 'White' = 97
-    }
+    $colorMap = if ($State.ColorMap) { $State.ColorMap } else { Get-GenAIThemeColorMap -Theme (Resolve-GenAITheme -Name 'default') -TrueColor:$false }
     $padRow = { param([string]$t) if ($t.Length -gt $W) { $t.Substring(0, $W) } else { $t.PadRight($W) } }
     $colorRow = { param([string]$plain, [string]$color)
         $code = $colorMap[$color]; if (-not $code) { $code = 37 }
