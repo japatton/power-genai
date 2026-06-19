@@ -196,3 +196,22 @@ Describe 'Get-GenAITuiFrame vim badge' {
         }
     }
 }
+
+Describe 'Get-GenAITuiFrame segmented rows' {
+    It 'renders a segmented line with multiple colors and keeps Height rows' {
+        InModuleScope PowerGenAI {
+            $st = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new(); ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+                Width = 40; Height = 10; NewWhileScrolled = 0; Status = ''; InputPrompt = '> '
+                Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0 }
+            }
+            $st.Lines.Add(@{ Text = 'hi code'; Color = 'Gray'; Segments = @(@{ Text='hi '; Color='Gray' }, @{ Text='code'; Color='Cyan' }) })
+            $f = Get-GenAITuiFrame -State $st
+            $f.Rows.Count | Should -Be 10
+            $e = [char]27
+            ($f.Rows -join "`n") | Should -Match "$e\[96m"   # cyan segment rendered
+        }
+    }
+}

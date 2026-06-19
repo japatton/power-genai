@@ -81,6 +81,18 @@ function Get-GenAITuiFrame {
         if ($idx -ge $endIdx -or $idx -ge $vis.Count) { $rows.Add((& $colorRow (& $padRow '') 'Gray')); continue }
         $row = $vis[$idx]
         $plain = & $padRow ([string]$row.Text)
+        if ($row.Segments) {
+            $selS = -1; $selE = -1
+            if ($selA) {
+                $rowStart = [int]$row.CharStart; $rowEnd = $rowStart + [int]$row.Length
+                $li = [int]$row.LineIndex
+                $sStart = if ($li -gt $selA.Line) { $rowStart } elseif ($li -eq $selA.Line) { [Math]::Max($rowStart, [int]$selA.Char) } else { $rowEnd + 1 }
+                $sEnd = if ($li -lt $selB.Line) { $rowEnd } elseif ($li -eq $selB.Line) { [Math]::Min($rowEnd, [int]$selB.Char) } else { $rowStart - 1 }
+                if ($li -ge $selA.Line -and $li -le $selB.Line -and $sEnd -gt $sStart) { $selS = $sStart - $rowStart; $selE = $sEnd - $rowStart }
+            }
+            $rows.Add((Format-GenAISegmentRow -Segments $row.Segments -Width $W -ColorMap $colorMap -SelStart $selS -SelEnd $selE))
+            continue
+        }
         if ($selA) {
             # Overlap of [selA..selB] with this visual row's char range on its logical line.
             $rowStart = [int]$row.CharStart; $rowEnd = $rowStart + [int]$row.Length
