@@ -32,7 +32,7 @@ function Set-GenAISession {
                 $pin = if ([bool]$s.Pinned) { '[pinned] ' } else { '' }
                 Write-Host ("  " + $mark + $pin + [string]$s.Name + "   " + [string]$s.WorkingDir) -ForegroundColor Gray
             }
-            Write-Host "  /session switch <name> | new <name> [path] | pin <name> | rm <name>`n" -ForegroundColor DarkGray
+            Write-Host "  /session switch <name> | new <name> [path] | pin <name> | rm <name> | panel`n" -ForegroundColor DarkGray
             return
         }
         'pin'   { Set-GenAISessionPinFlag -Name $rest -Pinned $true;  return }
