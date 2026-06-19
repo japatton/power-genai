@@ -25,6 +25,10 @@ state-machine architecture.
 ## Target elements (from the screenshots)
 
 ### 1. Box-drawing bordered tables  — highest visual impact
+**✅ Implemented 2026-06-18** via `Format-GenAITable` (bordered, width-fit, ellipsis-truncating,
+colored cells) fed through the segment-line model; see
+`docs/superpowers/specs/2026-06-18-rich-segment-lines-design.md`.
+
 Markdown pipe-tables should render as real bordered tables: `┌─┬─┐ │ ├─┼─┤ └─┴─┘`, padded/aligned
 columns, a styled header row, and **colored cell content** (status glyphs + inline code keep their
 color inside cells). This is the single biggest gap — the screenshots lean on tables heavily
@@ -35,11 +39,18 @@ color inside cells). This is the single biggest gap — the screenshots lean on 
   per-line; tables are multi-line, so `Format-AIResponse` needs a small block-aware pass.
 
 ### 2. Status-glyph cells with semantic color
+**✅ Implemented 2026-06-18** in `Get-GenAIInlineSegment` (✅✔→Green, ⚠️→Yellow, ❌✖→Red), applied
+both inline and inside table cells; ASCII/monochrome degradation gated by `Test-GenAIColorSupported`.
+
 `✅ ⚠️ ❌ ✔ ■` used as status markers in cells and inline (e.g. "✅ Gone", "⚠️ Still there"). Map a
 small glyph vocabulary to colors (green/yellow/red). Must degrade to ASCII when
 `POWERGENAI_NOCOLOR` / no-VT (mirror `Test-GenAIColorSupported`).
 
 ### 3. Inline-span colorization (code / bold) within a line
+**✅ Implemented 2026-06-18** in `Get-GenAIInlineSegment` (inline `` `code` ``→Cyan, `**bold**`→White,
+markers stripped), rendered via the segment-aware `ConvertTo-GenAITuiVisualLine` +
+`Format-GenAISegmentRow`. Italics/links remain future work.
+
 Color inline `` `code` `` spans (purple/blue) and **bold** distinctly inside prose and cells, not
 just whole-line styles. Green for command/tool output text. Extends `Get-GenAILineColor` →
 a span-aware tokenizer (keep it pure).

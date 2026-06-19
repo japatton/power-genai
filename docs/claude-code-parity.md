@@ -132,14 +132,17 @@ Gaps worth considering:
 - 2026-06-18: `@` file-path autocomplete, Ctrl+R reverse history search, `#` memory shortcut,
   `/usage`+`/cost` ledger, `/context` window meter, `/doctor`, `/rewind`, `/resume`, `/init`,
   and headless `Start-GenAIChat -Prompt … -OutputFormat …`.
+- 2026-06-18: **bordered markdown tables + inline-span color** (segment-line model:
+  `Get-GenAIInlineSegment`, `Format-GenAITable`, `Format-GenAISegmentRow`); see
+  [`ui-target.md`](./ui-target.md) §1–3.
 
 ## Remaining (by rough priority)
 
 1. **Esc-to-interrupt a running turn** — needs an async/cancellation path (architecture work).
 2. **Working-tree checkpoint/rewind** — pair `/rewind` with a code-snapshot mechanism.
-3. **User-scriptable status line** / **output styles & themes** — UI polish.
-4. **Bordered tables + inline-span color** — tracked in [`ui-target.md`](./ui-target.md).
-5. **`@` content inclusion** — make `@path` optionally inline file contents (today it inserts a path).
+3. **User-scriptable status line** / **output styles & themes** — UI polish (themes can reuse the
+   new segment/color layer).
+4. **`@` content inclusion** — make `@path` optionally inline file contents (today it inserts a path).
 
 Everything involving external tool execution, MCP, subagents, hooks that run model output, or
 extended "thinking" is **out of scope by design** — the value is the *interaction* parity, not the
