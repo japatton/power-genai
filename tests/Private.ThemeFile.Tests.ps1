@@ -23,6 +23,16 @@ Describe 'ConvertFrom-GenAIThemeFile' {
             $t.Roles['text'] | Should -Be @(255,0,40)
         }
     }
+    It 'drops a role with a non-numeric array color without throwing and keeps the rest' {
+        InModuleScope PowerGenAI {
+            $p = Join-Path $TestDrive 'badarray.json'
+            Set-Content -LiteralPath $p -Value '{ "roles": { "text":[10,"x",20], "code":[0,200,100] } }'
+            { ConvertFrom-GenAIThemeFile -Path $p } | Should -Not -Throw
+            $t = ConvertFrom-GenAIThemeFile -Path $p
+            $t.Roles.ContainsKey('text') | Should -BeFalse
+            $t.Roles['code'] | Should -Be @(0,200,100)
+        }
+    }
     It 'returns $null for invalid JSON without throwing' {
         InModuleScope PowerGenAI {
             $p = Join-Path $TestDrive 'bad.json'

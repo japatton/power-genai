@@ -31,7 +31,12 @@ function ConvertFrom-GenAIThemeFile {
             return @([Convert]::ToInt32($h.Substring(0,2),16), [Convert]::ToInt32($h.Substring(2,2),16), [Convert]::ToInt32($h.Substring(4,2),16))
         }
         $arr = @($val)
-        if ($arr.Count -eq 3) { return @((& $clamp $arr[0]), (& $clamp $arr[1]), (& $clamp $arr[2])) }
+        if ($arr.Count -eq 3) {
+            foreach ($el in $arr) {
+                if ($el -isnot [int] -and $el -isnot [double] -and -not ([int]::TryParse([string]$el, [ref]([int]0)))) { return $null }
+            }
+            return @((& $clamp $arr[0]), (& $clamp $arr[1]), (& $clamp $arr[2]))
+        }
         return $null
     }
 
