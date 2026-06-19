@@ -23,11 +23,14 @@ function Add-GenAITuiLine {
     param(
         [Parameter(Mandatory = $true)][hashtable]$State,
         [AllowEmptyString()][string]$Text = '',
-        [string]$Color = 'Gray'
+        [string]$Color = 'Gray',
+        [object[]]$Segments = $null
     )
 
     $cap = 5000
-    $State.Lines.Add(@{ Text = $Text; Color = $Color })
+    $line = @{ Text = $Text; Color = $Color }
+    if ($Segments) { $line.Segments = @($Segments) }
+    $State.Lines.Add($line)
 
     if ([int]$State.ScrollOffset -gt 0) {
         $w = [Math]::Max(1, [int]$State.Width)
