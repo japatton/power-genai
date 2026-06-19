@@ -249,3 +249,60 @@ Describe 'Get-GenAITuiFrame theming' {
         }
     }
 }
+
+Describe 'Get-GenAITuiFrame session sidebar' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:sf = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new()
+                ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+                Width = 80; Height = 12
+                NewWhileScrolled = 0; Status = ''; InputPrompt = '> '
+                Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0 }
+                SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28
+                    Items = @(@{ Name = 'work'; Pinned = $false; Active = $true }) }
+            }
+        }
+    }
+    It 'keeps exactly Height rows each padded to Width with the sidebar shown' {
+        InModuleScope PowerGenAI {
+            $f = Get-GenAITuiFrame -State $script:sf
+            $f.Rows.Count | Should -Be 12
+            $esc = [char]27
+            foreach ($r in $f.Rows) { ($r -replace "$esc\[[0-9;]*m", '').Length | Should -Be 80 }
+        }
+    }
+    It 'renders the SESSIONS title and the session name in the viewport band' {
+        InModuleScope PowerGenAI {
+            $f = Get-GenAITuiFrame -State $script:sf
+            ($f.Rows[3..9] -join "`n") | Should -Match 'SESSIONS'
+            ($f.Rows[3..9] -join "`n") | Should -Match 'work'
+        }
+    }
+    It 'draws a separator column between content and sidebar' {
+        InModuleScope PowerGenAI {
+            $f = Get-GenAITuiFrame -State $script:sf
+            ($f.Rows[3..9] -join "`n") | Should -Match ([char]0x2502)
+        }
+    }
+    It 'auto-hides the sidebar below 50 columns' {
+        InModuleScope PowerGenAI {
+            $script:sf.Width = 48
+            $f = Get-GenAITuiFrame -State $script:sf
+            ($f.Rows[3..9] -join "`n") | Should -Not -Match 'SESSIONS'
+        }
+    }
+    It 'is byte-identical to today when the panel is hidden' {
+        InModuleScope PowerGenAI {
+            for ($i = 1; $i -le 6; $i++) { $script:sf.Lines.Add(@{ Text = "line$i"; Color = 'Gray' }) }
+            $withHidden = $script:sf.Clone()
+            $withHidden.SessionPanel = @{ Visible = $false; Focused = $false; Selected = 0; Width = 28; Items = @() }
+            $a = Get-GenAITuiFrame -State $withHidden
+            $noPanel = $script:sf.Clone(); $noPanel.Remove('SessionPanel')
+            $b = Get-GenAITuiFrame -State $noPanel
+            ($a.Rows -join "`n") | Should -Be ($b.Rows -join "`n")
+        }
+    }
+}

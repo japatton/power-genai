@@ -31,6 +31,25 @@ function Get-GenAITuiFrame {
         "$e[" + $code + 'm' + $plain + "$e[0m"
     }
 
+    # Session sidebar column-split: when visible and wide enough, the viewport band is
+    # content(contentW) + separator + sidebar(panelW). Otherwise contentW == W (no split, today's output).
+    $contentW = Get-GenAITuiContentWidth -State $State
+    $split = ($contentW -lt $W)
+    $panelW = if ($split) { $W - $contentW - 1 } else { 0 }
+    $padContent = { param([string]$t) if ($t.Length -gt $contentW) { $t.Substring(0, $contentW) } else { $t.PadRight($contentW) } }
+    $sideRows = @()
+    if ($split) {
+        $sp = $State.SessionPanel
+        $sideRows = @(Format-GenAISessionSidebar -Items $sp.Items -Selected ([int]$sp.Selected) -Focused ([bool]$sp.Focused) -Width $panelW -Height $viewH)
+    }
+    $sepColored = & $colorRow ([string][char]0x2502) 'separator'
+    $composeRow = { param([int]$v, [string]$contentColored)
+        if (-not $split) { return $contentColored }
+        $side = $sideRows[$v]
+        $sideColored = if ([bool]$side.Inverse) { "$e[7m" + [string]$side.Text + "$e[0m" } else { & $colorRow ([string]$side.Text) ([string]$side.Color) }
+        return $contentColored + $sepColored + $sideColored
+    }
+
     $rows = [System.Collections.Generic.List[string]]::new()
 
     # --- Header (rows 1-3) ---
@@ -57,7 +76,7 @@ function Get-GenAITuiFrame {
     $rows.Add((& $colorRow (& $padHdr ('  ' + ('-' * [Math]::Max(0, $hdrW - 2)))) 'separator'))
 
     # --- Viewport (rows 4..H-2) ---
-    $vis = @(ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $W)
+    $vis = @(ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $contentW)
     $maxOffset = [Math]::Max(0, $vis.Count - $viewH)
     $offset = [Math]::Max(0, [Math]::Min([int]$State.ScrollOffset, $maxOffset))
     $endIdx = $vis.Count - $offset
@@ -74,9 +93,12 @@ function Get-GenAITuiFrame {
 
     for ($v = 0; $v -lt $viewH; $v++) {
         $idx = $startIdx + $v
-        if ($idx -ge $endIdx -or $idx -ge $vis.Count) { $rows.Add((& $colorRow (& $padRow '') 'Gray')); continue }
+        if ($idx -ge $endIdx -or $idx -ge $vis.Count) {
+            $rows.Add((& $composeRow $v (& $colorRow (& $padContent '') 'Gray')))
+            continue
+        }
         $row = $vis[$idx]
-        $plain = & $padRow ([string]$row.Text)
+        $plain = & $padContent ([string]$row.Text)
         if ($row.Segments) {
             $selS = -1; $selE = -1
             if ($selA) {
@@ -86,7 +108,8 @@ function Get-GenAITuiFrame {
                 $sEnd = if ($li -lt $selB.Line) { $rowEnd } elseif ($li -eq $selB.Line) { [Math]::Min($rowEnd, [int]$selB.Char) } else { $rowStart - 1 }
                 if ($li -ge $selA.Line -and $li -le $selB.Line -and $sEnd -gt $sStart) { $selS = $sStart - $rowStart; $selE = $sEnd - $rowStart }
             }
-            $rows.Add((Format-GenAISegmentRow -Segments $row.Segments -Width $W -ColorMap $colorMap -SelStart $selS -SelEnd $selE))
+            $contentColored = Format-GenAISegmentRow -Segments $row.Segments -Width $contentW -ColorMap $colorMap -SelStart $selS -SelEnd $selE
+            $rows.Add((& $composeRow $v $contentColored))
             continue
         }
         if ($selA) {
@@ -101,11 +124,11 @@ function Get-GenAITuiFrame {
                 $mid = $plain.Substring($ls, $le - $ls)
                 $post = $plain.Substring($le)
                 $code = $colorMap[[string]$row.Color]; if (-not $code) { $code = 37 }
-                $rows.Add("$e[" + $code + 'm' + $pre + "$e[7m" + $mid + "$e[27m" + $post + "$e[0m")
+                $rows.Add((& $composeRow $v ("$e[" + $code + 'm' + $pre + "$e[7m" + $mid + "$e[27m" + $post + "$e[0m")))
                 continue
             }
         }
-        $rows.Add((& $colorRow $plain ([string]$row.Color)))
+        $rows.Add((& $composeRow $v (& $colorRow $plain ([string]$row.Color))))
     }
 
     # --- Status row (H-1) ---
