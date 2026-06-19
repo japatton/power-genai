@@ -81,3 +81,62 @@ Describe 'TuiNative compile smoke' {
         }
     }
 }
+
+Describe 'Convert-GenAITuiEvent session panel' {
+    It 'maps Ctrl+S to SessionPanelFocus when the panel is visible and unfocused' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                SessionPanel = @{ Visible = $true; Focused = $false } }
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=83; Char=[char]0; Ctrl=$true } -State $st).Type | Should -Be 'SessionPanelFocus'
+        }
+    }
+    It 'maps Ctrl+S to SessionBlur when already focused' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                SessionPanel = @{ Visible = $true; Focused = $true } }
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=83; Char=[char]0; Ctrl=$true } -State $st).Type | Should -Be 'SessionBlur'
+        }
+    }
+    It 'routes arrows/Enter/Esc to Session actions only when focused' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                SessionPanel = @{ Visible = $true; Focused = $true } }
+            $up = Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=38; Char=[char]0; Ctrl=$false } -State $st
+            $up.Type | Should -Be 'SessionMove'; $up.Dir | Should -Be -1
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=40; Char=[char]0; Ctrl=$false } -State $st).Dir | Should -Be 1
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=13; Char=[char]13; Ctrl=$false } -State $st).Type | Should -Be 'SessionActivate'
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=27; Char=[char]27; Ctrl=$false } -State $st).Type | Should -Be 'SessionBlur'
+        }
+    }
+    It 'swallows other keys while the panel is focused' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                SessionPanel = @{ Visible = $true; Focused = $true } }
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=65; Char='a'; Ctrl=$false } -State $st).Type | Should -Be 'None'
+        }
+    }
+    It 'leaves keys untouched when no SessionPanel key is present (back-compat)' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} } }
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=83; Char='s'; Ctrl=$true } -State $st).Type | Should -Be 'EditorKey'
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=65; Char='a'; Ctrl=$false } -State $st).Type | Should -Be 'EditorKey'
+        }
+    }
+    It 'does not start a selection in the sidebar column and clamps Col to content width' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                SessionPanel = @{ Visible = $true; Focused = $false; Width = 28 } }
+            # content width = 100 - 28 - 1 = 71; a click at x=80 is in the sidebar -> None
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=80; MouseY=5; MouseButton=1; Moved=$false } -State $st).Type | Should -Be 'None'
+            # a click at x=10 is in content -> SelectStart with Col preserved
+            $a = Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=10; MouseY=5; MouseButton=1; Moved=$false } -State $st
+            $a.Type | Should -Be 'SelectStart'; $a.Col | Should -Be 10
+        }
+    }
+}
