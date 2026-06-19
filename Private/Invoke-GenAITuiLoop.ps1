@@ -56,12 +56,12 @@
     $emitLogo = { Show-GenAITuiLogo }
 
     $appendLine = {
-        param($Text, $Color)
+        param($Text, $Color, $Segments)
         if ($script:genAITuiSpinnerJob) {
             Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$script:genAITuiState.Height - 1) -Col 3
             $script:genAITuiSpinnerJob = $null
         }
-        Add-GenAITuiLine -State $script:genAITuiState -Text $Text -Color $Color
+        Add-GenAITuiLine -State $script:genAITuiState -Text $Text -Color $Color -Segments $Segments
         $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame (Get-GenAITuiFrame -State $script:genAITuiState)
     }
 

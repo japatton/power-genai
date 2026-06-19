@@ -95,4 +95,12 @@ Describe 'ConvertTo-GenAIStreamLine segments & tables' {
             ($r.Lines | ForEach-Object Text) -join '' | Should -Not -Match '┌'
         }
     }
+    It 'splits two adjacent tables (no blank line between) into two bordered blocks' {
+        InModuleScope PowerGenAI {
+            $txt = "| A | B |`n| --- | --- |`n| 1 | 2 |`n| C | D |`n| --- | --- |`n| 3 | 4 |`n`n"
+            $r = ConvertTo-GenAIStreamLine -State $null -Text $txt
+            $tops = @($r.Lines | Where-Object { $_.Text -match '^┌' })
+            $tops.Count | Should -Be 2   # two separate tables, two top borders
+        }
+    }
 }

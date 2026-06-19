@@ -15,7 +15,7 @@ function Invoke-GenAIChatTurn {
     .PARAMETER MaxHistoryTokens
         Approximate token budget for the outbound trim.
     .PARAMETER OnLine
-        Scriptblock invoked as & $OnLine $text $color for each display line (string, ConsoleColor name).
+        Scriptblock invoked as & $OnLine $text $color $segments for each display line (string, ConsoleColor name, optional segment array).
     .EXAMPLE
         $reply = Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens 12000 -OnLine { param($Text,$Color) Write-Host $Text -ForegroundColor $Color }
     .NOTES
@@ -58,10 +58,10 @@ function Invoke-GenAIChatTurn {
                     param($t)
                     $rc = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Text $t
                     $script:genAIStreamState = $rc.State
-                    foreach ($l in $rc.Lines) { & $OnLine $l.Text $l.Color }
+                    foreach ($l in $rc.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
                 }
                 $rEnd = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Flush
-                foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color }
+                foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
             } catch {
                 & $OnLine '(claude streaming unavailable, using a standard request)' 'DarkGray'
                 $aiText = $null
@@ -76,7 +76,9 @@ function Invoke-GenAIChatTurn {
             }
             $lineState = @{ Buf = ''; InCode = $false }
             $r = ConvertTo-GenAIStreamLine -State $lineState -Text ($aiText + "`n")
-            foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color }
+            foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
+            $rEnd = ConvertTo-GenAIStreamLine -State $r.State -Flush
+            foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
         }
         $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
         $script:genAIPendingAttachment = $null
@@ -93,10 +95,10 @@ function Invoke-GenAIChatTurn {
                 param($t)
                 $r = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Text $t
                 $script:genAIStreamState = $r.State
-                foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color }
+                foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
             }
             $rEnd = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Flush
-            foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color }
+            foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
             $streamed = $true
         } catch {
             & $OnLine '(streaming unavailable, using a standard request)' 'DarkGray'
@@ -119,7 +121,9 @@ function Invoke-GenAIChatTurn {
             if ($null -ne $response.usage) { $script:genAILastUsage = $response.usage }
             $lineState = @{ Buf = ''; InCode = $false }
             $r = ConvertTo-GenAIStreamLine -State $lineState -Text ($aiText + "`n")
-            foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color }
+            foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
+            $rEnd = ConvertTo-GenAIStreamLine -State $r.State -Flush
+            foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
         } else {
             & $OnLine 'No usable response from the gateway.' 'Red'
             return $null

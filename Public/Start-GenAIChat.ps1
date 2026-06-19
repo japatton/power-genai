@@ -186,8 +186,13 @@
         # --- AI PROCESSING (For standard text OR "Prompt" type commands) ---
         Write-Host "• " -ForegroundColor White -NoNewline
         $aiText = Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine {
-            param($Text, $Color)
-            Write-Host $Text -ForegroundColor $Color
+            param($Text, $Color, $Segments)
+            if ($Segments) {
+                foreach ($seg in @($Segments)) { Write-Host -NoNewline ([string]$seg.Text) -ForegroundColor ([string]$seg.Color) }
+                Write-Host ''
+            } else {
+                Write-Host $Text -ForegroundColor $Color
+            }
         }
         if ($null -ne $aiText -and $script:genAIShowTokens) {
             $usageLine = Format-GenAITokenUsage -Usage $script:genAILastUsage

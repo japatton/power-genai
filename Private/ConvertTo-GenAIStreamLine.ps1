@@ -54,7 +54,18 @@ function ConvertTo-GenAIStreamLine {
         $kind = if ($code -or $isFence) { 'None' } else { Test-GenAITableRow -Line $line }
 
         if ($tbl) {
-            if ($kind -eq 'Delimiter') { $tbl.Add($line); return @{ InCode = $code; Table = $tbl } }
+            if ($kind -eq 'Delimiter') {
+                if ($tbl.Count -ge 2 -and (Test-GenAITableRow -Line $tbl[$tbl.Count - 1]) -eq 'Pipe') {
+                    # A delimiter inside a confirmed table: the last buffered row begins a NEW table.
+                    $newHeader = $tbl[$tbl.Count - 1]
+                    $tbl.RemoveAt($tbl.Count - 1)
+                    & $renderTable $tbl
+                    $tbl = [System.Collections.Generic.List[string]]::new()
+                    $tbl.Add($newHeader); $tbl.Add($line)
+                    return @{ InCode = $code; Table = $tbl }
+                }
+                $tbl.Add($line); return @{ InCode = $code; Table = $tbl }
+            }
             if ($tbl.Count -ge 2 -and $kind -eq 'Pipe') { $tbl.Add($line); return @{ InCode = $code; Table = $tbl } }
             if ($tbl.Count -eq 1) { $code = & $emitNormal $tbl[0] $code; $tbl = $null }   # lone pipe -> ordinary text
             else { & $renderTable $tbl; $tbl = $null }                                     # confirmed table closes
