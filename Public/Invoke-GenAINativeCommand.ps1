@@ -40,5 +40,5 @@
 
 Register-GenAISlashCommand -Name 'run' -Description 'Run a native PowerShell command locally (e.g. /run Get-Date)' -Type 'Action' -Action {
     param($CommandInput)
-    Invoke-GenAINativeCommand -CommandLine $CommandInput
+    Invoke-GenAINativeCommand -CommandLine $CommandInput -WorkingDirectory $script:genAISessionWorkingDir
 }

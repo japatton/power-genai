@@ -22,3 +22,19 @@ Describe 'Invoke-GenAINativeCommand -WorkingDirectory' {
         }
     }
 }
+Describe '/run honors the active session working directory' {
+    It 'runs the /run action in $script:genAISessionWorkingDir and restores cwd' {
+        InModuleScope PowerGenAI {
+            $target = (Get-Item $TestDrive).FullName
+            $before = (Get-Location).Path
+            $script:genAISessionWorkingDir = $target
+            try {
+                $out = & $script:GenAISlashCommands['run'].Action '(Get-Location).Path'
+            } finally {
+                $script:genAISessionWorkingDir = $null
+            }
+            ([string]$out).TrimEnd('\') | Should -Be ($target.TrimEnd('\'))
+            (Get-Location).Path | Should -Be $before
+        }
+    }
+}
