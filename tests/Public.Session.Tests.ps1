@@ -113,6 +113,18 @@ Describe 'Set-GenAISession rename/rm' {
             (Import-GenAISession -Name 'ccc').Name | Should -Be 'ccc'
         }
     }
+    It 'renaming the ACTIVE session persists the LIVE conversation under the new name' {
+        InModuleScope PowerGenAI {
+            # aaa is the active session; put live turns not yet flushed to disk
+            $script:genAIChatHistory = @(@{ role = 'user'; content = 'live-turn' }, @{ role = 'assistant'; content = 'live-reply' })
+            Set-GenAISession -CommandInput 'rename aaa zzz'
+            $script:genAIActiveSession.Name | Should -Be 'zzz'
+            Import-GenAISession -Name 'aaa' | Should -BeNullOrEmpty
+            $restored = Import-GenAISession -Name 'zzz'
+            $restored | Should -Not -BeNullOrEmpty
+            @($restored.Messages | Where-Object { $_.content -eq 'live-turn' }).Count | Should -Be 1
+        }
+    }
     It 'removes a non-active session' {
         InModuleScope PowerGenAI {
             Set-GenAISession -CommandInput 'rm bbb'
@@ -133,6 +145,54 @@ Describe 'Set-GenAISession rename/rm' {
             Set-GenAISession -CommandInput 'rm aaa'   # would be the last
             @(Get-GenAISessionList).Count | Should -Be 1
             Should -Invoke Write-Host -ParameterFilter { $Object -match 'last|only|cannot' } -Times 1
+        }
+    }
+}
+
+Describe 'Switch-GenAISessionTo rehydrates role/provider' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sroot }
+            Mock Write-Host { }
+            Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
+            # Stub the loaders so no real role files / providers are required.
+            Mock Get-GenAIRole { @{ Name = $Name; Description = 'stub'; System = "system for $Name" } }
+            Mock Resolve-GenAIProvider { @{ Name = $Name; Kind = 'http' } }
+            $script:genAIChatHistory = @()
+            $script:genAIActiveModel = 'm0'
+            # Pre-seed live state with stale role/provider that must NOT leak through a switch.
+            $script:genAIActiveRole = @{ Name = 'stale-role'; System = 'stale' }
+            $script:genAIProvider = @{ Name = 'stale-prov'; Kind = 'http' }
+            $script:genAIActiveSession = $null
+        }
+    }
+    It 'restores the stored role and provider on switch' {
+        InModuleScope PowerGenAI {
+            $rec = New-GenAISessionRecord -Name 'withrp' -WorkingDir 'C:\x' -Model 'm1' -Role 'ops-analyst' -Provider 'ollama' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $script:genAIActiveRole.Name | Should -Be 'ops-analyst'
+            $script:genAIActiveRole.System | Should -Be 'system for ops-analyst'
+            $script:genAIProvider.Name | Should -Be 'ollama'
+        }
+    }
+    It 'clears role and provider when the session stored none' {
+        InModuleScope PowerGenAI {
+            $rec = New-GenAISessionRecord -Name 'norp' -WorkingDir 'C:\x' -Model 'm1' -Role '' -Provider '' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $script:genAIActiveRole | Should -BeNullOrEmpty
+            $script:genAIProvider | Should -BeNullOrEmpty
+        }
+    }
+    It 'survives a missing role/provider without aborting the switch' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIRole { throw 'no such role' }
+            Mock Resolve-GenAIProvider { throw 'no such provider' }
+            $rec = New-GenAISessionRecord -Name 'badrp' -WorkingDir 'C:\x' -Model 'm9' -Role 'ghost' -Provider 'ghost' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $script:genAIActiveSession.Name | Should -Be 'badrp'
+            $script:genAIActiveModel | Should -Be 'm9'
+            $script:genAIActiveRole | Should -BeNullOrEmpty
         }
     }
 }

@@ -68,7 +68,9 @@ function Set-GenAISession {
             $rp = $rest -split '\s+', 2
             if ($rp.Count -eq 1) { $old = $activeName; $new = ($rp[0]).Trim('"') } else { $old = ($rp[0]).Trim('"'); $new = ($rp[1]).Trim().Trim('"') }
             if ([string]::IsNullOrWhiteSpace($old) -or [string]::IsNullOrWhiteSpace($new)) { Write-Host "`n• Usage: /session rename [old] <new>`n" -ForegroundColor Yellow; return }
-            $rec = Import-GenAISession -Name $old
+            $isActiveRename = ($script:genAIActiveSession -and [string]$script:genAIActiveSession.Name -eq $old)
+            if ($isActiveRename) { Save-GenAIActiveSession }   # snapshot live -> on-disk old-name first
+            $rec = if ($isActiveRename) { $script:genAIActiveSession } else { Import-GenAISession -Name $old }
             if (-not $rec) { Write-Host ("`n• No session named '" + $old + "'.`n") -ForegroundColor Yellow; return }
             if (Import-GenAISession -Name $new) { Write-Host ("`n• A session named '" + $new + "' already exists.`n") -ForegroundColor Yellow; return }
             $root = Get-GenAISessionPath
@@ -77,7 +79,7 @@ function Set-GenAISession {
             Save-GenAISession -Session $rec        # writes the new-name folder
             $newDir = Join-Path $root (ConvertTo-GenAISessionSafeName -Name $new)
             if ((Test-Path -LiteralPath $oldDir) -and ($oldDir -ne $newDir)) { Remove-Item -LiteralPath $oldDir -Recurse -Force }
-            if ($script:genAIActiveSession -and [string]$script:genAIActiveSession.Name -eq $old) { $script:genAIActiveSession.Name = $new }
+            if ($isActiveRename) { $script:genAIActiveSession = $rec }   # live record now under the new name
             Write-Host ("`n• Renamed '" + $old + "' to '" + $new + "'.`n") -ForegroundColor Cyan
             return
         }
@@ -172,6 +174,19 @@ function Switch-GenAISessionTo {
     param([Parameter(Mandatory = $true)][hashtable]$Session)
     $script:genAIChatHistory = @($Session.Messages)
     if ([string]$Session.Model) { $script:genAIActiveModel = [string]$Session.Model }
+    if ([string]$Session.Role) {
+        try {
+            $role = Get-GenAIRole -Name ([string]$Session.Role)
+            $script:genAIActiveRole = @{ Name = $role.Name; System = $role.System }
+        } catch { $script:genAIActiveRole = $null }
+    } else {
+        $script:genAIActiveRole = $null
+    }
+    if ([string]$Session.Provider) {
+        try { $script:genAIProvider = Resolve-GenAIProvider -Name ([string]$Session.Provider) } catch { }
+    } else {
+        $script:genAIProvider = $null
+    }
     $script:genAISessionWorkingDir = [string]$Session.WorkingDir
     $Session.LastUsed = (Get-Date).ToString('o')
     $script:genAIActiveSession = $Session
