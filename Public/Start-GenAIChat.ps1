@@ -143,7 +143,7 @@
 
         # --- NATIVE POWERSHELL (! prefix runs a local command, never the AI) ---
         if ($userInput.StartsWith("!")) {
-            Invoke-GenAINativeCommand -CommandLine $userInput.Substring(1) | Out-Host
+            Invoke-GenAINativeCommand -CommandLine $userInput.Substring(1) -WorkingDirectory $script:genAISessionWorkingDir | Out-Host
             continue
         }
 

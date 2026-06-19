@@ -163,7 +163,7 @@
                             }
                         }
                         elseif ($userInput.StartsWith('!')) {
-                            $captured = @(Invoke-GenAINativeCommand -CommandLine $userInput.Substring(1) *>&1)
+                            $captured = @(Invoke-GenAINativeCommand -CommandLine $userInput.Substring(1) -WorkingDirectory $script:genAISessionWorkingDir *>&1)
                             foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $captured)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
                         }
                         elseif ($userInput.StartsWith('/') -or $userInput -eq '?') {
