@@ -18,19 +18,22 @@ the repaint loop. Degrades to nothing on machines without a battery.
 ## Non-goals
 
 - The static startup banner (a snapshot frozen at launch is not useful for a long-running shell).
-- Estimated time-remaining / wattage / health (Win32_Battery's runtime estimate is notoriously
-  unreliable; YAGNI).
+- Estimated time-remaining / wattage / health (the runtime estimate is unreliable; YAGNI).
 - A dedicated battery theme role / new theme colors (reuse existing semantic roles).
 - Cross-platform battery on Linux/macOS (target is Windows/IL5; absent battery degrades to nothing).
 - Per-turn or env-configurable throttle interval (fixed 30s is fine).
+- Per-battery breakdown (e.g. "tablet 40% / base 90%") — a single combined system figure is the goal.
 
 ## Decisions (resolved in brainstorm)
 
 1. **Live TUI header**, not the static banner.
 2. **Color by level**, reusing existing roles: `glyph-ok` (green) ≥40%, `notice-warn` (amber) 20–39%,
    `notice-error` (red) <20%. A `⚡ ` prefix when charging/on-AC.
-3. **30-second throttle** on the CIM probe (cached between probes).
+3. **30-second throttle** on the probe (cached between probes).
 4. **Dropped first** when the terminal is too narrow to fit the header line.
+5. **Combined system figure via Windows itself** — `[System.Windows.Forms.SystemInformation]::PowerStatus`
+   `.BatteryLifePercent`, which is the taskbar number already weighted across ALL batteries (correct on
+   the user's two-battery Surface Book 2). Not a manual per-instance combine.
 
 ## Architecture
 
@@ -38,17 +41,25 @@ Pure core + thin probe, matching the project's split. Header data flows
 `Get-GenAIBatteryStatus` (probe) → `Format-GenAIBattery` (pure) → `$State.Header.Battery*` →
 `Get-GenAITuiFrame` (pure render).
 
-### `Get-GenAIBatteryStatus` (Private, IO)
+### `Get-GenAIBatteryStatus` (Private, IO — thin, CI-untested)
 
 ```
 Get-GenAIBatteryStatus -> @{ Present = [bool]; Percent = [int]; Charging = [bool] }
 ```
-- Queries `Get-CimInstance -ClassName Win32_Battery` (local, read-only). Takes the first instance.
-- `Percent` = `EstimatedChargePercent`; `Charging` = `($_.BatteryStatus -ne 1)` (Win32_Battery
-  `BatteryStatus` 1 = "Discharging"; any other value means on AC / charging / fully-charged-on-AC).
-- No instance (desktop) → `@{ Present = $false; Percent = 0; Charging = $false }`.
-- Wrapped in `try/catch` (the class is absent on non-Windows / locked-down hosts) → `Present = $false`.
-  Never throws.
+- `Add-Type -AssemblyName System.Windows.Forms` (idempotent; no-op if already loaded), then read the
+  static `$ps = [System.Windows.Forms.SystemInformation]::PowerStatus`. This is the same combined,
+  capacity-weighted figure Windows shows in the taskbar, so **two batteries (Surface Book 2 tablet +
+  base) are aggregated by Windows** — no manual per-instance math.
+- `Present` = NOT `($ps.BatteryChargeStatus.HasFlag([System.Windows.Forms.BatteryChargeStatus]::NoSystemBattery))`.
+- `Percent` = `[int][Math]::Round([double]$ps.BatteryLifePercent * 100)` (the property is a 0.0–1.0
+  Single), clamped to `0..100`.
+- `Charging` = `($ps.PowerLineStatus -eq [System.Windows.Forms.PowerLineStatus]::Online)` (Online =
+  plugged in / on AC).
+- Wrapped in `try/catch` (assembly unavailable on non-Windows / Server Core / locked-down hosts) →
+  `@{ Present = $false; Percent = 0; Charging = $false }`. Never throws.
+- This function only reads a .NET static and maps it; it cannot be cleanly mocked, so — like
+  `Invoke-LatencyTest` — it is **intentionally CI-untested**. All display logic lives in the pure
+  `Format-GenAIBattery`, which IS tested.
 
 ### `Format-GenAIBattery` (Private, PURE)
 
@@ -102,8 +113,8 @@ exact prior `h2` string — byte-identical output.
 Pure + IO-via-mock, no network/host/real battery:
 - `Format-GenAIBattery`: charging+healthy → `⚡ 87%` / `glyph-ok`; 23% → `notice-warn`; 8% →
   `notice-error`; charging+8% → `⚡ 8%` / `notice-error`; not present → empty text+role; clamps >100/<0.
-- `Get-GenAIBatteryStatus`: mock `Get-CimInstance` returning a battery (status 1 → not charging; status
-  2 → charging) → parsed fields; mock returning nothing → `Present=$false`; mock throwing → `Present=$false`.
+- `Get-GenAIBatteryStatus` is NOT unit-tested (reads a .NET static that can't be mocked; see above) —
+  its mapping is trivial and the display logic it feeds is covered by `Format-GenAIBattery`.
 - `Get-GenAITuiFrame`: with `Header.BatteryText`/`BatteryRole` set, `h2` contains the battery text AND
   the level-role SGR; with the keys absent, `h2` is byte-identical to today (regression); battery is
   dropped (not the model info) at a width too narrow to fit both.
@@ -116,7 +127,13 @@ full suite).
 
 ## Risks & mitigations
 
-- **CIM latency on every repaint** → 30s throttle + cache; repaint-per-keystroke reuses the cached value.
+- **Probe latency on every repaint** → 30s throttle + cache; repaint-per-keystroke reuses the cached value.
+- **`System.Windows.Forms` availability** → present in the Windows Desktop runtime that pwsh 7 references
+  on Windows (the user's target). `Add-Type` is wrapped in `try/catch`; on any host where it fails
+  (non-Windows, Server Core) the probe returns `Present=$false` and nothing renders.
+- **Two-battery aggregation** → delegated to Windows (`PowerStatus.BatteryLifePercent`), so the Surface
+  Book 2's tablet + base batteries are combined exactly as the OS reports them; no fragile per-instance
+  capacity math.
 - **Emoji/double-width `⚡`** misaligning the fixed-width header → battery sits at the end of the line and
   is dropped first on truncation, so any width miscount can only eat trailing padding, never the model
   info. (If it proves problematic on a host, the glyph is a single literal easy to change.)
@@ -127,8 +144,8 @@ full suite).
 ## Deploy boundary
 
 All changes are `Private/` (two new helpers + edits to `Update-GenAITuiHeader`, `Get-GenAITuiFrame`,
-`Invoke-GenAITuiLoop`) — ships to IL5. `Win32_Battery` is a local, read-only CIM query; no network, no
-code execution. `docs/`/`tests/` stay dev-only.
+`Invoke-GenAITuiLoop`) — ships to IL5. `SystemInformation.PowerStatus` is a local, read-only OS query
+via an in-box .NET assembly; no network, no code execution. `docs/`/`tests/` stay dev-only.
 
 ## Out of scope / future
 
