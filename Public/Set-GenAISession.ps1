@@ -40,6 +40,7 @@ function Set-GenAISession {
         'panel' {
             if ($script:genAITuiState -and $script:genAITuiState.SessionPanel) {
                 $script:genAITuiState.SessionPanel.Visible = -not [bool]$script:genAITuiState.SessionPanel.Visible
+                if (-not $script:genAITuiState.SessionPanel.Visible) { $script:genAITuiState.SessionPanel.Focused = $false }
                 $script:genAITuiForceRepaint = $true
                 $word = if ($script:genAITuiState.SessionPanel.Visible) { 'shown' } else { 'hidden' }
                 Write-Host ("`n• Session panel " + $word + ".`n") -ForegroundColor Cyan

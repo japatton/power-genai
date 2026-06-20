@@ -215,4 +215,13 @@ Describe 'Set-GenAISession panel subcommand' {
             { Set-GenAISession -CommandInput 'panel' 6>$null } | Should -Not -Throw
         }
     }
+    It 'clears panel focus when hiding the panel' {
+        InModuleScope PowerGenAI {
+            $script:genAITuiState = @{ SessionPanel = @{ Visible = $true; Focused = $true } }
+            $script:genAITuiForceRepaint = $false
+            Set-GenAISession -CommandInput 'panel' 6>$null   # hide
+            $script:genAITuiState.SessionPanel.Visible | Should -BeFalse
+            $script:genAITuiState.SessionPanel.Focused | Should -BeFalse
+        }
+    }
 }

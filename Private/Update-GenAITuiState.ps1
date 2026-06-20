@@ -259,12 +259,6 @@ function Update-GenAITuiState {
                 $State.SessionPanel.Focused = $false
             }
         }
-        'SessionPanelToggle' {
-            if ($State.SessionPanel) {
-                $State.SessionPanel.Visible = -not [bool]$State.SessionPanel.Visible
-                if (-not [bool]$State.SessionPanel.Visible) { $State.SessionPanel.Focused = $false }
-            }
-        }
         'Resize' {
             $State.Width = [int]$Action.Width
             $State.Height = [int]$Action.Height
