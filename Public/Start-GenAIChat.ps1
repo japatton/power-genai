@@ -72,7 +72,6 @@
     # Commands that run UNCAPTURED in the TUI so their progressive output streams live via
     # Write-GenAIOutput and their inline Read-GenAIPrompt prompts render in place.
     $script:genAIInteractiveCommands = @('buildfeature')
-    $script:genAICurrentConversation = $null   # /save and /load set it; /rename uses it
     $script:genAIVimEnabled = (Test-GenAITruthy -Value $env:POWERGENAI_VIMODE)   # /vimode toggles it
 
     # Session state - initialized BEFORE the TUI loop so the TUI (which reads genAIInputHistory /
@@ -94,6 +93,14 @@
     $script:genAIShowTokens = $false    # /tokens toggles per-reply token usage display
     $script:genAILastUsage = $null
     $script:genAISessionUsage = @{ Turns = 0; prompt_tokens = 0; completion_tokens = 0; total_tokens = 0 }  # /usage, /cost ledger
+
+    # One-time: migrate any legacy saved conversations into the session registry (idempotent;
+    # renames conversations\ -> conversations.migrated\). Runs before session activation so migrated
+    # sessions appear in the picker / most-recent resume.
+    $migratedCount = Invoke-GenAIConversationMigration -WorkingDir (Get-Location).Path
+    if ($migratedCount -gt 0) {
+        Write-Host ("* Migrated " + $migratedCount + " saved conversation(s) into sessions.") -ForegroundColor DarkGray
+    }
 
     # Activate a session. With a real TUI console and >=1 session, show the launch picker
     # (resume / new / quit), most-recent preselected; otherwise resume the most-recent or create a
