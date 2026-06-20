@@ -165,6 +165,7 @@
                 Write-Host ("  !<cmd>".PadRight(17) + ": Run a native PowerShell command (also /run)") -ForegroundColor Gray
                 foreach ($key in $script:GenAISlashCommands.Keys | Sort-Object) {
                     $info = $script:GenAISlashCommands[$key]
+                    if ($info.Deprecated) { continue }
                     $tag  = if ($info.Type -eq "Prompt") { "[AI]" } else { "[cmd]" }
                     Write-Host ("  /$key".PadRight(17) + ": " + $info.Description + " " + $tag) -ForegroundColor Gray
                 }

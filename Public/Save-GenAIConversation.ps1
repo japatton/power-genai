@@ -67,7 +67,8 @@
     }
 }
 
-Register-GenAISlashCommand -Name 'save' -Description 'Save the current conversation (e.g. /save mychat)' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name 'save' -Description 'Save the current conversation (e.g. /save mychat)' -Type 'Action' -Deprecated -Action {
     param($CommandInput)
+    Write-Host "`n• /save is deprecated - use /session new <name>; sessions persist automatically.`n" -ForegroundColor Yellow
     Save-GenAIConversation -CommandInput $CommandInput
 }

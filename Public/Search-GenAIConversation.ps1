@@ -56,7 +56,8 @@ function Search-GenAIConversation {
     Write-Host "`n  Load one with /load <name>`n" -ForegroundColor DarkGray
 }
 
-Register-GenAISlashCommand -Name 'history' -Description 'List or search saved conversations (/history [text])' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name 'history' -Description 'List or search saved conversations (/history [text])' -Type 'Action' -Deprecated -Action {
     param($CommandInput)
+    Write-Host "`n• /history is deprecated - sessions are the primary store; see /session list.`n" -ForegroundColor Yellow
     Search-GenAIConversation -CommandInput $CommandInput
 }

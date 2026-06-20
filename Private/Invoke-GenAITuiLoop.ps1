@@ -130,7 +130,7 @@
             $cmdMeta = @{}
             foreach ($k in $script:GenAISlashCommands.Keys) {
                 $info = $script:GenAISlashCommands[$k]
-                $cmdMeta[[string]$k] = @{ Description = [string]$info.Description; Type = [string]$info.Type }
+                $cmdMeta[[string]$k] = @{ Description = [string]$info.Description; Type = [string]$info.Type; Deprecated = [bool]$info.Deprecated }
             }
             $ctx = @{ History = @($script:genAIInputHistory); CommandNames = @($script:GenAISlashCommands.Keys); CommandMeta = $cmdMeta; Cwd = (Get-Location).Path }
             $action = Convert-GenAITuiEvent -RawEvent $ev -State $state
@@ -190,6 +190,7 @@
                                 Add-GenAITuiLine -State $state -Text '  /help ?   /exit /quit   !<cmd> native   /classic line mode' -Color 'text'
                                 foreach ($key in ($script:GenAISlashCommands.Keys | Sort-Object)) {
                                     $info = $script:GenAISlashCommands[$key]
+                                    if ($info.Deprecated) { continue }
                                     $tag = if ($info.Type -eq 'Prompt') { '[AI]' } else { '[cmd]' }
                                     Add-GenAITuiLine -State $state -Text ('  /' + $key.PadRight(16) + ' ' + $info.Description + ' ' + $tag) -Color 'text'
                                 }
