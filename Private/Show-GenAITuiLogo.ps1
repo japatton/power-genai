@@ -1,7 +1,7 @@
 ﻿function Show-GenAITuiLogo {
     <#
     .SYNOPSIS
-        Re-emits the cached sixel mascot at the top-left of the TUI header (when a logo region is reserved).
+        Re-emits the cached sixel mascot inside the framed header's inner logo box (when a logo region is reserved).
     .DESCRIPTION
         The robot is drawn as pixels that get cleared whenever the cells under it are repainted.
         Both the main loop (after a header-changing render) and Write-GenAIOutput (after streaming

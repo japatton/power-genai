@@ -49,6 +49,16 @@ Describe 'Update-GenAITuiHeader' {
             } finally { $script:genAIProvider = $null }
         }
     }
+    It 'sets the header clock to HH:mm' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIBatteryStatus { @{ Present = $false; Percent = 0; Charging = $false } }
+            $script:genAIActiveModel = 'm'; $script:genAIStreamEnabled = $true
+            $script:genAIJsonModeSupported = $null; $script:genAIChatHistory = @()
+            $st = @{ Header = @{ Version=''; Model=''; Turns=0; Tokens=0; StreamOn=$false; JsonMode='?'; LastTurnSeconds=$null; BatteryText=''; BatteryRole=''; Clock='' } }
+            Update-GenAITuiHeader -State $st
+            $st.Header.Clock | Should -Match '^\d{2}:\d{2}$'
+        }
+    }
 }
 
 Describe 'Update-GenAITuiHeader battery' {
