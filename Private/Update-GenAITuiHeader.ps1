@@ -27,4 +27,14 @@ function Update-GenAITuiHeader {
     $State.Header.JsonMode = if ($null -eq $script:genAIJsonModeSupported) { '?' }
         elseif ($script:genAIJsonModeSupported) { 'on' } else { 'off' }
     $State.Header.Turns = [int]([Math]::Floor(@($script:genAIChatHistory).Count / 2))
+
+    # Battery: re-probe at most every 30s (the probe is comparatively slow); reuse the cache otherwise.
+    $now = Get-Date
+    if (-not $script:genAIBatteryProbe -or -not $script:genAIBatteryProbe.At -or (($now - $script:genAIBatteryProbe.At).TotalSeconds -ge 30)) {
+        $script:genAIBatteryProbe = @{ At = $now; Status = (Get-GenAIBatteryStatus) }
+    }
+    $s = $script:genAIBatteryProbe.Status
+    $batt = Format-GenAIBattery -Percent ([int]$s.Percent) -Charging ([bool]$s.Charging) -Present ([bool]$s.Present)
+    $State.Header.BatteryText = [string]$batt.Text
+    $State.Header.BatteryRole = [string]$batt.Role
 }
