@@ -5,7 +5,7 @@ function ConvertTo-GenAIMarkdownTranscript {
     .DESCRIPTION
         YAML frontmatter (exported/provider/model/turns) then '## User' / '## Assistant' /
         '## System' sections in message order. For documentation, tickets, and evidence -
-        /save remains the machine-resumable format.
+        sessions are the machine-resumable store.
     .PARAMETER Messages
         The history array (@{ role; content }).
     .PARAMETER Model
