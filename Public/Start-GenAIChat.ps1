@@ -233,6 +233,7 @@
             $usageLine = Format-GenAITokenUsage -Usage $script:genAILastUsage
             if ($usageLine) { Write-Host ("  " + $usageLine) -ForegroundColor DarkGray }
         }
+        Save-GenAIActiveSession   # crash-safety: persist after each turn
     }
 
     # Persist the active session on a normal classic exit (/exit, /quit). No-op when no session.

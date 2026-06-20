@@ -230,6 +230,7 @@
                                         if ($script:genAILastUsage -and $script:genAILastUsage.total_tokens) {
                                             $state.Header.Tokens = [int]$state.Header.Tokens + [int]$script:genAILastUsage.total_tokens
                                         }
+                                        Save-GenAIActiveSession   # crash-safety: persist after each turn
                                     }
                                 }
                                 else {
@@ -270,6 +271,7 @@
                             if ($script:genAILastUsage -and $script:genAILastUsage.total_tokens) {
                                 $state.Header.Tokens = [int]$state.Header.Tokens + [int]$script:genAILastUsage.total_tokens
                             }
+                            Save-GenAIActiveSession   # crash-safety: persist after each turn
                         }
                     }
                 }
