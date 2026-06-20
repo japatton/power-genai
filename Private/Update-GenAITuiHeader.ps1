@@ -6,7 +6,8 @@ function Update-GenAITuiHeader {
         Called by the TUI loop before each render so /model and /stream changes show
         immediately. JsonMode maps the cached probe tri-state ($null -> '?', $true -> 'on',
         $false -> 'off') and NEVER triggers a probe. Tokens and LastTurnSeconds are loop-owned
-        and not touched here.
+        and not touched here. Also refreshes BatteryText/BatteryRole from a 30s-throttled
+        Get-GenAIBatteryStatus probe (no-op-safe when no battery).
     .PARAMETER State
         The TUI state hashtable (mutates State.Header).
     .EXAMPLE
@@ -27,4 +28,14 @@ function Update-GenAITuiHeader {
     $State.Header.JsonMode = if ($null -eq $script:genAIJsonModeSupported) { '?' }
         elseif ($script:genAIJsonModeSupported) { 'on' } else { 'off' }
     $State.Header.Turns = [int]([Math]::Floor(@($script:genAIChatHistory).Count / 2))
+
+    # Battery: re-probe at most every 30s (the probe is comparatively slow); reuse the cache otherwise.
+    $now = Get-Date
+    if (-not $script:genAIBatteryProbe -or -not $script:genAIBatteryProbe.At -or (($now - $script:genAIBatteryProbe.At).TotalSeconds -ge 30)) {
+        $script:genAIBatteryProbe = @{ At = $now; Status = (Get-GenAIBatteryStatus) }
+    }
+    $s = $script:genAIBatteryProbe.Status
+    $batt = Format-GenAIBattery -Percent ([int]$s.Percent) -Charging ([bool]$s.Charging) -Present ([bool]$s.Present)
+    $State.Header.BatteryText = [string]$batt.Text
+    $State.Header.BatteryRole = [string]$batt.Role
 }
