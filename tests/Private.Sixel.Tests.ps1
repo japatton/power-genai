@@ -47,9 +47,9 @@ Describe 'Get-GenAITuiLogo' {
             $e = [char]27
             $script:genAITuiLogoSixel = $null
             $logo = Get-GenAITuiLogo
-            $logo.Cols | Should -Be 13
+            $logo.Cols | Should -Be 11
             $logo.Sixel.StartsWith($e + 'P0;1;0q') | Should -BeTrue
-            $logo.Sixel | Should -Match ([regex]::Escape('"1;1;96;56'))
+            $logo.Sixel | Should -Match ([regex]::Escape('"1;1;72;42'))
             ([regex]::Matches($logo.Sixel, '#\d;2;')).Count | Should -Be 3
             $logo.Sixel.EndsWith($e + '\') | Should -BeTrue
             (Get-GenAITuiLogo).Sixel | Should -Be $logo.Sixel   # cached: same string

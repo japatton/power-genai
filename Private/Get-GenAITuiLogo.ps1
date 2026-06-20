@@ -27,9 +27,9 @@ function Get-GenAITuiLogo {
     .DESCRIPTION
         The canonical v5 pixel-art bitmap (24x14, three colors: chassis red, LED cyan, eye-glow
         teal) lives here as source literals - no asset file. Encoded once per session via
-        ConvertTo-GenAISixel at Scale 4 (96x56 px, fits the 3-row header) and cached in
-        $script:genAITuiLogoSixel. Cols (13) is the header column reservation (96 px / ~8 px
-        cells + margin).
+        ConvertTo-GenAISixel at Scale 3 (72x42 px, fits the panel's 2-row inner logo box) and cached
+        in $script:genAITuiLogoSixel. Cols (11) is the inner-box column reservation (~72 px / ~8 px
+        cells + box borders).
     .EXAMPLE
         $logo = Get-GenAITuiLogo
     .NOTES
@@ -39,7 +39,8 @@ function Get-GenAITuiLogo {
     param()
 
     if (-not $script:genAITuiLogoSixel) {
-        $script:genAITuiLogoSixel = ConvertTo-GenAISixel -Bitmap $script:GenAITuiLogoBitmap -Palette $script:GenAITuiLogoPalette -Scale 4
+        # Scale 3 (72x42 px) fits the panel's 2-row inner logo box (down from the old 3-row Scale 4).
+        $script:genAITuiLogoSixel = ConvertTo-GenAISixel -Bitmap $script:GenAITuiLogoBitmap -Palette $script:GenAITuiLogoPalette -Scale 3
     }
-    return @{ Sixel = $script:genAITuiLogoSixel; Cols = 13 }
+    return @{ Sixel = $script:genAITuiLogoSixel; Cols = 11 }
 }

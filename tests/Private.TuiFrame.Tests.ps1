@@ -139,7 +139,7 @@ Describe 'Get-GenAITuiFrame' {
     It 'reserves the inner logo box in the header panel when LogoCols is set' {
         InModuleScope PowerGenAI {
             $script:st.Width = 80
-            $script:st.Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null; LogoCols = 13 }
+            $script:st.Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null; LogoCols = 11 }
             $f = Get-GenAITuiFrame -State $script:st
             $esc = [char]27
             # All 6 header rows stay padded to the full width.

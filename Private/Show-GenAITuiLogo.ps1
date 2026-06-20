@@ -1,4 +1,4 @@
-function Show-GenAITuiLogo {
+﻿function Show-GenAITuiLogo {
     <#
     .SYNOPSIS
         Re-emits the cached sixel mascot at the top-left of the TUI header (when a logo region is reserved).
@@ -16,6 +16,8 @@ function Show-GenAITuiLogo {
     param()
     if ($script:genAITuiState -and $script:genAITuiState.Header -and [int]$script:genAITuiState.Header.LogoCols -gt 0) {
         $logo = Get-GenAITuiLogo
-        try { [Console]::Write([char]27 + '[1;1H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
+        # The inner logo box top border is panel row 2, so the logo content begins at screen row 3,
+        # column 4 (outer '│' col1, gutter col2, inner '│' col3, first content cell col4).
+        try { [Console]::Write([char]27 + '[3;4H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
     }
 }
