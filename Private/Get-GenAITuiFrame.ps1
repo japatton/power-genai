@@ -22,7 +22,7 @@ function Get-GenAITuiFrame {
     $e = [char]27
     $W = [Math]::Max(20, [int]$State.Width)
     $H = [Math]::Max(8, [int]$State.Height)
-    $viewH = $H - 5
+    $viewH = $H - (Get-GenAITuiHeaderHeight) - 2
 
     $colorMap = if ($State.ColorMap) { $State.ColorMap } else { Get-GenAIThemeColorMap -Theme (Resolve-GenAITheme -Name 'default') -TrueColor:$false }
     $padRow = { param([string]$t) if ($t.Length -gt $W) { $t.Substring(0, $W) } else { $t.PadRight($W) } }
@@ -52,43 +52,13 @@ function Get-GenAITuiFrame {
 
     $rows = [System.Collections.Generic.List[string]]::new()
 
-    # --- Header (rows 1-3) ---
+    # --- Header (rows 1..6): framed panel (bordered logo + titlebar clock + info) ---
     $hdr = $State.Header
     $logoCols = 0
     if ($hdr.LogoCols) { $logoCols = [Math]::Max(0, [Math]::Min([int]$hdr.LogoCols, $W - 20)) }
-    $hdrW = $W - $logoCols
-    $padHdr = { param([string]$t)
-        $t = if ($t.Length -gt $hdrW) { $t.Substring(0, $hdrW) } else { $t.PadRight($hdrW) }
-        (' ' * $logoCols) + $t
+    foreach ($r in (Format-GenAITuiHeaderPanel -Header $hdr -Width $W -ColorMap $colorMap -LogoCols $logoCols)) {
+        $rows.Add($r)
     }
-    $h1 = & $padHdr ("  PowerGenAI v" + $hdr.Version + "   PgUp/PgDn scroll  drag+Ctrl+C copy  /classic  /exit")
-    $rows.Add((& $colorRow $h1 'header-title'))
-    $streamTxt = if ($hdr.StreamOn) { 'on' } else { 'off' }
-    $jsonTxt = [string]$hdr.JsonMode
-    if ([string]::IsNullOrEmpty($jsonTxt)) { $jsonTxt = '?' }
-    $tok = ''; if ([int]$hdr.Tokens -gt 0) { $tok = "   tokens " + $hdr.Tokens }
-    $last = ''
-    if ($null -ne $hdr.LastTurnSeconds) { $last = "   last " + ([Math]::Floor([double]$hdr.LastTurnSeconds * 10 + 0.5) / 10) + "s" }
-    $h2meta = "  Model: " + $hdr.Model + "   STREAM " + $streamTxt + "   JSON " + $jsonTxt + "   turns " + $hdr.Turns + $tok + $last
-    $battText = [string]$hdr.BatteryText
-    if ([string]::IsNullOrEmpty($battText) -or (($h2meta.Length + 3 + $battText.Length) -gt $hdrW)) {
-        # No battery, or it won't fit: render exactly as before (model info wins; truncate/pad to hdrW).
-        $rows.Add((& $colorRow (& $padHdr $h2meta) 'header-meta'))
-    } else {
-        # Battery fits: meta stays header-meta, the trailing battery span takes its level role.
-        $battRole = [string]$hdr.BatteryRole
-        $visible = ($h2meta + '   ' + $battText).PadRight($hdrW)
-        $cut = $h2meta.Length + 3
-        $metaPart = $visible.Substring(0, $cut)
-        $battPart = $visible.Substring($cut, $battText.Length)
-        $tailPart = $visible.Substring($cut + $battText.Length)
-        $metaCode = $colorMap['header-meta']; if (-not $metaCode) { $metaCode = 37 }
-        $battCode = $colorMap[$battRole]; if (-not $battCode) { $battCode = $metaCode }
-        $rows.Add((' ' * $logoCols) + "$e[" + $metaCode + 'm' + $metaPart + "$e[0m" + "$e[" + $battCode + 'm' + $battPart + "$e[0m" + "$e[" + $metaCode + 'm' + $tailPart + "$e[0m")
-    }
-    # The separator carries the same 2-space indent as the text rows above so the rule lines
-    # up under the wordmark/model instead of starting two columns to their left.
-    $rows.Add((& $colorRow (& $padHdr ('  ' + ('-' * [Math]::Max(0, $hdrW - 2)))) 'separator'))
 
     # --- Viewport (rows 4..H-2) ---
     $vis = @(ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $contentW)
