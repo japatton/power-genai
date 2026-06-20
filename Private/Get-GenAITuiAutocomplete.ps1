@@ -18,8 +18,10 @@ function Get-GenAITuiAutocomplete {
     .PARAMETER Buffer
         The current input line buffer.
     .PARAMETER CommandMeta
-        Hashtable keyed by command name (without leading '/') -> @{ Description = string; Type = string }.
-        Typically built from $script:GenAISlashCommands by the TUI loop.
+        Hashtable keyed by command name (without leading '/') -> @{ Description = string; Type = string;
+        Deprecated = bool (optional) }. Commands whose Deprecated flag is set are filtered out of the
+        candidate list (they still run when typed in full). Typically built from $script:GenAISlashCommands
+        by the TUI loop.
     .EXAMPLE
         Get-GenAITuiAutocomplete -Buffer '/mod' -CommandMeta @{ model = @{ Description = 'Switch model'; Type = 'Action' } }
     .NOTES
