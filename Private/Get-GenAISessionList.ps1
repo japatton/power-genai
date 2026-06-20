@@ -4,7 +4,9 @@ function Get-GenAISessionList {
         Enumerates all session records, sorted pinned-first then most-recently-used.
     .DESCRIPTION
         Reads each <Root>\<name>\session.json via Import-GenAISession (skipping corrupt ones) and
-        returns the records sorted by Pinned (desc) then LastUsed (desc). -Root defaults to
+        returns the records sorted by Pinned (desc) then LastUsed (desc). LastUsed is sorted by its
+        parsed [datetime] value (ISO 8601 round-trip), with missing/unparseable timestamps treated as
+        oldest, so a bad value never throws or sorts ahead of a real date. -Root defaults to
         Get-GenAISessionPath. Never crawls outside the registry.
     .PARAMETER Root
         Registry root (for tests); defaults to Get-GenAISessionPath.
