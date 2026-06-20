@@ -6,7 +6,8 @@ function Update-GenAITuiHeader {
         Called by the TUI loop before each render so /model and /stream changes show
         immediately. JsonMode maps the cached probe tri-state ($null -> '?', $true -> 'on',
         $false -> 'off') and NEVER triggers a probe. Tokens and LastTurnSeconds are loop-owned
-        and not touched here.
+        and not touched here. Also refreshes BatteryText/BatteryRole from a 30s-throttled
+        Get-GenAIBatteryStatus probe (no-op-safe when no battery).
     .PARAMETER State
         The TUI state hashtable (mutates State.Header).
     .EXAMPLE
