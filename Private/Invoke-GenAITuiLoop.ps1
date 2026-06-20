@@ -84,7 +84,7 @@
                 for ($i = 0; $i -lt $plainRows.Count; $i++) {
                     $text = $plainRows[$i]
                     $col = 1
-                    if ($logoCols -gt 0 -and $i -le 2) {
+                    if ($logoCols -gt 0 -and $i -ge 2 -and $i -le 3) {
                         $text = if ($text.Length -gt $logoCols) { $text.Substring($logoCols) } else { '' }
                         $col = $logoCols + 1
                     }
