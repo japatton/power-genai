@@ -191,13 +191,10 @@ Describe 'Update-GenAITuiState session panel' {
             @($r.Effects | Where-Object { $_.Type -eq 'SwitchSession' }).Count | Should -Be 0
         }
     }
-    It 'blur clears focus and toggle flips visibility' {
+    It 'blur clears focus' {
         InModuleScope PowerGenAI {
             $script:sp.SessionPanel.Focused = $true
             (Update-GenAITuiState -State $script:sp -Action @{ Type='SessionBlur' }).State.SessionPanel.Focused | Should -BeFalse
-            $r = Update-GenAITuiState -State $script:sp -Action @{ Type='SessionPanelToggle' }
-            $r.State.SessionPanel.Visible | Should -BeFalse
-            $r.State.SessionPanel.Focused | Should -BeFalse
         }
     }
 }

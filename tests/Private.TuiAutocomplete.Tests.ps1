@@ -295,3 +295,18 @@ Describe 'Autocomplete dropdown rendering in the frame' {
         }
     }
 }
+
+Describe 'Get-GenAITuiAutocomplete deprecated filter' {
+    It 'omits deprecated commands from the candidate list' {
+        InModuleScope PowerGenAI {
+            $meta = @{
+                save  = @{ Description = 'Save'; Type = 'Action'; Deprecated = $true }
+                model = @{ Description = 'Model'; Type = 'Action' }
+            }
+            $r = Get-GenAITuiAutocomplete -Buffer '/' -CommandMeta $meta
+            $names = @($r.Candidates | ForEach-Object { $_.Name })
+            $names | Should -Not -Contain 'save'
+            $names | Should -Contain 'model'
+        }
+    }
+}

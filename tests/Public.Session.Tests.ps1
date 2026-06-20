@@ -197,6 +197,21 @@ Describe 'Switch-GenAISessionTo rehydrates role/provider' {
     }
 }
 
+Describe 'Set-GenAISession new single-save' {
+    It 'saves the new record exactly once (no redundant pre-switch save)' {
+        InModuleScope PowerGenAI {
+            $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sroot }
+            Mock Import-GenAIProjectContext { @{ Context = '' } }   # Switch reloads POWERGENAI.md; stub it
+            $script:genAIActiveSession = $null                       # no current session -> Save-GenAIActiveSession no-ops
+            $script:genAIChatHistory = @()
+            Mock Save-GenAISession { $script:__c++ }
+            $script:__c = 0
+            Set-GenAISession -CommandInput 'new proj C:\' 6>$null
+            $script:__c | Should -Be 1
+        }
+    }
+}
 Describe 'Set-GenAISession panel subcommand' {
     It 'toggles SessionPanel.Visible and requests a repaint when the TUI is live' {
         InModuleScope PowerGenAI {
@@ -213,6 +228,15 @@ Describe 'Set-GenAISession panel subcommand' {
         InModuleScope PowerGenAI {
             $script:genAITuiState = $null
             { Set-GenAISession -CommandInput 'panel' 6>$null } | Should -Not -Throw
+        }
+    }
+    It 'clears panel focus when hiding the panel' {
+        InModuleScope PowerGenAI {
+            $script:genAITuiState = @{ SessionPanel = @{ Visible = $true; Focused = $true } }
+            $script:genAITuiForceRepaint = $false
+            Set-GenAISession -CommandInput 'panel' 6>$null   # hide
+            $script:genAITuiState.SessionPanel.Visible | Should -BeFalse
+            $script:genAITuiState.SessionPanel.Focused | Should -BeFalse
         }
     }
 }

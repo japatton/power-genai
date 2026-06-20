@@ -24,5 +24,10 @@ function Get-GenAISessionList {
             if ($r) { $recs.Add($r) }
         }
     }
-    @($recs | Sort-Object @{ Expression = { [bool]$_.Pinned }; Descending = $true }, @{ Expression = { [string]$_.LastUsed }; Descending = $true })
+    $sortKey = {
+        $v = [string]$_.LastUsed
+        try { [datetime]::Parse($v, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind) }
+        catch { [datetime]::MinValue }
+    }
+    @($recs | Sort-Object @{ Expression = { [bool]$_.Pinned }; Descending = $true }, @{ Expression = $sortKey; Descending = $true })
 }

@@ -54,7 +54,8 @@
     Write-Host ("`n• Renamed to '" + $newToken + "'.`n") -ForegroundColor Green
 }
 
-Register-GenAISlashCommand -Name 'rename' -Description 'Rename the current saved conversation (/rename <newname>)' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name 'rename' -Description 'Rename the current saved conversation (/rename <newname>)' -Type 'Action' -Deprecated -Action {
     param($CommandInput)
+    Write-Host "`n• /rename is deprecated - use /session rename [old] <new>.`n" -ForegroundColor Yellow
     Rename-GenAIConversation -CommandInput $CommandInput
 }

@@ -24,9 +24,14 @@ Describe 'Get-GenAITuiContentWidth' {
             Get-GenAITuiContentWidth -State @{ Width = 49; SessionPanel = @{ Visible = $true; Width = 28 } } | Should -Be 49
         }
     }
-    It 'defaults panel width to 28 when zero/missing' {
+    It 'treats a zero/missing panel width as no split (full width)' {
         InModuleScope PowerGenAI {
-            Get-GenAITuiContentWidth -State @{ Width = 100; SessionPanel = @{ Visible = $true; Width = 0 } } | Should -Be 71
+            Get-GenAITuiContentWidth -State @{ Width = 100; SessionPanel = @{ Visible = $true; Width = 0 } } | Should -Be 100
+        }
+    }
+    It 'reserves columns at the exact 50-column boundary' {
+        InModuleScope PowerGenAI {
+            Get-GenAITuiContentWidth -State @{ Width = 50; SessionPanel = @{ Visible = $true; Width = 28 } } | Should -Be 21
         }
     }
     It 'never returns less than 20 baseline for tiny widths' {

@@ -21,4 +21,17 @@ Describe 'Get-GenAISessionList' {
             $list[2].Name | Should -Be 'old'
         }
     }
+    It 'sorts a record with a missing/garbage LastUsed to the bottom without throwing' {
+        InModuleScope PowerGenAI {
+            $root = Join-Path $TestDrive 'H'
+            Save-GenAISession -Root $root -Session (New-GenAISessionRecord -Name 'recent' -WorkingDir 'C:\a' -Model 'm' -Now '2026-06-15T00:00:00')
+            $bad = New-GenAISessionRecord -Name 'broken' -WorkingDir 'C:\b' -Model 'm' -Now '2026-06-10T00:00:00'
+            $bad.LastUsed = 'not-a-date'
+            Save-GenAISession -Root $root -Session $bad
+            $list = @(Get-GenAISessionList -Root $root)
+            $list.Count | Should -Be 2
+            $list[0].Name | Should -Be 'recent'    # valid date sorts above the garbage one
+            $list[1].Name | Should -Be 'broken'
+        }
+    }
 }

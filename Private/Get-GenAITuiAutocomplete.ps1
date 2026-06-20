@@ -46,7 +46,7 @@ function Get-GenAITuiAutocomplete {
     }
     foreach ($k in $CommandMeta.Keys) { $meta[[string]$k] = $CommandMeta[$k] }
 
-    $names = @($meta.Keys | Where-Object { $_.ToLower().StartsWith($partial) } | Sort-Object)
+    $names = @($meta.Keys | Where-Object { $_.ToLower().StartsWith($partial) -and -not $meta[$_].Deprecated } | Sort-Object)
     if ($names.Count -eq 0) { return $hidden }
 
     $candidates = @($names | ForEach-Object {

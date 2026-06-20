@@ -40,6 +40,7 @@ function Set-GenAISession {
         'panel' {
             if ($script:genAITuiState -and $script:genAITuiState.SessionPanel) {
                 $script:genAITuiState.SessionPanel.Visible = -not [bool]$script:genAITuiState.SessionPanel.Visible
+                if (-not $script:genAITuiState.SessionPanel.Visible) { $script:genAITuiState.SessionPanel.Focused = $false }
                 $script:genAITuiForceRepaint = $true
                 $word = if ($script:genAITuiState.SessionPanel.Visible) { 'shown' } else { 'hidden' }
                 Write-Host ("`n• Session panel " + $word + ".`n") -ForegroundColor Cyan
@@ -60,8 +61,7 @@ function Set-GenAISession {
             Save-GenAIActiveSession
             $now = (Get-Date).ToString('o')
             $rec = New-GenAISessionRecord -Name $name -WorkingDir ((Resolve-Path -LiteralPath $path).Path) -Model $(if ($script:genAIActiveModel) { $script:genAIActiveModel } else { (Get-GenAIDefaultModel) }) -Role ([string]$(if($script:genAIActiveRole){$script:genAIActiveRole.Name})) -Provider ([string]$(if($script:genAIProvider){$script:genAIProvider.Name})) -Now $now
-            Save-GenAISession -Session $rec
-            Switch-GenAISessionTo -Session $rec
+            Switch-GenAISessionTo -Session $rec   # persists the record (with refreshed LastUsed)
             Write-Host ("`n• Created and switched to session '" + $name + "' (" + $rec.WorkingDir + ").`n") -ForegroundColor Cyan
             return
         }

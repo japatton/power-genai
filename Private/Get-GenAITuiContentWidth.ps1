@@ -22,8 +22,7 @@ function Get-GenAITuiContentWidth {
     $sp = $State.SessionPanel
     if ($sp -and [bool]$sp.Visible -and $W -ge 50) {
         $pw = [int]$sp.Width
-        if ($pw -le 0) { $pw = 28 }
-        return $W - $pw - 1
+        if ($pw -gt 0) { return $W - $pw - 1 }   # a non-positive width means no panel column -> no split
     }
     return $W
 }

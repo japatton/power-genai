@@ -82,11 +82,13 @@
     Write-Host ("`n• Loaded " + $msgs.Count + " turns from '" + $name + "'. Keep chatting, or /clear to reset.`n") -ForegroundColor Green
 }
 
-Register-GenAISlashCommand -Name 'load' -Description 'Load a saved conversation (e.g. /load mychat)' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name 'load' -Description 'Load a saved conversation (e.g. /load mychat)' -Type 'Action' -Deprecated -Action {
     param($CommandInput)
+    Write-Host "`n• /load is deprecated - use /session switch <name>.`n" -ForegroundColor Yellow
     Import-GenAIConversation -CommandInput $CommandInput
 }
 
-Register-GenAISlashCommand -Name 'conversations' -Description 'List saved conversations' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name 'conversations' -Description 'List saved conversations' -Type 'Action' -Deprecated -Action {
+    Write-Host "`n• /conversations is deprecated - use /session list.`n" -ForegroundColor Yellow
     Import-GenAIConversation -CommandInput ''
 }

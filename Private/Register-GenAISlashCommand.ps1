@@ -23,14 +23,16 @@ function Register-GenAISlashCommand {
         [Parameter(Mandatory=$true)][string]$Name,
         [Parameter(Mandatory=$true)][scriptblock]$Action,
         [Parameter(Mandatory=$true)][string]$Description,
-        [ValidateSet("Action","Prompt")][string]$Type = "Action"
+        [ValidateSet("Action","Prompt")][string]$Type = "Action",
+        [switch]$Deprecated
     )
     # Type 'Action' executes quietly (like /clear or /models).
     # Type 'Prompt' generates a string that is injected into the AI chat stream (like /review).
-    
+
     $script:GenAISlashCommands[$Name] = @{
         Action = $Action
         Description = $Description
         Type = $Type
+        Deprecated = [bool]$Deprecated
     }
 }

@@ -71,7 +71,8 @@
     & $script:GenAISlashCommands['load'].Action $name
 }
 
-Register-GenAISlashCommand -Name 'resume' -Description 'List recent conversations, or resume one by number (/resume 2)' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name 'resume' -Description 'List recent conversations, or resume one by number (/resume 2)' -Type 'Action' -Deprecated -Action {
     param($CommandInput)
+    Write-Host "`n• /resume is deprecated - use /session list (then /session switch <name>).`n" -ForegroundColor Yellow
     Resume-GenAIConversation -CommandInput $CommandInput
 }
