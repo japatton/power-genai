@@ -192,6 +192,9 @@ Describe 'Start-GenAIChat session activation' {
             Mock Show-GenAIBanner { }; Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
             Mock Test-GenAITuiSupported { $true }; Mock Invoke-GenAITuiLoop { $true }
+            # useTui is true here, so startup reaches the launch picker; mock it to resume 'recent'
+            # (the picker shell needs a real console / ReadKey, which is unavailable under Pester).
+            Mock Show-GenAISessionPicker { @{ Action = 'resume'; Name = 'recent' } }
             $p = (Get-Item $TestDrive).FullName
             Save-GenAISession -Session (New-GenAISessionRecord -Name 'recent' -WorkingDir $p -Model 'm' -Now '2026-06-18T10:00:00')
             Start-GenAIChat | Out-Null

@@ -95,15 +95,31 @@
     $script:genAILastUsage = $null
     $script:genAISessionUsage = @{ Turns = 0; prompt_tokens = 0; completion_tokens = 0; total_tokens = 0 }  # /usage, /cost ledger
 
-    # Activate a session: resume the most-recently-used, or create a 'default' bound to the launch cwd.
+    # Activate a session. With a real TUI console and >=1 session, show the launch picker
+    # (resume / new / quit), most-recent preselected; otherwise resume the most-recent or create a
+    # 'default'. POWERGENAI_NO_PICKER forces silent auto-resume. Headless already returned above.
     $script:genAIActiveSession = $null
     $sessList = @(Get-GenAISessionList)
-    if ($sessList.Count -gt 0) {
+    $showPicker = ($useTui -and [string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_PICKER) -and $sessList.Count -gt 0)
+    if ($showPicker) {
+        $choice = Show-GenAISessionPicker
+        switch ([string]$choice.Action) {
+            'resume' {
+                $target = Import-GenAISession -Name ([string]$choice.Name)
+                if ($target) { Switch-GenAISessionTo -Session $target } else { Switch-GenAISessionTo -Session $sessList[0] }
+            }
+            'new' {
+                $now = (Get-Date).ToString('o')
+                $rec = New-GenAISessionRecord -Name ([string]$choice.Name) -WorkingDir (Get-Location).Path -Model $Model -Now $now
+                Switch-GenAISessionTo -Session $rec
+            }
+            default { Write-Host "`nGoodbye!`n" -ForegroundColor DarkGray; return }
+        }
+    } elseif ($sessList.Count -gt 0) {
         Switch-GenAISessionTo -Session $sessList[0]
     } else {
         $now = (Get-Date).ToString('o')
         $def = New-GenAISessionRecord -Name 'default' -WorkingDir (Get-Location).Path -Model $Model -Now $now
-        Save-GenAISession -Session $def
         Switch-GenAISessionTo -Session $def
     }
 
