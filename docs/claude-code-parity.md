@@ -42,8 +42,8 @@ Legend: **[x]** PowerGenAI has it · **[~]** partial / different shape · **[ ]*
 
 ## 2. Built-in slash commands
 
-Already mirrored: `/help` `/clear` `/model` `/models` `/compact` `/export` `/save` `/load`
-`/conversations` `/retry` `/role` `/attach` `/stream` `/tokens` `/reload` `/provider` `/skills`.
+Already mirrored: `/help` `/clear` `/model` `/models` `/compact` `/export` `/retry` `/role`
+`/attach` `/stream` `/tokens` `/reload` `/provider` `/skills`.
 
 Gaps worth considering:
 
@@ -54,12 +54,9 @@ Gaps worth considering:
   message count); with text it still adds a standing note. **Implemented 2026-06-18**
   (`Get-GenAIContextMeter`). Kept the existing add-note behaviour rather than renaming.
 - [x] **`/doctor`** — offline environment health check (pwsh version, key set, provider, model,
-  command/skill counts, conversations dir, terminal caps). **Implemented 2026-06-18** (`Get-GenAIDoctor`).
+  command/skill counts, saved-session count, terminal caps). **Implemented 2026-06-18** (`Get-GenAIDoctor`).
 - [x] **`/rewind [n]`** — undo the last n conversation exchanges in memory. **Implemented 2026-06-18**
   (`Invoke-GenAIRewind`). *Conversation-only; working-tree/code rewind is still a separate effort.*
-- [x] **`/resume [n]`** — list recent conversations and resume one by number (delegates to `/load`).
-  **Implemented 2026-06-18** (`Resume-GenAIConversation`). *In-session menu; a launch-time picker is a
-  later refinement.*
 - [x] **`/init`** — scaffolds a `POWERGENAI.md` standing-instructions file in the cwd (never
   overwrites). **Implemented 2026-06-18** (`New-GenAIProjectContext`).
 
@@ -86,15 +83,17 @@ Gaps worth considering:
 
 ## 5. Sessions & state
 
-- [x] **Session persistence** — `/save` `/load` `/conversations` `/history` (content search), plus
-  `/resume` (recent-list resume) and `/rewind` (undo recent turns).
-- [~] **Sessions / workspaces** — `/session list|new|switch|rename|rm|pin` binds a conversation +
-  settings to a chosen working directory (a central `%APPDATA%\PowerGenAI\Sessions` registry, separate
-  from the `/save` store); the active session's working dir drives `!`/`/run`/`/export`/`/attach` and
-  per-directory `POWERGENAI.md`; startup resumes the most-recently-used session (or creates a `default`
-  bound to the launch cwd) and the active session is saved on exit. **Sub-project A shipped 2026-06-19**
-  (core + `/session`). *Remaining: **B** a TUI switcher panel, and **C** a launch-time session picker
-  plus reconciling sessions with the existing `conversations\` store.*
+- [x] **Session persistence** — sessions are the persistence mechanism: each session stores its
+  conversation + settings, saved every turn (crash-safe), on switch, and on exit. The old `/save`/
+  `/load`/`/conversations`/`/history`/`/resume` conversation store has been retired; existing saves
+  **auto-migrate into sessions at startup**. `/rewind` still undoes recent turns in memory.
+- [x] **Sessions / workspaces** — `/session list|new|switch|rename|rm|pin` binds a conversation +
+  settings to a chosen working directory (a central `%APPDATA%\PowerGenAI\Sessions` registry); the
+  active session's working dir drives `!`/`/run`/`/export`/`/attach` and per-directory `POWERGENAI.md`.
+  **A (core + `/session`) shipped 2026-06-19; B (TUI session sidebar — Ctrl+S focus, `/session panel`
+  toggle, auto-hidden <50 cols) and C (launch-time session picker with recent preselected +
+  conversations→sessions migration) shipped 2026-06-20.** Startup picker offers resume/new/quit
+  (`POWERGENAI_NO_PICKER` opt-out); if none exist it creates a `default` bound to the launch cwd.
 - [~] **Checkpoint / rewind** — `/rewind` restores **conversation** state; restoring **working-tree**
   state to a point in time still needs a snapshot mechanism.
 - [x] **Headless / print mode** — `Start-GenAIChat -Prompt '<text>' -OutputFormat text|markdown|json`
@@ -153,6 +152,15 @@ Gaps worth considering:
   over a central `%APPDATA%\PowerGenAI\Sessions` registry; a session binds a conversation + settings
   to a working directory that drives `!`/`/run`/`/export`/`/attach`/`POWERGENAI.md`; startup resumes
   the most-recently-used session, saved on exit.
+- 2026-06-20: **sessions / workspaces (Sub-projects B + C)** — TUI **session sidebar** (Ctrl+S
+  focus, `/session panel` toggle, color-coded, auto-hidden <50 cols) and a launch-time **session
+  picker** (resume/new/quit, recent preselected, `POWERGENAI_NO_PICKER` opt-out) plus per-turn
+  crash-safety save.
+- 2026-06-20: **conversations → sessions retirement** — `/save`/`/load`/`/conversations`/`/history`/
+  `/resume`/`/rename` removed; old saves **auto-migrate into sessions** on first launch (`/export`
+  kept); `/doctor` now reports a saved-session count.
+- 2026-06-20: **live battery in the TUI header** — combined battery % with charging bolt, colored by
+  level, throttled probe.
 
 ## Remaining (by rough priority)
 
@@ -160,8 +168,6 @@ Gaps worth considering:
 2. **Working-tree checkpoint/rewind** — pair `/rewind` with a code-snapshot mechanism.
 3. **User-scriptable status line** — UI polish. *(Output styles / themes shipped 2026-06-18.)*
 4. **`@` content inclusion** — make `@path` optionally inline file contents (today it inserts a path).
-5. **Sessions / workspaces B + C** — a TUI session-switcher panel, and a launch-time session picker
-   plus reconciling sessions with the existing `conversations\` store. *(Sub-project A shipped 2026-06-19.)*
 
 Everything involving external tool execution, MCP, subagents, hooks that run model output, or
 extended "thinking" is **out of scope by design** — the value is the *interaction* parity, not the
