@@ -306,3 +306,58 @@ Describe 'Get-GenAITuiFrame session sidebar' {
         }
     }
 }
+
+Describe 'Get-GenAITuiFrame battery span' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:bf = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new()
+                ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+                Width = 80; Height = 10; NewWhileScrolled = 0; Status = ''; InputPrompt = '> '
+                Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null; BatteryText = '87%'; BatteryRole = 'glyph-ok' }
+                ColorMap = @{ 'header-title' = '96'; 'header-meta' = '90'; 'glyph-ok' = '92'; 'separator' = '90'; 'Gray' = '37'; 'status' = '90'; 'input' = '37' }
+            }
+        }
+    }
+    It 'renders the battery text in the header row' {
+        InModuleScope PowerGenAI {
+            $f = Get-GenAITuiFrame -State $script:bf
+            ($f.Rows[1] -replace ([char]27 + '\[[0-9;]*m'), '') | Should -Match '87%'
+        }
+    }
+    It 'colors the battery span with its level role' {
+        InModuleScope PowerGenAI {
+            $f = Get-GenAITuiFrame -State $script:bf
+            $e = [char]27
+            $f.Rows[1] | Should -Match ([regex]::Escape("$e[92m") + '87%')
+        }
+    }
+    It 'keeps Height rows and full Width when the battery is shown' {
+        InModuleScope PowerGenAI {
+            $f = Get-GenAITuiFrame -State $script:bf
+            $f.Rows.Count | Should -Be 10
+            $e = [char]27
+            ($f.Rows[1] -replace "$e\[[0-9;]*m", '').Length | Should -Be 80
+        }
+    }
+    It 'drops the battery (keeps the model) when the header is too narrow' {
+        InModuleScope PowerGenAI {
+            $script:bf.Width = 30
+            $f = Get-GenAITuiFrame -State $script:bf
+            $plain = $f.Rows[1] -replace ([char]27 + '\[[0-9;]*m'), ''
+            $plain | Should -Match 'Model'
+            $plain | Should -Not -Match '87%'
+        }
+    }
+    It 'is byte-identical in the header row whether BatteryText is empty or absent' {
+        InModuleScope PowerGenAI {
+            $script:bf.Header.BatteryText = ''
+            $a = Get-GenAITuiFrame -State $script:bf
+            $script:bf.Header.Remove('BatteryText'); $script:bf.Header.Remove('BatteryRole')
+            $b = Get-GenAITuiFrame -State $script:bf
+            $a.Rows[1] | Should -Be $b.Rows[1]
+        }
+    }
+}

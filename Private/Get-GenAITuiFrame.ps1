@@ -69,8 +69,23 @@ function Get-GenAITuiFrame {
     $tok = ''; if ([int]$hdr.Tokens -gt 0) { $tok = "   tokens " + $hdr.Tokens }
     $last = ''
     if ($null -ne $hdr.LastTurnSeconds) { $last = "   last " + ([Math]::Floor([double]$hdr.LastTurnSeconds * 10 + 0.5) / 10) + "s" }
-    $h2 = & $padHdr ("  Model: " + $hdr.Model + "   STREAM " + $streamTxt + "   JSON " + $jsonTxt + "   turns " + $hdr.Turns + $tok + $last)
-    $rows.Add((& $colorRow $h2 'header-meta'))
+    $h2meta = "  Model: " + $hdr.Model + "   STREAM " + $streamTxt + "   JSON " + $jsonTxt + "   turns " + $hdr.Turns + $tok + $last
+    $battText = [string]$hdr.BatteryText
+    if ([string]::IsNullOrEmpty($battText) -or (($h2meta.Length + 3 + $battText.Length) -gt $hdrW)) {
+        # No battery, or it won't fit: render exactly as before (model info wins; truncate/pad to hdrW).
+        $rows.Add((& $colorRow (& $padHdr $h2meta) 'header-meta'))
+    } else {
+        # Battery fits: meta stays header-meta, the trailing battery span takes its level role.
+        $battRole = [string]$hdr.BatteryRole
+        $visible = ($h2meta + '   ' + $battText).PadRight($hdrW)
+        $cut = $h2meta.Length + 3
+        $metaPart = $visible.Substring(0, $cut)
+        $battPart = $visible.Substring($cut, $battText.Length)
+        $tailPart = $visible.Substring($cut + $battText.Length)
+        $metaCode = $colorMap['header-meta']; if (-not $metaCode) { $metaCode = 37 }
+        $battCode = $colorMap[$battRole]; if (-not $battCode) { $battCode = $metaCode }
+        $rows.Add((' ' * $logoCols) + "$e[" + $metaCode + 'm' + $metaPart + "$e[0m" + "$e[" + $battCode + 'm' + $battPart + "$e[0m" + "$e[" + $metaCode + 'm' + $tailPart + "$e[0m")
+    }
     # The separator carries the same 2-space indent as the text rows above so the rule lines
     # up under the wordmark/model instead of starting two columns to their left.
     $rows.Add((& $colorRow (& $padHdr ('  ' + ('-' * [Math]::Max(0, $hdrW - 2)))) 'separator'))
