@@ -61,8 +61,7 @@ function Set-GenAISession {
             Save-GenAIActiveSession
             $now = (Get-Date).ToString('o')
             $rec = New-GenAISessionRecord -Name $name -WorkingDir ((Resolve-Path -LiteralPath $path).Path) -Model $(if ($script:genAIActiveModel) { $script:genAIActiveModel } else { (Get-GenAIDefaultModel) }) -Role ([string]$(if($script:genAIActiveRole){$script:genAIActiveRole.Name})) -Provider ([string]$(if($script:genAIProvider){$script:genAIProvider.Name})) -Now $now
-            Save-GenAISession -Session $rec
-            Switch-GenAISessionTo -Session $rec
+            Switch-GenAISessionTo -Session $rec   # persists the record (with refreshed LastUsed)
             Write-Host ("`n• Created and switched to session '" + $name + "' (" + $rec.WorkingDir + ").`n") -ForegroundColor Cyan
             return
         }
