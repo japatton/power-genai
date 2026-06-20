@@ -38,10 +38,13 @@ Describe 'Convert-GenAITuiEvent' {
             (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=-120; MouseX=0; MouseY=0; MouseButton=0; Moved=$false } -State $script:st).Type | Should -Be 'ScrollDown'
         }
     }
-    It 'starts selection only inside the viewport (rows 4..H-2)' {
+    It 'starts selection only inside the viewport (rows 7..H-2)' {
         InModuleScope PowerGenAI {
-            $a = Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=3; MouseButton=1; Moved=$false } -State $script:st
+            # First viewport screen row is 7 (1-based) => MouseY=6 maps to Row 0.
+            $a = Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=6; MouseButton=1; Moved=$false } -State $script:st
             $a.Type | Should -Be 'SelectStart'; $a.Row | Should -Be 0; $a.Col | Should -Be 5
+            # MouseY=5 (screen row 6) is still in the header band -> None.
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=5; MouseButton=1; Moved=$false } -State $script:st).Type | Should -Be 'None'
             (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=0; MouseButton=1; Moved=$false } -State $script:st).Type | Should -Be 'None'
             (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=19; MouseButton=1; Moved=$false } -State $script:st).Type | Should -Be 'None'
         }
@@ -132,10 +135,10 @@ Describe 'Convert-GenAITuiEvent session panel' {
             $st = @{ Height = 20; Width = 100
                 Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
                 SessionPanel = @{ Visible = $true; Focused = $false; Width = 28 } }
-            # content width = 100 - 28 - 1 = 71; a click at x=80 is in the sidebar -> None
-            (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=80; MouseY=5; MouseButton=1; Moved=$false } -State $st).Type | Should -Be 'None'
+            # content width = 100 - 28 - 1 = 71; a click at x=80 (inside the viewport, MouseY=6) is in the sidebar -> None
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=80; MouseY=6; MouseButton=1; Moved=$false } -State $st).Type | Should -Be 'None'
             # a click at x=10 is in content -> SelectStart with Col preserved
-            $a = Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=10; MouseY=5; MouseButton=1; Moved=$false } -State $st
+            $a = Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=10; MouseY=6; MouseButton=1; Moved=$false } -State $st
             $a.Type | Should -Be 'SelectStart'; $a.Col | Should -Be 10
         }
     }

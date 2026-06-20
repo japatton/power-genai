@@ -1,7 +1,7 @@
 function Show-GenAITuiLogo {
     <#
     .SYNOPSIS
-        Re-emits the cached sixel mascot at the top-left of the TUI header (when a logo region is reserved).
+        Re-emits the cached sixel mascot inside the framed header's inner logo box (when a logo region is reserved).
     .DESCRIPTION
         The robot is drawn as pixels that get cleared whenever the cells under it are repainted.
         Both the main loop (after a header-changing render) and Write-GenAIOutput (after streaming
@@ -16,6 +16,8 @@ function Show-GenAITuiLogo {
     param()
     if ($script:genAITuiState -and $script:genAITuiState.Header -and [int]$script:genAITuiState.Header.LogoCols -gt 0) {
         $logo = Get-GenAITuiLogo
-        try { [Console]::Write([char]27 + '[1;1H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
+        # The inner logo box top border is panel row 2, so the logo content begins at screen row 3,
+        # column 4 (outer pipe col1, gutter col2, inner pipe col3, first content cell col4).
+        try { [Console]::Write([char]27 + '[3;4H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
     }
 }

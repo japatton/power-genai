@@ -34,7 +34,7 @@
         Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
         ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
         SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28; Items = @(Get-GenAITuiSessionItems) }
-        Header = @{ Version = '2.0.0'; Model = $Model; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null; BatteryText = ''; BatteryRole = '' }
+        Header = @{ Version = '2.0.0'; Model = $Model; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null; BatteryText = ''; BatteryRole = ''; Clock = '' }
         ColorMap = (Get-GenAIThemeColorMap -Theme $(if ($script:genAIActiveTheme) { $script:genAIActiveTheme } else { Resolve-GenAITheme -Name 'default' }) -TrueColor:$([bool](Get-GenAITerminalCapability).TrueColor))
     }
     $m = Get-Module PowerGenAI
@@ -84,7 +84,7 @@
                 for ($i = 0; $i -lt $plainRows.Count; $i++) {
                     $text = $plainRows[$i]
                     $col = 1
-                    if ($logoCols -gt 0 -and $i -le 2) {
+                    if ($logoCols -gt 0 -and $i -ge 2 -and $i -le 3) {
                         $text = if ($text.Length -gt $logoCols) { $text.Substring($logoCols) } else { '' }
                         $col = $logoCols + 1
                     }
@@ -108,17 +108,23 @@
             }
             if ($dirty) {
                 Update-GenAITuiHeader -State $state
-                $headerBefore = if ($script:genAITuiPrevRows.Count -ge 3) { $script:genAITuiPrevRows[0..2] -join [char]1 } else { '' }
+                $hh = Get-GenAITuiHeaderHeight
+                $headerBefore = if ($script:genAITuiPrevRows.Count -ge $hh) { $script:genAITuiPrevRows[0..($hh-1)] -join [char]1 } else { '' }
                 $frame = Get-GenAITuiFrame -State $state
                 $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame $frame
-                if (($frame.Rows[0..2] -join [char]1) -ne $headerBefore) { & $emitLogo }
+                if (($frame.Rows[0..($hh-1)] -join [char]1) -ne $headerBefore) { & $emitLogo }
                 $dirty = $false
             }
 
             $ev = Read-GenAITuiEvent -TimeoutMs 100
             if ($null -eq $ev) {
+                $nowMin = (Get-Date).ToString('HH:mm')
+                if ($nowMin -ne $script:genAITuiClockMinute) {
+                    $script:genAITuiClockMinute = $nowMin
+                    $dirty = $true
+                }
                 if ($state.Selection.Dragging -and [int]$state.Selection.EdgeDir -ne 0) {
-                    $edgeRow = if ([int]$state.Selection.EdgeDir -lt 0) { -1 } else { [Math]::Max(8, [int]$state.Height) - 5 }
+                    $edgeRow = if ([int]$state.Selection.EdgeDir -lt 0) { -1 } else { [Math]::Max(8, [int]$state.Height) - (Get-GenAITuiHeaderHeight) - 2 }
                     $auto = @{ Type = 'SelectExtend'; Row = $edgeRow; Col = [int]$state.Selection.LastCol; EdgeUp = ([int]$state.Selection.EdgeDir -lt 0); EdgeDown = ([int]$state.Selection.EdgeDir -gt 0) }
                     $r = Update-GenAITuiState -State $state -Action $auto -Context @{ History = @(); CommandNames = @() }
                     $state = $r.State

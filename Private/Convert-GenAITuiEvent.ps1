@@ -33,7 +33,7 @@ function Convert-GenAITuiEvent {
 
             $H = [int]$State.Height
             $screenRow = [int]$RawEvent.MouseY + 1
-            $viewTop = 4; $viewBottom = $H - 2
+            $viewTop = (Get-GenAITuiHeaderHeight) + 1; $viewBottom = $H - 2
             $inView = ($screenRow -ge $viewTop -and $screenRow -le $viewBottom)
 
             # When the sidebar is visible the conversation occupies only the content columns; clamp

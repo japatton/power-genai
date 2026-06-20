@@ -38,4 +38,6 @@ function Update-GenAITuiHeader {
     $batt = Format-GenAIBattery -Percent ([int]$s.Percent) -Charging ([bool]$s.Charging) -Present ([bool]$s.Present)
     $State.Header.BatteryText = [string]$batt.Text
     $State.Header.BatteryRole = [string]$batt.Role
+
+    $State.Header.Clock = (Get-Date).ToString('HH:mm')
 }
