@@ -86,22 +86,3 @@ Describe 'Set-GenAIRole (/role)' {
         }
     }
 }
-
-Describe 'save/load round-trips the active role' {
-    It 'persists the role name and restores it' {
-        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
-            param($TD)
-            Mock Get-GenAIConversationPath { $TD }
-            Mock Write-Host { }
-            $script:genAIChatHistory = @(@{ role = 'user'; content = 'q' }, @{ role = 'assistant'; content = 'a' })
-            $script:genAIActiveRole = @{ Name = 'ops-analyst'; System = 'sys' }
-            Save-GenAIConversation -CommandInput 'roletest'
-            $script:genAIActiveRole = $null
-            $script:genAIChatHistory = @()
-            Mock Get-GenAIRole { @{ Name = 'ops-analyst'; Description = 'd'; System = 'sys' } }
-            Import-GenAIConversation -CommandInput 'roletest'
-            $script:genAIChatHistory.Count | Should -Be 2
-            $script:genAIActiveRole.Name | Should -Be 'ops-analyst'
-        }
-    }
-}

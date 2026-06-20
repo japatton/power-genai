@@ -5,7 +5,8 @@
     .DESCRIPTION
         Bare: lists available roles (built-in Roles\ + %APPDATA%\PowerGenAI\Roles, user wins).
         With a name: activates it - the role body becomes part of the standing system prompt
-        on every subsequent turn. 'none' clears. The active role rides /save and /load.
+        on every subsequent turn. 'none' clears. The active role is persisted with the session
+        (and restored on /session switch).
     .PARAMETER CommandInput
         Role name, 'none', or empty to list.
     .EXAMPLE

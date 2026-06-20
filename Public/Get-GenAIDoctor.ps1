@@ -6,7 +6,7 @@ function Get-GenAIDoctor {
         A read-only, offline diagnostic. It inspects the running session and reports each check with
         an OK/WARN status: the pwsh version, the active provider, whether a stark API key is present
         (set/unset only - the key value is never printed), the active model, the count of registered
-        slash commands and loaded skills, the conversations directory (existence + saved *.json count),
+        slash commands and loaded skills, the saved-session count,
         and the terminal's visual capabilities. It NEVER touches the network and returns nothing to the
         AI - everything goes to the console via Write-Host.
     .PARAMETER CommandInput
@@ -19,7 +19,7 @@ function Get-GenAIDoctor {
         The slash-command form, dispatched from the chat REPL.
     .NOTES
         PowerShell 7.6+. Registered as the /doctor slash command (Action type, returns nothing to the
-        model). Private helpers used: Get-GenAIDefaultModel, Get-GenAIConversationPath,
+        model). Private helpers used: Get-GenAIDefaultModel, Get-GenAISessionList, Get-GenAISessionPath,
         Get-GenAITerminalCapability. No model id is hardcoded - the default comes from
         (Get-GenAIDefaultModel).
     #>
@@ -67,18 +67,10 @@ function Get-GenAIDoctor {
     $skillCount = @($script:GenAISkills.Keys).Count
     Write-Host ("  [--] Skills loaded: {0}" -f $skillCount) -ForegroundColor Gray
 
-    # 7. Conversations directory: existence + saved *.json count
-    $convDir = Split-Path -Parent (Join-Path (Get-GenAIConversationPath) '_probe.json')
-    $convExists = -not [string]::IsNullOrWhiteSpace($convDir) -and (Test-Path -LiteralPath $convDir)
-    $convCount = 0
-    if ($convExists) {
-        $convCount = @(Get-ChildItem -LiteralPath $convDir -Filter '*.json' -File -ErrorAction SilentlyContinue).Count
-    }
-    if ($convExists) {
-        Write-Host ("  [OK] Conversations dir: {0} ({1} saved)" -f $convDir, $convCount) -ForegroundColor Green
-    } else {
-        Write-Host ("  [WARN] Conversations dir: {0} (missing, 0 saved)" -f $convDir) -ForegroundColor Yellow
-    }
+    # 7. Sessions registry: count of saved sessions
+    $sessCount = @(Get-GenAISessionList).Count
+    $sessDir = Get-GenAISessionPath
+    Write-Host ("  [OK] Sessions: {0} ({1})" -f $sessCount, $sessDir) -ForegroundColor Green
 
     # 8. Terminal capability
     try {

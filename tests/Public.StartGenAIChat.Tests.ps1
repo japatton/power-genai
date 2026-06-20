@@ -8,6 +8,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
         InModuleScope PowerGenAI {
             $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sessRoot }
+            Mock Invoke-GenAIConversationMigration { 0 }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('!Get-Date'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -29,6 +30,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
         InModuleScope PowerGenAI {
             $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sessRoot }
+            Mock Invoke-GenAIConversationMigration { 0 }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('hello there'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -51,6 +53,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
         InModuleScope PowerGenAI {
             $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sessRoot }
+            Mock Invoke-GenAIConversationMigration { 0 }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('will fail'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -69,6 +72,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
         InModuleScope PowerGenAI {
             $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sessRoot }
+            Mock Invoke-GenAIConversationMigration { 0 }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('/models'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -90,6 +94,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
         InModuleScope PowerGenAI {
             $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sessRoot }
+            Mock Invoke-GenAIConversationMigration { 0 }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -130,6 +135,7 @@ Describe 'Start-GenAIChat streaming' {
         InModuleScope PowerGenAI {
             $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sessRoot }
+            Mock Invoke-GenAIConversationMigration { 0 }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('hello'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -152,6 +158,7 @@ Describe 'Start-GenAIChat streaming' {
         InModuleScope PowerGenAI {
             $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sessRoot }
+            Mock Invoke-GenAIConversationMigration { 0 }
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('hello'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -176,6 +183,7 @@ Describe 'Start-GenAIChat session activation' {
         InModuleScope PowerGenAI {
             $script:root = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:root }
+            Mock Invoke-GenAIConversationMigration { 0 }
             Mock Show-GenAIBanner { }; Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
             Mock Test-GenAITuiSupported { $true }
@@ -189,6 +197,7 @@ Describe 'Start-GenAIChat session activation' {
         InModuleScope PowerGenAI {
             $script:root = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:root }
+            Mock Invoke-GenAIConversationMigration { 0 }
             Mock Show-GenAIBanner { }; Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
             Mock Test-GenAITuiSupported { $true }; Mock Invoke-GenAITuiLoop { $true }
@@ -205,6 +214,7 @@ Describe 'Start-GenAIChat session activation' {
         InModuleScope PowerGenAI {
             $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sessRoot }
+            Mock Invoke-GenAIConversationMigration { 0 }
             Mock Show-GenAIBanner { }; Mock Write-Host { }
             Mock Test-GenAITuiSupported { $false }   # force the classic loop
             $script:q = [System.Collections.Queue]::new()
@@ -230,6 +240,7 @@ Describe 'Start-GenAIChat TUI session-state initialization' {
         InModuleScope PowerGenAI {
             $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sessRoot }
+            Mock Invoke-GenAIConversationMigration { 0 }
             Mock Show-GenAIBanner { }
             Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }

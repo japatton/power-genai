@@ -66,41 +66,6 @@ Describe 'Export-GenAIConversation (/export)' {
     }
 }
 
-Describe 'Search-GenAIConversation (/history)' {
-    BeforeEach {
-        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
-            param($TD)
-            $script:histDir = Join-Path $TD 'conv'
-            New-Item -ItemType Directory -Path $script:histDir -Force | Out-Null
-            @{ messages = @(@{ role = 'user'; content = 'firewall rule for rdp' }, @{ role = 'assistant'; content = 'use 3389' }) } |
-                ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $script:histDir 'net-chat.json')
-            @{ messages = @(@{ role = 'user'; content = 'pester mocking' }, @{ role = 'assistant'; content = 'InModuleScope' }) } |
-                ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $script:histDir 'test-chat.json')
-        }
-    }
-    It 'is registered as /history' {
-        InModuleScope PowerGenAI { $script:GenAISlashCommands.ContainsKey('history') | Should -BeTrue }
-    }
-    It 'bare lists all saves with snippets' {
-        InModuleScope PowerGenAI {
-            Mock Get-GenAIConversationPath { $script:histDir }
-            Mock Write-Host { }
-            Search-GenAIConversation -CommandInput ''
-            Should -Invoke Write-Host -ParameterFilter { $Object -match 'net-chat' }
-            Should -Invoke Write-Host -ParameterFilter { $Object -match 'test-chat' }
-        }
-    }
-    It 'a query filters to content matches with counts' {
-        InModuleScope PowerGenAI {
-            Mock Get-GenAIConversationPath { $script:histDir }
-            Mock Write-Host { }
-            Search-GenAIConversation -CommandInput 'firewall'
-            Should -Invoke Write-Host -ParameterFilter { $Object -match 'net-chat' }
-            Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -match 'test-chat' }
-        }
-    }
-}
-
 Describe 'Export-GenAIConversation defaults to the session dir' {
     It 'writes the transcript into the session working dir when no path is given' {
         InModuleScope PowerGenAI {
