@@ -43,7 +43,8 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   banner with the [~_~] mascot; 4-bit ANSI via `[char]27`, plain-text fallback),
   `ConvertFrom-GenAISkillFile` + `Get-GenAISkillContext` + `Get-GenAISkillPrompt` + `Import-GenAISkill`
   (SKILL.md skills: parse frontmatter+body, gather allowlisted read-only context, compose the prompt,
-  register each skill as a 'Prompt' slash command), `Get-GenAIConversationPath` (saved-chat dir),
+  register each skill as a 'Prompt' slash command),
+  `Get-GenAIConversationPath` (legacy conversations dir, read by the startup migration),
   `Format-GenAITokenUsage` (token-usage line), `Resolve-GenAILineContinuation` (multi-line backslash
   continuation, pure).
   `Test-GenAIJsonModeSupport` + `Get-GenAIFastModel` + `Get-GenAIFeatureCritique` +
@@ -64,29 +65,40 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   as `session.json`) + `Get-GenAISessionList` (all records, sorted Pinned desc then LastUsed desc) +
   `Set-GenAISessionState` (apply a record to the live `$script:*` session state). Pure where possible;
   IO touches only the Sessions registry.
+  Session UI helpers: `Format-GenAISessionPicker` + `Show-GenAISessionPicker` (launch picker: pure
+  render/reduce + thin shell) + `Format-GenAISessionSidebar` + `Get-GenAITuiSessionItems` +
+  `Get-GenAITuiContentWidth` (TUI session sidebar render + item list + chat-column width).
+  Migration: `Invoke-GenAIConversationMigration` + `ConvertTo-GenAISessionRecordFromConversation`
+  (one-time, idempotent conversations->sessions import at startup).
+  Header battery: `Format-GenAIBattery` (pure formatter: level color + charging bolt) +
+  `Get-GenAIBatteryStatus` (probe the combined battery level/charging state).
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing; opt-in vim keybindings (`/vimode`, `$POWERGENAI_VIMODE`) add
   Normal/Insert/Visual modal editing to the shared `Step-GenAILineEditor` reducer). The banner is
   colour-gated by `Test-GenAIColorSupported` and falls back
   to plain text on hosts without VT support or when `$env:POWERGENAI_NOCOLOR` is set. `/stream` toggles
-  streaming; `/model` shows or switches the active model; `/save`/`/load`/`/conversations` persist and
-  restore a chat (`/save` with no name auto-titles via the fast model; `/rename` renames the current save); `/retry` regenerates the last reply; `/tokens` toggles per-reply token usage; `/role`
-  sets the active persona; `/attach` stages a file for the next message; `/history` searches saves;
-  `/export` writes a Markdown transcript; `/theme` shows or switches the active color theme
+  streaming; `/model` shows or switches the active model; persistence is via **sessions** (see the
+  Sessions / workspaces bullet below); `/retry` regenerates the last reply; `/tokens` toggles
+  per-reply token usage; `/role` sets the active persona; `/attach` stages a file for the next
+  message; `/export` writes a Markdown transcript; `/theme` shows or switches the active color theme
   (`$POWERGENAI_THEME` selects at startup); and an input line ending in `\` continues onto the next
   (multi-line).
 - Sessions / workspaces: `/session list|new|switch|rename|rm|pin` (Set-GenAISession) over the central
-  `%APPDATA%\PowerGenAI\Sessions\<safe-name>\session.json` registry (separate from the `/save`
-  `conversations\` store). A session binds a conversation + settings (model/role/provider) to a
-  user-chosen working directory. `/session new <name> [path]` (path defaults to cwd) creates+switches;
-  `/session switch <name>` loads another session's history, settings, and working dir; `rename`/`rm`/
-  `pin`/`unpin` manage them; bare `/session` lists (Pinned desc, then LastUsed desc; active marked).
-  The active session's working dir drives `!`/`/run` (both), `/export`, `/attach`, and per-directory
-  `POWERGENAI.md` — applied via `Push-Location`/`Pop-Location`, never persistently `Set-Location`-ing
-  the host. Startup resumes the most-recently-used session (or creates a `default` bound to the launch
-  cwd); the active session is saved on `/session switch` and on exit. Additive: does NOT touch
-  `/save`/`/load`/`/conversations`/`/resume`.
+  `%APPDATA%\PowerGenAI\Sessions\<safe-name>\session.json` registry — the sole persistence path. A
+  session binds a conversation + settings (model/role/provider) to a user-chosen working directory.
+  `/session new <name> [path]` (path defaults to cwd) creates+switches; `/session switch <name>` loads
+  another session's history, settings, and working dir; `rename`/`rm`/`pin`/`unpin` manage them; bare
+  `/session` lists (Pinned desc, then LastUsed desc; active marked). The active session's working dir
+  drives `!`/`/run` (both), `/export`, `/attach`, and per-directory `POWERGENAI.md` — applied via
+  `Push-Location`/`Pop-Location`, never persistently `Set-Location`-ing the host. Startup resumes the
+  most-recently-used session (or creates a `default` bound to the launch cwd); the active session is
+  saved every turn (crash-safe), on `/session switch`, and on exit. A TUI **session sidebar**
+  (`Format-GenAISessionSidebar`; Ctrl+S focus, `/session panel` toggle, auto-hidden <50 cols) and a
+  launch-time **session picker** (`Show-GenAISessionPicker`; resume/new/quit, recent preselected,
+  `POWERGENAI_NO_PICKER` opt-out) round out the epic. Old conversation saves are **migrated into
+  sessions at startup** (`Invoke-GenAIConversationMigration`, idempotent — renames
+  `conversations\`->`conversations.migrated\`).
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a
@@ -94,7 +106,7 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `/man <cmd>` (print a command's CBH).
 - Claude-Code-parity commands (see `docs/claude-code-parity.md`): `/usage`+`/cost` (session token
   ledger via the `Add-GenAISessionUsage` accumulator + `Get-GenAIUsage`), `/doctor` (offline env
-  health check), `/rewind [n]` (undo recent exchanges), `/resume [n]` (recent-list resume -> `/load`),
+  health check), `/rewind [n]` (undo recent exchanges),
   `/init` (scaffold a `POWERGENAI.md`), and `/context` with no arg (context-window meter via
   `Get-GenAIContextMeter`). Headless: `Start-GenAIChat -Prompt <text> -OutputFormat text|markdown|json`
   runs one turn through `Invoke-GenAIHeadlessChat` (no banner/TUI/REPL).
@@ -117,12 +129,15 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   header, owned 5000-line scrollback (PgUp/PgDn, Ctrl+Home/End, wheel), mouse drag-selection
   (Ctrl+C copies; Shift+drag = Windows Terminal native selection of visible text), pinned
   input row reusing `Step-GenAILineEditor`, `/copy`, and `/classic` to drop to line mode
-  (auto-fallback on hosts without a console). Engine: pure state machine
+  (auto-fallback on hosts without a console). A column-split **session sidebar**
+  (`Format-GenAISessionSidebar` + `Get-GenAITuiSessionItems`; Ctrl+S focus, `/session panel` toggle;
+  `Get-GenAITuiContentWidth` reserves the chat column, auto-hidden <50 cols) lists sessions beside
+  the chat. Engine: pure state machine
   (`Convert-GenAITuiEvent` -> `Update-GenAITuiState` -> `Get-GenAITuiFrame` ->
   `Get-GenAITuiRowDiff`) over thin CI-untested native/render layers
   (`Initialize-GenAITuiInput` embedded C#, `Invoke-GenAITuiRender`, `Enter/Exit-GenAITui`,
   `Invoke-GenAITuiModal` shell-out retained (dormant) for future shell-out-only commands; /buildfeature now streams fully in-TUI - it runs uncaptured and emits via `Write-GenAIOutput` (the dual-mode sink: TUI buffer when active, Write-Host otherwise) with a generation spinner and inline `Read-GenAIPrompt` prompts). The AI turn is
-  shared with classic via `Invoke-GenAIChatTurn` + `ConvertTo-GenAIStreamLine`. Phase 2: command output keeps its colors via InformationRecord recovery (`ConvertTo-GenAITuiCapturedLine`), the header is live (model/STREAM/JSON badges + last-turn timing via `Update-GenAITuiHeader`), and prompts render inline (`InputPrompt`). Phase 3: streamed lines render incrementally; a braille spinner (Start-GenAISpinner ThreadJob, stop-before-render) covers the dead air; the header wordmark shimmers once at entry (Get-GenAIGradientText); the [~_~] robot renders as a sixel in a reserved header region (ConvertTo-GenAISixel + Get-GenAITuiLogo, no asset file; POWERGENAI_NOSIXEL opt-out); drag auto-scroll on idle ticks; all gated by Get-GenAITerminalCapability (POWERGENAI_NOANIM).
+  shared with classic via `Invoke-GenAIChatTurn` + `ConvertTo-GenAIStreamLine`. Phase 2: command output keeps its colors via InformationRecord recovery (`ConvertTo-GenAITuiCapturedLine`), the header is live (model/STREAM/JSON badges + last-turn timing via `Update-GenAITuiHeader`, plus a live combined **battery %** — `Format-GenAIBattery` + `Get-GenAIBatteryStatus`, charging bolt, color by level, ~30s throttled probe), and prompts render inline (`InputPrompt`). Phase 3: streamed lines render incrementally; a braille spinner (Start-GenAISpinner ThreadJob, stop-before-render) covers the dead air; the header wordmark shimmers once at entry (Get-GenAIGradientText); the [~_~] robot renders as a sixel in a reserved header region (ConvertTo-GenAISixel + Get-GenAITuiLogo, no asset file; POWERGENAI_NOSIXEL opt-out); drag auto-scroll on idle ticks; all gated by Get-GenAITerminalCapability (POWERGENAI_NOANIM).
 - Providers: `Get-GenAIProviderRegistry`/`Resolve-GenAIProvider`/`Get-GenAIProviderRequest`
   (stark default; ollama `http://localhost:11434` `/v1/*`; openwebui `POWERGENAI_OPENWEBUI_URL`
   `/api/*` + key; claude = `claude -p` shell-out via `Invoke-GenAIClaudeTurn` — session-threaded
@@ -133,8 +148,8 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   roles; body = system prompt) and `POWERGENAI.md` (global %APPDATA% + per-directory) compose
   into a STANDING system prompt prepended to outbound turns (`Get-GenAISystemPrompt`) - never
   trimmed, never in history; /context still appends history system turns. QoL: `/attach`
-  (one-shot file with the next message, 200KB cap, kept on failed turns), `/history [text]`
-  (search saved conversations), `/export [path|clip]` (Markdown transcript), `/compact` (summarize older turns, keeping the recent ones).
+  (one-shot file with the next message, 200KB cap, kept on failed turns),
+  `/export [path|clip]` (Markdown transcript), `/compact` (summarize older turns, keeping the recent ones).
 
 ## Develop
 

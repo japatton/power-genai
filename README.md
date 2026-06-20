@@ -30,8 +30,12 @@ command that writes new commands for you under a human confirm gate.
   `claude` (shells out to your logged-in Claude Code CLI in pure-chat mode).
 - **Personas & context** — `/role` presets, `POWERGENAI.md` standing instructions (global +
   per-directory), `/context` for ad-hoc memory, `/attach` for one-shot file context.
-- **Conversation management** — `/save`, `/load`, `/history` (content search), `/export`
-  (Markdown transcript), `/retry`, `/tokens`, `/copy`.
+- **Sessions / workspaces** — persistence is built on switchable **sessions**: each binds a
+  conversation plus its settings to a working directory. A launch **picker** resumes or starts
+  one, a TUI **sidebar** (Ctrl+S) shows them at a glance, and old `/save` conversations are
+  **auto-migrated** into sessions on first launch. `/export` writes a Markdown transcript.
+- **Live header readouts** — the TUI header tracks model, provider, stream/JSON badges, token
+  totals, last-turn timing, and the host **battery %** (charging bolt, color by level).
 - **Host triage** (read-only collection → AI analysis, secrets redacted) — processes,
   services, connections, persistence, scheduled tasks, events, sysinfo, plus
   `/explain-error`, `/summarize-log`, and `/vet-command`.
@@ -145,17 +149,16 @@ session; `Start-GenAIChat -Classic` starts there.
 | `/model <id>` | Switch the active model |
 | `/provider [name]` | Show or switch the AI backend (`stark`, `ollama`, `openwebui`, `claude`) |
 
-**Conversation**
+**Transcript & history**
 
 | Command | What it does |
 |---|---|
-| `/save [name]` / `/load <name>` | Persist / restore a conversation (JSON) |
-| `/conversations` | List saved conversations |
-| `/resume [n]` | List recent conversations, or resume one by number |
-| `/history [text]` | List saves, or search their content |
 | `/export [path\|clip]` | Write a Markdown transcript (or copy it) |
 | `/retry` | Regenerate the last reply |
 | `/rewind [n]` | Undo the last n conversation exchanges (default 1) |
+
+> Persistence lives in **sessions** — see the `/session …` row under **Session & UI** and the
+> **Sessions / workspaces** section below.
 
 **Personas & context**
 
@@ -219,9 +222,10 @@ default. `/buildfeature` requires an HTTP provider.
 ## Sessions / workspaces
 
 A **session** binds a conversation plus its settings (model, role, provider) to a working
-directory you choose — like a project workspace. Sessions live in a central registry at
-`%APPDATA%\PowerGenAI\Sessions\<safe-name>\session.json`, separate from the `/save`/`/load`
-conversation store.
+directory you choose — like a project workspace. Sessions are PowerGenAI's single persistence
+mechanism; they live in a central registry at
+`%APPDATA%\PowerGenAI\Sessions\<safe-name>\session.json`. Conversations saved under the old
+`/save` store are **migrated into sessions automatically** the first time you launch.
 
 - **`/session`** (or `/session list`) lists sessions, newest-used first (pinned ones float to
   the top); the active one is marked `*`.
@@ -232,15 +236,19 @@ conversation store.
 - The active session's **working directory** is where `!`/`/run` execute, where `/export` and
   `/attach` resolve relative paths, and which directory's `POWERGENAI.md` is loaded — without
   ever changing your host shell's location.
-- On startup PowerGenAI **resumes the most-recently-used session**; if none exist it creates a
-  `default` session bound to the launch directory. The active session is saved on exit (and as
-  you switch).
+- A TUI **session sidebar** lists your sessions alongside the chat: focus it with **Ctrl+S**,
+  toggle it with **`/session panel`** (it is color-coded and auto-hides under 50 columns).
+- On launch a **session picker** offers to resume the most-recently-used session, start a new
+  one, or quit (the recent one is preselected); set `POWERGENAI_NO_PICKER` to skip straight in.
+  If no sessions exist it creates a `default` session bound to the launch directory. The active
+  session is saved every turn (crash-safe), on switch, and on exit.
 
 ## Personas & standing context
 
 - **Roles** are markdown files whose body becomes a standing system prompt: built-ins live in
   `Roles\`, yours go in `%APPDATA%\PowerGenAI\Roles\<name>.md` (an optional `---` frontmatter
-  block can carry a `description:`). The active role rides `/save` and `/load`.
+  block can carry a `description:`). The active role is persisted with the session (restored on
+  `/session switch`).
 - **`POWERGENAI.md`** holds standing instructions loaded at startup: a global file at
   `%APPDATA%\PowerGenAI\POWERGENAI.md` plus one in the directory where you launch — per-host
   or per-project facts the model should always know.
