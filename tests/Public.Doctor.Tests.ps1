@@ -13,7 +13,7 @@ Describe 'Get-GenAIDoctor' {
     It 'runs without throwing and writes to the console' {
         InModuleScope PowerGenAI {
             Mock Write-Host { }
-            Mock Get-GenAIConversationPath { Join-Path $TestDrive 'no-such-conversations' }
+            Mock Get-GenAISessionList { @() }
             { Get-GenAIDoctor } | Should -Not -Throw
             Should -Invoke Write-Host -Times 1 -Scope It
         }
@@ -22,7 +22,7 @@ Describe 'Get-GenAIDoctor' {
     It 'reports WARN when neither GENAI_API_KEY nor GEMINI_API_KEY is set' {
         InModuleScope PowerGenAI {
             Mock Write-Host { }
-            Mock Get-GenAIConversationPath { Join-Path $TestDrive 'no-such-conversations' }
+            Mock Get-GenAISessionList { @() }
             $savedGenai = $env:GENAI_API_KEY
             $savedGemini = $env:GEMINI_API_KEY
             $script:genAIProvider = $null
@@ -43,7 +43,7 @@ Describe 'Get-GenAIDoctor' {
     It 'reports OK when an API key is set' {
         InModuleScope PowerGenAI {
             Mock Write-Host { }
-            Mock Get-GenAIConversationPath { Join-Path $TestDrive 'no-such-conversations' }
+            Mock Get-GenAISessionList { @() }
             $savedGenai = $env:GENAI_API_KEY
             try {
                 $env:GENAI_API_KEY = 'dummy-not-real'
@@ -60,7 +60,7 @@ Describe 'Get-GenAIDoctor' {
     It 'reports the active model' {
         InModuleScope PowerGenAI {
             Mock Write-Host { }
-            Mock Get-GenAIConversationPath { Join-Path $TestDrive 'no-such-conversations' }
+            Mock Get-GenAISessionList { @() }
             $script:genAIActiveModel = 'doctor-test-model'
             Get-GenAIDoctor
             Should -Invoke Write-Host -ParameterFilter {
@@ -72,13 +72,22 @@ Describe 'Get-GenAIDoctor' {
     It 'falls back to the default model when none is set' {
         InModuleScope PowerGenAI {
             Mock Write-Host { }
-            Mock Get-GenAIConversationPath { Join-Path $TestDrive 'no-such-conversations' }
+            Mock Get-GenAISessionList { @() }
             $script:genAIActiveModel = $null
             $expected = Get-GenAIDefaultModel
             Get-GenAIDoctor
             Should -Invoke Write-Host -ParameterFilter {
                 $Object -match 'Active model' -and $Object -match [regex]::Escape($expected)
             } -Times 1
+        }
+    }
+
+    It 'reports the session count' {
+        InModuleScope PowerGenAI {
+            Mock Write-Host { }
+            Mock Get-GenAISessionList { @(@{ Name = 'a' }, @{ Name = 'b' }) }
+            Get-GenAIDoctor
+            Should -Invoke Write-Host -ParameterFilter { "$Object" -match 'Sessions: 2' } -Times 1
         }
     }
 }
