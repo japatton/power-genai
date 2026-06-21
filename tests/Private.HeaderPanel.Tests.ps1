@@ -10,10 +10,10 @@ Describe 'Format-GenAITuiHeaderPanel' {
             $script:cm = @{ 'header-title'='96'; 'header-meta'='90'; 'separator'='90'; 'glyph-ok'='92'; 'notice-error'='91' }
         }
     }
-    It 'returns exactly 6 rows each padded to the width' {
+    It 'returns exactly 5 rows each padded to the width' {
         InModuleScope PowerGenAI {
             $rows = @(Format-GenAITuiHeaderPanel -Header $script:hp -Width 70 -ColorMap $script:cm -LogoCols 10)
-            $rows.Count | Should -Be 6
+            $rows.Count | Should -Be 5
             $e = [char]27
             foreach ($r in $rows) { ($r -replace "$e\[[0-9;]*m", '').Length | Should -Be 70 }
         }
@@ -27,7 +27,7 @@ Describe 'Format-GenAITuiHeaderPanel' {
             $r0 | Should -Match '14:32'
             $r0.Substring(0,1) | Should -Be ([char]0x250C)   # ┌
             $r0.Substring(69,1) | Should -Be ([char]0x2510)  # ┐
-            ($rows[5] -replace "$e\[[0-9;]*m", '').Substring(0,1) | Should -Be ([char]0x2514)  # └
+            ($rows[4] -replace "$e\[[0-9;]*m", '').Substring(0,1) | Should -Be ([char]0x2514)  # └
         }
     }
     It 'has no inner box around the logo, just the outer frame, with info beside it' {
@@ -70,10 +70,10 @@ Describe 'Format-GenAITuiHeaderPanel' {
             (($rows | ForEach-Object { $_ -replace "$e\[[0-9;]*m", '' }) -join "`n") | Should -Match '\[~_~\]'
         }
     }
-    It 'degrades to a single-line title (still 6 rows) when too narrow' {
+    It 'degrades to a single-line title (still 5 rows) when too narrow' {
         InModuleScope PowerGenAI {
             $rows = @(Format-GenAITuiHeaderPanel -Header $script:hp -Width 40 -ColorMap $script:cm -LogoCols 10)
-            $rows.Count | Should -Be 6
+            $rows.Count | Should -Be 5
             $e = [char]27
             ($rows[0] -replace "$e\[[0-9;]*m", '') | Should -Match 'PowerGenAI'
             foreach ($r in $rows) { ($r -replace "$e\[[0-9;]*m", '').Length | Should -Be 40 }

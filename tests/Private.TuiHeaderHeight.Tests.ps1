@@ -4,7 +4,7 @@ BeforeAll {
     Import-PowerGenAIForTest
 }
 Describe 'Get-GenAITuiHeaderHeight' {
-    It 'returns the framed-panel header height (6)' {
-        InModuleScope PowerGenAI { Get-GenAITuiHeaderHeight | Should -Be 6 }
+    It 'returns the framed-panel header height (5)' {
+        InModuleScope PowerGenAI { Get-GenAITuiHeaderHeight | Should -Be 5 }
     }
 }
