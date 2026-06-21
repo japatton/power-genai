@@ -136,7 +136,7 @@ Describe 'Get-GenAITuiFrame' {
             $panel | Should -Not -Match 'last '
         }
     }
-    It 'reserves the inner logo box in the header panel when LogoCols is set' {
+    It 'reserves blank logo columns (no inner box) in the header panel when LogoCols is set' {
         InModuleScope PowerGenAI {
             $script:st.Width = 80
             $script:st.Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null; LogoCols = 11 }
@@ -147,10 +147,11 @@ Describe 'Get-GenAITuiFrame' {
                 $plain = $f.Rows[$i] -replace "$esc\[[0-9;]*m", ''
                 $plain.Length | Should -Be 80
             }
-            # The inner box (LogoCols wide) is drawn within the side rows (Rows[1..4]); its top/bottom
-            # borders carry the box-drawing corners that reserve the logo columns.
-            ($f.Rows[1] -replace "$esc\[[0-9;]*m", '') | Should -Match ([char]0x250C)  # inner box top-left
-            ($f.Rows[4] -replace "$esc\[[0-9;]*m", '') | Should -Match ([char]0x2514)  # inner box bottom-left
+            # No inner box: the logo columns are blank cells the Sixel overlays. Box-drawing corners
+            # come only from the outer frame, so the side rows (Rows[1..4]) carry no top/bottom corners.
+            $joined = (0..5 | ForEach-Object { $f.Rows[$_] -replace "$esc\[[0-9;]*m", '' }) -join "`n"
+            ([regex]::Matches($joined, [char]0x250C)).Count | Should -Be 1  # exactly one top-left corner (outer)
+            ([regex]::Matches($joined, [char]0x2514)).Count | Should -Be 1  # exactly one bottom-left corner (outer)
         }
     }
     It 'frames the panel with a bottom border row when no logo is reserved' {

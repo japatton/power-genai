@@ -30,14 +30,29 @@ Describe 'Format-GenAITuiHeaderPanel' {
             ($rows[5] -replace "$e\[[0-9;]*m", '').Substring(0,1) | Should -Be ([char]0x2514)  # └
         }
     }
-    It 'draws the inner logo box and the info beside it' {
+    It 'has no inner box around the logo, just the outer frame, with info beside it' {
         InModuleScope PowerGenAI {
             $rows = @(Format-GenAITuiHeaderPanel -Header $script:hp -Width 70 -ColorMap $script:cm -LogoCols 10)
             $e = [char]27
             $joined = ($rows | ForEach-Object { $_ -replace "$e\[[0-9;]*m", '' }) -join "`n"
-            $joined | Should -Match ([char]0x250C + [char]0x2500)   # an inner ┌─ somewhere in rows 1..4
+            ([regex]::Matches($joined, [char]0x250C)).Count | Should -Be 1   # exactly one top-left corner (outer)
+            ([regex]::Matches($joined, [char]0x2514)).Count | Should -Be 1   # exactly one bottom-left corner (outer)
             $joined | Should -Match 'Model: opus-4-8'
             $joined | Should -Match 'turns 3'
+        }
+    }
+    It 'gradient-colors the wordmark when endpoints are supplied' {
+        InModuleScope PowerGenAI {
+            $e = [char]27
+            $rows = @(Format-GenAITuiHeaderPanel -Header $script:hp -Width 70 -ColorMap $script:cm -LogoCols 10 -GradientFrom @(255,0,0) -GradientTo @(0,0,255))
+            $rows[0] | Should -Match ([regex]::Escape("$e[38;2;255;0;0m"))
+        }
+    }
+    It 'renders a solid wordmark when no gradient endpoints are supplied' {
+        InModuleScope PowerGenAI {
+            $e = [char]27
+            $rows = @(Format-GenAITuiHeaderPanel -Header $script:hp -Width 70 -ColorMap $script:cm -LogoCols 10)
+            $rows[0] | Should -Match ([regex]::Escape("$e[96m") + 'PowerGenAI')
         }
     }
     It 'colors the battery span with its level role' {
