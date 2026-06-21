@@ -15,9 +15,9 @@ $script:GenAITuiLogoBitmap = @(
     '..RRRRRRRRRRRRRRRRRRRR..'
 )
 $script:GenAITuiLogoPalette = @{
-    R = @(226, 75, 74)
-    C = @(59, 194, 212)
-    G = @(30, 107, 120)
+    R = @(212, 59, 180)   # chassis -> magenta (wordmark gradient-to)
+    C = @(59, 194, 212)   # LEDs    -> cyan    (wordmark gradient-from)
+    G = @(136, 127, 196)  # eyes    -> cyan/magenta blend
 }
 
 function Get-GenAITuiLogo {
@@ -25,8 +25,8 @@ function Get-GenAITuiLogo {
     .SYNOPSIS
         Returns the PowerGenAI robot mascot as a cached sixel string plus its reserved column width.
     .DESCRIPTION
-        The canonical v5 pixel-art bitmap (24x14, three colors: chassis red, LED cyan, eye-glow
-        teal) lives here as source literals - no asset file. Encoded once per session via
+        The canonical v5 pixel-art bitmap (24x14, three colors: chassis magenta, LED cyan, eye-glow
+        cyan/magenta blend) lives here as source literals - no asset file. Encoded once per session via
         ConvertTo-GenAISixel at Scale 4 (96x56 px, the full-size logo) and cached
         in $script:genAITuiLogoSixel. Cols (13) is the content-area column reservation (~96 px / ~8 px
         cells), now that the inner box is gone.

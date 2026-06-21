@@ -55,13 +55,13 @@ Describe 'Get-GenAITuiLogo' {
             (Get-GenAITuiLogo).Sixel | Should -Be $logo.Sixel   # cached: same string
         }
     }
-    It 'encodes the v5 palette values' {
+    It 'encodes the cyan/magenta palette values' {
         InModuleScope PowerGenAI {
             $script:genAITuiLogoSixel = $null
             $s = (Get-GenAITuiLogo).Sixel
-            $s | Should -Match ([regex]::Escape('#0;2;23;76;83'))    # C  #3BC2D4
-            $s | Should -Match ([regex]::Escape('#1;2;12;42;47'))    # G  #1E6B78
-            $s | Should -Match ([regex]::Escape('#2;2;89;29;29'))    # R  #E24B4A
+            $s | Should -Match ([regex]::Escape('#0;2;23;76;83'))    # C  cyan #3BC2D4
+            $s | Should -Match ([regex]::Escape('#1;2;53;50;77'))    # G  blend #887FC4
+            $s | Should -Match ([regex]::Escape('#2;2;83;23;71'))    # R  magenta #D43BB4
         }
     }
 }
