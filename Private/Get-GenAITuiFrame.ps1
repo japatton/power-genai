@@ -52,7 +52,7 @@ function Get-GenAITuiFrame {
 
     $rows = [System.Collections.Generic.List[string]]::new()
 
-    # --- Header (rows 1..6): framed panel (bordered logo + titlebar clock + info) ---
+    # --- Header (rows 1..6): framed panel (floating logo + titlebar clock + info) ---
     $hdr = $State.Header
     $logoCols = 0
     if ($hdr.LogoCols) { $logoCols = [Math]::Max(0, [Math]::Min([int]$hdr.LogoCols, $W - 20)) }
