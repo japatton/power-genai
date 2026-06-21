@@ -56,7 +56,7 @@ function Get-GenAITuiFrame {
     $hdr = $State.Header
     $logoCols = 0
     if ($hdr.LogoCols) { $logoCols = [Math]::Max(0, [Math]::Min([int]$hdr.LogoCols, $W - 20)) }
-    foreach ($r in (Format-GenAITuiHeaderPanel -Header $hdr -Width $W -ColorMap $colorMap -LogoCols $logoCols)) {
+    foreach ($r in (Format-GenAITuiHeaderPanel -Header $hdr -Width $W -ColorMap $colorMap -LogoCols $logoCols -GradientFrom $State.GradientFrom -GradientTo $State.GradientTo)) {
         $rows.Add($r)
     }
 
