@@ -38,13 +38,13 @@ Describe 'Convert-GenAITuiEvent' {
             (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=-120; MouseX=0; MouseY=0; MouseButton=0; Moved=$false } -State $script:st).Type | Should -Be 'ScrollDown'
         }
     }
-    It 'starts selection only inside the viewport (rows 7..H-2)' {
+    It 'starts selection only inside the viewport (rows 6..H-2)' {
         InModuleScope PowerGenAI {
-            # First viewport screen row is 7 (1-based) => MouseY=6 maps to Row 0.
-            $a = Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=6; MouseButton=1; Moved=$false } -State $script:st
+            # First viewport screen row is 6 (1-based) => MouseY=5 maps to Row 0.
+            $a = Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=5; MouseButton=1; Moved=$false } -State $script:st
             $a.Type | Should -Be 'SelectStart'; $a.Row | Should -Be 0; $a.Col | Should -Be 5
-            # MouseY=5 (screen row 6) is still in the header band -> None.
-            (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=5; MouseButton=1; Moved=$false } -State $script:st).Type | Should -Be 'None'
+            # MouseY=4 (screen row 5) is still in the header band -> None.
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=4; MouseButton=1; Moved=$false } -State $script:st).Type | Should -Be 'None'
             (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=0; MouseButton=1; Moved=$false } -State $script:st).Type | Should -Be 'None'
             (Convert-GenAITuiEvent -RawEvent @{ Kind='Mouse'; WheelDelta=0; MouseX=5; MouseY=19; MouseButton=1; Moved=$false } -State $script:st).Type | Should -Be 'None'
         }

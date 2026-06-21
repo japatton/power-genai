@@ -22,11 +22,11 @@ Describe 'Update-GenAITuiState' {
     }
     It 'scrolls up by page and clamps at the top' {
         InModuleScope PowerGenAI {
-            # Height=14 => viewH=6; one page scrolls by 6, clamps at maxOffset = 30 - 6 = 24.
+            # Height=14 => viewH=7; one page scrolls by 7, clamps at maxOffset = 30 - 7 = 23.
             $r = Update-GenAITuiState -State $script:st -Action @{ Type='ScrollUp'; Amount='Page' } -Context $script:ctx
-            $r.State.ScrollOffset | Should -Be 6
+            $r.State.ScrollOffset | Should -Be 7
             1..20 | ForEach-Object { $r = Update-GenAITuiState -State $r.State -Action @{ Type='ScrollUp'; Amount='Page' } -Context $script:ctx }
-            $r.State.ScrollOffset | Should -Be 24
+            $r.State.ScrollOffset | Should -Be 23
         }
     }
     It 'ScrollBottom pins live and clears the new counter' {
@@ -42,7 +42,7 @@ Describe 'Update-GenAITuiState' {
             $r = Update-GenAITuiState -State $script:st -Action @{ Type='SelectStart'; Row=0; Col=2 } -Context $script:ctx
             $r.State.Selection.Dragging | Should -BeTrue
             $r.State.Selection.Active | Should -BeTrue
-            $r.State.Selection.Anchor.Line | Should -Be 24
+            $r.State.Selection.Anchor.Line | Should -Be 23
             $r.State.Selection.Anchor.Char | Should -Be 2
         }
     }
@@ -50,7 +50,7 @@ Describe 'Update-GenAITuiState' {
         InModuleScope PowerGenAI {
             $r = Update-GenAITuiState -State $script:st -Action @{ Type='SelectStart'; Row=0; Col=0 } -Context $script:ctx
             $r = Update-GenAITuiState -State $r.State -Action @{ Type='SelectExtend'; Row=2; Col=3; EdgeUp=$false; EdgeDown=$false } -Context $script:ctx
-            $r.State.Selection.Focus.Line | Should -Be 26
+            $r.State.Selection.Focus.Line | Should -Be 25
             $r = Update-GenAITuiState -State $r.State -Action @{ Type='SelectEnd' } -Context $script:ctx
             $r.State.Selection.Dragging | Should -BeFalse
             $r.State.Selection.Active | Should -BeTrue

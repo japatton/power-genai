@@ -1,17 +1,18 @@
 function Format-GenAITuiHeaderPanel {
     <#
     .SYNOPSIS
-        Renders the 6-row framed TUI header panel (floating logo + titlebar clock + info).
+        Renders the 5-row framed TUI header panel (floating logo + titlebar clock + info).
     .DESCRIPTION
-        Pure. Returns exactly 6 ANSI rows, each exactly -Width visible chars. Row 0 is the titlebar
-        (outer top border, wordmark left, Header.Clock right); rows 1-4 are the outer sides with the
+        Pure. Returns exactly 5 ANSI rows, each exactly -Width visible chars. Row 0 is the titlebar
+        (outer top border, wordmark left, Header.Clock right); rows 1-3 are the outer sides with the
         logo floating in the left LogoCols columns (the Sixel overlays them; no inner box) and the
-        model/stream/JSON/turns/tokens/battery info reflowed onto the two middle rows beside it; row 5
-        is the bottom border. Borders use 'separator', the wordmark/mascot 'header-title', info/clock
-        'header-meta', the battery span its own level role. When LogoCols is 0 (no Sixel) the logo
-        columns hold the centered [~_~]/'/|_|\' ASCII mascot. When -GradientFrom and -GradientTo are
-        both supplied, the wordmark is rendered per-char via Get-GenAIGradientText (static); otherwise
-        it is solid 'header-title'. Width too small -> single-line title padded to 6 rows.
+        model/stream/JSON/turns/tokens/battery info reflowed onto rows 1 (info A) and 2 (info B) beside
+        it, row 3 being the blank logo tail; row 4 is the bottom border. Borders use 'separator', the
+        wordmark/mascot 'header-title', info/clock 'header-meta', the battery span its own level role.
+        When LogoCols is 0 (no Sixel) the logo columns hold the centered [~_~]/'/|_|\' ASCII mascot.
+        When -GradientFrom and -GradientTo are both supplied, the wordmark is rendered per-char via
+        Get-GenAIGradientText (static); otherwise it is solid 'header-title'. Width too small ->
+        single-line title padded to 5 rows.
     .PARAMETER Header
         TUI header state (Version, Model, StreamOn, JsonMode, Turns, Tokens, LastTurnSeconds,
         BatteryText, BatteryRole, Clock).
@@ -60,7 +61,7 @@ function Format-GenAITuiHeaderPanel {
     if ($W -lt 50 -or $infoW -lt 1 -or $innerW -lt 4) {
         $title = if ($clock) { $wordmark + '   ' + $clock } else { $wordmark }
         $rows.Add((& $wrap 'header-title' (& $padPlain ('  ' + $title))))
-        while ($rows.Count -lt 6) { $rows.Add((& $wrap 'header-meta' (& $padPlain ''))) }
+        while ($rows.Count -lt 5) { $rows.Add((& $wrap 'header-meta' (& $padPlain ''))) }
         return $rows.ToArray()
     }
 
@@ -109,17 +110,6 @@ function Format-GenAITuiHeaderPanel {
     $battText = [string]$Header.BatteryText
     $fit = { param([string]$t) if ($t.Length -gt $infoW) { $t.Substring(0, $infoW) } else { $t.PadRight($infoW) } }
 
-    # Row 1: blank logo + blank info
-    $rows.Add((& $render @(
-        @{ R = 'separator'; T = '│ ' }, @{ R = 'separator'; T = $logoBlank }, @{ R = 'separator'; T = ' ' },
-        @{ R = 'header-meta'; T = (& $fit '') }, @{ R = 'separator'; T = '│' }
-    )))
-    # Row 2: logo line 1 + info line A
-    $rows.Add((& $render @(
-        @{ R = 'separator'; T = '│ ' }, @{ R = $mascotRole; T = $logo1 }, @{ R = 'separator'; T = ' ' },
-        @{ R = 'header-meta'; T = (& $fit $lineA) }, @{ R = 'separator'; T = '│' }
-    )))
-    # Row 3: logo line 2 + info line B (+ battery span)
     if ($battText -and (($lineB.Length + 3 + $battText.Length) -le $infoW)) {
         $sep = if ($lineB) { '   ' } else { '' }
         $used = ($lineB + $sep + $battText)
@@ -133,15 +123,21 @@ function Format-GenAITuiHeaderPanel {
     } else {
         $infoSegs = @(@{ R = 'header-meta'; T = (& $fit $lineB) })
     }
+    # Row 1: logo line 1 + info line A
+    $rows.Add((& $render @(
+        @{ R = 'separator'; T = '│ ' }, @{ R = $mascotRole; T = $logo1 }, @{ R = 'separator'; T = ' ' },
+        @{ R = 'header-meta'; T = (& $fit $lineA) }, @{ R = 'separator'; T = '│' }
+    )))
+    # Row 2: logo line 2 + info line B (+ battery span)
     $rows.Add((& $render (@(
         @{ R = 'separator'; T = '│ ' }, @{ R = $mascotRole; T = $logo2 }, @{ R = 'separator'; T = ' ' }
     ) + $infoSegs + @(@{ R = 'separator'; T = '│' }))))
-    # Row 4: blank logo + blank info
+    # Row 3: logo line 3 (blank) + blank info
     $rows.Add((& $render @(
         @{ R = 'separator'; T = '│ ' }, @{ R = 'separator'; T = $logoBlank }, @{ R = 'separator'; T = ' ' },
         @{ R = 'header-meta'; T = (& $fit '') }, @{ R = 'separator'; T = '│' }
     )))
-    # Row 5: outer bottom border
+    # Row 4: outer bottom border
     $rows.Add((& $render @(@{ R = 'separator'; T = ('└' + ('─' * ($W - 2)) + '┘') })))
 
     return $rows.ToArray()
