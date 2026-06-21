@@ -44,6 +44,11 @@
     $script:genAITuiSpinnerJob = $null
     $caps = Get-GenAITerminalCapability
     if ($caps.Sixel) { $state.Header.LogoCols = (Get-GenAITuiLogo).Cols } else { $state.Header.LogoCols = 0 }
+    if ($caps.TrueColor) {
+        $gradTheme = if ($script:genAIActiveTheme) { $script:genAIActiveTheme } else { Resolve-GenAITheme -Name 'default' }
+        $state.GradientFrom = $gradTheme.Roles['gradient-from']
+        $state.GradientTo = $gradTheme.Roles['gradient-to']
+    }
 
     Add-GenAITuiLine -State $state -Text 'Welcome. Type a message, /help for commands, /classic for line mode.' -Color 'notice-dim'
 
@@ -71,35 +76,7 @@
         Update-GenAITuiHeader -State $state
         $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows @() -Frame (Get-GenAITuiFrame -State $state)
         & $emitLogo
-        if ($caps.TrueColor -and $caps.Anim) {
-            # Full-frame entry shimmer: a diagonal highlight sweeps every visible row.
-            # Header rows stop short of the sixel logo region; blank rows cost nothing.
-            $e27 = [char]27
-            $plainRows = [System.Collections.Generic.List[string]]::new()
-            foreach ($row in $script:genAITuiPrevRows) { $plainRows.Add(($row -replace "$e27\[[0-9;]*m", '')) }
-            $logoCols = [int]$state.Header.LogoCols
-            for ($p = 0; $p -le 14; $p++) {
-                $sb = [System.Text.StringBuilder]::new()
-                [void]$sb.Append("$e27[?2026h")
-                for ($i = 0; $i -lt $plainRows.Count; $i++) {
-                    $text = $plainRows[$i]
-                    $col = 1
-                    if ($logoCols -gt 0 -and $i -ge 2 -and $i -le 3) {
-                        $text = if ($text.Length -gt $logoCols) { $text.Substring($logoCols) } else { '' }
-                        $col = $logoCols + 1
-                    }
-                    if ($text.Trim().Length -eq 0) { continue }
-                    $rowPhase = ($p / 7.0) - ($i * 0.03)
-                    [void]$sb.Append("$e27[" + ($i + 1) + ';' + $col + 'H' + (Get-GenAIGradientText -Text $text -Phase $rowPhase))
-                }
-                [void]$sb.Append("$e27[?2026l")
-                [Console]::Write($sb.ToString())
-                Start-Sleep -Milliseconds 45
-            }
-            $script:genAITuiPrevRows = @()
-        } else {
-            $dirty = $false
-        }
+        $dirty = $false
         while ($true) {
             if ($script:genAITuiForceRepaint) {
                 $script:genAITuiPrevRows = @()

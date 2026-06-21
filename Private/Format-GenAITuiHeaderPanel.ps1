@@ -1,28 +1,32 @@
-# Private/Format-GenAITuiHeaderPanel.ps1
 function Format-GenAITuiHeaderPanel {
     <#
     .SYNOPSIS
-        Renders the 6-row framed TUI header panel (bordered logo + titlebar clock + info).
+        Renders the 6-row framed TUI header panel (floating logo + titlebar clock + info).
     .DESCRIPTION
         Pure. Returns exactly 6 ANSI rows, each exactly -Width visible chars. Row 0 is the titlebar
-        (outer top border with the wordmark left and Header.Clock right); rows 1-4 are the outer sides
-        enclosing an inner box (LogoCols wide) that frames the Sixel logo, with the model/stream/JSON/
-        turns/tokens/battery info reflowed onto the two middle rows beside it; row 5 is the bottom
-        border. Borders use the 'separator' role, the wordmark/mascot 'header-title', info/clock
-        'header-meta', and the battery span its own level role. When LogoCols is 0 (no Sixel) the inner
-        box holds the [~_~] ASCII mascot. When the width is too small for the panel, all 6 rows degrade
-        to a single-line title (padded) so the geometry stays fixed.
+        (outer top border, wordmark left, Header.Clock right); rows 1-4 are the outer sides with the
+        logo floating in the left LogoCols columns (the Sixel overlays them; no inner box) and the
+        model/stream/JSON/turns/tokens/battery info reflowed onto the two middle rows beside it; row 5
+        is the bottom border. Borders use 'separator', the wordmark/mascot 'header-title', info/clock
+        'header-meta', the battery span its own level role. When LogoCols is 0 (no Sixel) the logo
+        columns hold the centered [~_~]/'/|_|\' ASCII mascot. When -GradientFrom and -GradientTo are
+        both supplied, the wordmark is rendered per-char via Get-GenAIGradientText (static); otherwise
+        it is solid 'header-title'. Width too small -> single-line title padded to 6 rows.
     .PARAMETER Header
-        The TUI header state (Version, Model, StreamOn, JsonMode, Turns, Tokens, LastTurnSeconds,
+        TUI header state (Version, Model, StreamOn, JsonMode, Turns, Tokens, LastTurnSeconds,
         BatteryText, BatteryRole, Clock).
     .PARAMETER Width
         Total header width in visible columns.
     .PARAMETER ColorMap
         Role -> SGR code map.
     .PARAMETER LogoCols
-        Inner-box width (columns reserved for the Sixel). 0 => ASCII mascot fallback.
+        Columns reserved for the logo (Sixel overlay). 0 => ASCII mascot fallback.
+    .PARAMETER GradientFrom
+        Optional RGB start for the wordmark gradient (TrueColor only). Omit for a solid wordmark.
+    .PARAMETER GradientTo
+        Optional RGB end for the wordmark gradient.
     .EXAMPLE
-        Format-GenAITuiHeaderPanel -Header $state.Header -Width 80 -ColorMap $map -LogoCols 10
+        Format-GenAITuiHeaderPanel -Header $h -Width 80 -ColorMap $m -LogoCols 13 -GradientFrom @(59,194,212) -GradientTo @(212,59,180)
     .NOTES
         PowerShell 7.6+. Private (not exported). Pure.
     #>
@@ -31,7 +35,9 @@ function Format-GenAITuiHeaderPanel {
         [Parameter(Mandatory = $true)][hashtable]$Header,
         [Parameter(Mandatory = $true)][int]$Width,
         [hashtable]$ColorMap = @{},
-        [int]$LogoCols = 0
+        [int]$LogoCols = 0,
+        [int[]]$GradientFrom = $null,
+        [int[]]$GradientTo = $null
     )
 
     $e = [char]27
@@ -40,7 +46,7 @@ function Format-GenAITuiHeaderPanel {
         $c = $ColorMap[$role]; if (-not $c) { $c = 37 }
         "$e[" + $c + 'm' + $t + "$e[0m"
     }
-    $render = { param($segs) ($segs | ForEach-Object { & $wrap $_.R $_.T }) -join '' }
+    $render = { param($segs) ($segs | ForEach-Object { if ($null -ne $_.Raw) { [string]$_.Raw } else { & $wrap $_.R $_.T } }) -join '' }
     $padPlain = { param([string]$t) if ($t.Length -gt $W) { $t.Substring(0, $W) } else { $t.PadRight($W) } }
 
     $ver = [string]$Header.Version
@@ -51,7 +57,6 @@ function Format-GenAITuiHeaderPanel {
 
     $rows = [System.Collections.Generic.List[string]]::new()
 
-    # Narrow fallback: keep the fixed 6-row geometry but render a single-line title + blank rows.
     if ($W -lt 50 -or $infoW -lt 1 -or $innerW -lt 4) {
         $title = if ($clock) { $wordmark + '   ' + $clock } else { $wordmark }
         $rows.Add((& $wrap 'header-title' (& $padPlain ('  ' + $title))))
@@ -59,39 +64,39 @@ function Format-GenAITuiHeaderPanel {
         return $rows.ToArray()
     }
 
+    # Wordmark: gradient when both endpoints supplied, else solid header-title.
+    $wordmarkSeg = if ($GradientFrom -and $GradientTo) {
+        @{ Raw = (Get-GenAIGradientText -Text $wordmark -From $GradientFrom -To $GradientTo) }
+    } else {
+        @{ R = 'header-title'; T = $wordmark }
+    }
+
     # Row 0: titlebar
     if ($clock) {
         $mid = [Math]::Max(0, $W - $wordmark.Length - $clock.Length - 8)
         $rows.Add((& $render @(
-            @{ R = 'separator'; T = '┌─ ' },
-            @{ R = 'header-title'; T = $wordmark },
-            @{ R = 'separator'; T = (' ' + ('─' * $mid) + ' ') },
-            @{ R = 'header-meta'; T = $clock },
-            @{ R = 'separator'; T = ' ─┐' }
+            @{ R = 'separator'; T = '┌─ ' }, $wordmarkSeg,
+            @{ R = 'separator'; T = (' ' + ('─' * $mid) + ' ') }, @{ R = 'header-meta'; T = $clock }, @{ R = 'separator'; T = ' ─┐' }
         )))
     } else {
         $mid = [Math]::Max(0, $W - $wordmark.Length - 7)
         $rows.Add((& $render @(
-            @{ R = 'separator'; T = '┌─ ' },
-            @{ R = 'header-title'; T = $wordmark },
-            @{ R = 'separator'; T = (' ' + ('─' * $mid) + ' ─┐') }
+            @{ R = 'separator'; T = '┌─ ' }, $wordmarkSeg, @{ R = 'separator'; T = (' ' + ('─' * $mid) + ' ─┐') }
         )))
     }
 
-    # Inner-box content
-    $cells = $innerW - 2
+    # Logo region (no inner box): innerW blank cells the Sixel overlays, or the centered ASCII mascot.
     $center = { param([string]$s)
-        if ($s.Length -ge $cells) { return $s.Substring(0, $cells) }
-        $pad = $cells - $s.Length
+        if ($s.Length -ge $innerW) { return $s.Substring(0, $innerW) }
+        $pad = $innerW - $s.Length
         (' ' * [Math]::Floor($pad / 2)) + $s + (' ' * [Math]::Ceiling($pad / 2))
     }
+    $logoBlank = ' ' * $innerW
     if ($LogoCols -gt 0) {
-        $content3 = ' ' * $cells; $content4 = ' ' * $cells; $mascotRole = 'separator'
+        $logo1 = $logoBlank; $logo2 = $logoBlank; $mascotRole = 'separator'
     } else {
-        $content3 = & $center '[~_~]'; $content4 = & $center '/|_|\'; $mascotRole = 'header-title'
+        $logo1 = & $center '[~_~]'; $logo2 = & $center '/|_|\'; $mascotRole = 'header-title'
     }
-    $boxTop = '┌' + ('─' * $cells) + '┐'
-    $boxBot = '└' + ('─' * $cells) + '┘'
 
     # Info lines
     $streamTxt = if ($Header.StreamOn) { 'on' } else { 'off' }
@@ -104,17 +109,17 @@ function Format-GenAITuiHeaderPanel {
     $battText = [string]$Header.BatteryText
     $fit = { param([string]$t) if ($t.Length -gt $infoW) { $t.Substring(0, $infoW) } else { $t.PadRight($infoW) } }
 
-    # Row 1: inner-box top + blank info
+    # Row 1: blank logo + blank info
     $rows.Add((& $render @(
-        @{ R = 'separator'; T = '│ ' }, @{ R = 'separator'; T = $boxTop }, @{ R = 'separator'; T = ' ' },
+        @{ R = 'separator'; T = '│ ' }, @{ R = 'separator'; T = $logoBlank }, @{ R = 'separator'; T = ' ' },
         @{ R = 'header-meta'; T = (& $fit '') }, @{ R = 'separator'; T = '│' }
     )))
-    # Row 2: logo row 1 + info line A
+    # Row 2: logo line 1 + info line A
     $rows.Add((& $render @(
-        @{ R = 'separator'; T = '│ ' }, @{ R = 'separator'; T = '│' }, @{ R = $mascotRole; T = $content3 }, @{ R = 'separator'; T = '│' }, @{ R = 'separator'; T = ' ' },
+        @{ R = 'separator'; T = '│ ' }, @{ R = $mascotRole; T = $logo1 }, @{ R = 'separator'; T = ' ' },
         @{ R = 'header-meta'; T = (& $fit $lineA) }, @{ R = 'separator'; T = '│' }
     )))
-    # Row 3: logo row 2 + info line B (+ battery span)
+    # Row 3: logo line 2 + info line B (+ battery span)
     if ($battText -and (($lineB.Length + 3 + $battText.Length) -le $infoW)) {
         $sep = if ($lineB) { '   ' } else { '' }
         $used = ($lineB + $sep + $battText)
@@ -129,11 +134,11 @@ function Format-GenAITuiHeaderPanel {
         $infoSegs = @(@{ R = 'header-meta'; T = (& $fit $lineB) })
     }
     $rows.Add((& $render (@(
-        @{ R = 'separator'; T = '│ ' }, @{ R = 'separator'; T = '│' }, @{ R = $mascotRole; T = $content4 }, @{ R = 'separator'; T = '│' }, @{ R = 'separator'; T = ' ' }
+        @{ R = 'separator'; T = '│ ' }, @{ R = $mascotRole; T = $logo2 }, @{ R = 'separator'; T = ' ' }
     ) + $infoSegs + @(@{ R = 'separator'; T = '│' }))))
-    # Row 4: inner-box bottom + blank info
+    # Row 4: blank logo + blank info
     $rows.Add((& $render @(
-        @{ R = 'separator'; T = '│ ' }, @{ R = 'separator'; T = $boxBot }, @{ R = 'separator'; T = ' ' },
+        @{ R = 'separator'; T = '│ ' }, @{ R = 'separator'; T = $logoBlank }, @{ R = 'separator'; T = ' ' },
         @{ R = 'header-meta'; T = (& $fit '') }, @{ R = 'separator'; T = '│' }
     )))
     # Row 5: outer bottom border
