@@ -16,8 +16,8 @@ function Show-GenAITuiLogo {
     param()
     if ($script:genAITuiState -and $script:genAITuiState.Header -and [int]$script:genAITuiState.Header.LogoCols -gt 0) {
         $logo = Get-GenAITuiLogo
-        # The inner logo box top border is panel row 2, so the logo content begins at screen row 3,
-        # column 4 (outer pipe col1, gutter col2, inner pipe col3, first content cell col4).
-        try { [Console]::Write([char]27 + '[3;4H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
+        # No inner box now: the logo floats in the content area. Top-left of content = screen row 2,
+        # column 3 (outer border col1, gutter col2, first content cell col3). The ~3-row logo spans rows 2-4.
+        try { [Console]::Write([char]27 + '[2;3H' + $logo.Sixel) } catch { Write-Verbose 'sixel emit failed' }
     }
 }
