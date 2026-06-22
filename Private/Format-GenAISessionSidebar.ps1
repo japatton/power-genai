@@ -11,7 +11,8 @@ function Format-GenAISessionSidebar {
         original Items index equals -Selected is flagged Inverse. Overflow yields a '+N more' row; an
         empty list yields a ' (no sessions)' hint. The frame applies real colors via the color map.
     .PARAMETER Items
-        Array of @{ Name; Pinned; Active } (WorkingDir is ignored here).
+        Array of @{ Name; Pinned; Active; Dirty } (WorkingDir is ignored here). Dirty renders a
+        trailing dot in the 2-char mark when the session's working dir has uncommitted changes.
     .PARAMETER Selected
         Index into Items of the highlighted row (used only when Focused).
     .PARAMETER Focused
@@ -78,7 +79,9 @@ function Format-GenAISessionSidebar {
             continue
         }
         $it = $entry.Item
-        $mark = if ([bool]$it.Active) { '* ' } else { '  ' }
+        $a = if ([bool]$it.Active) { '*' } else { ' ' }
+        $d = if ([bool]$it.Dirty) { [char]0x25CF } else { ' ' }
+        $mark = [string]$a + [string]$d
         $name = & $fit ([string]$it.Name) ($W - 2)
         $inv = ($Focused -and [int]$entry.Index -eq [int]$Selected)
         $rows.Add([pscustomobject]@{ Text = (& $pad ($mark + $name)); Color = 'text'; Inverse = $inv })

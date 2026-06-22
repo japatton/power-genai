@@ -24,6 +24,7 @@ function Get-GenAITuiSessionItems {
             WorkingDir = [string]$s.WorkingDir
             Pinned     = [bool]$s.Pinned
             Active     = ([string]$s.Name -eq $activeName)
+            Dirty      = (Get-GenAIGitDirtyState -RepoPath ([string]$s.WorkingDir))
         })
     }
     return $out.ToArray()
