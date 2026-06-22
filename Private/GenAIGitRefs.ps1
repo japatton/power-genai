@@ -33,3 +33,13 @@ function Get-GenAIGitHead {
     }
     return [pscustomobject]@{ Symbolic = $false; Ref = $null; Id = $head }
 }
+
+function Set-GenAIGitRef {
+    <# .SYNOPSIS Write a loose ref file (e.g. refs/heads/main) with an id. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoPath, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Id)
+    $file = Join-Path $RepoPath ".git\$($Name -replace '/', '\')"
+    $dir = Split-Path -Path $file -Parent
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    [System.IO.File]::WriteAllText($file, "$Id`n")
+}
