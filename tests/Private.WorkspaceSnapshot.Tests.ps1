@@ -41,3 +41,23 @@ Describe 'Restore-GenAIWorkspaceSnapshot' {
         }
     }
 }
+
+Describe 'Restore-GenAIWorkspaceSnapshot path-traversal guard' {
+    It 'does not write a file outside the working dir' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $store = Join-Path $TD 'gstore'
+            $work = Join-Path $TD 'gwork'
+            New-Item -ItemType Directory -Path $work -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $store '.git\objects') -Force | Out-Null
+            Initialize-GenAIGitRepo -RepoPath $store
+            $blob = Write-GenAIGitObject -RepoPath $store -Type 'blob' -Content ([System.Text.Encoding]::ASCII.GetBytes('evil'))
+            # a tree entry whose name escapes the working dir (engine never produces this)
+            $tree = ConvertTo-GenAIGitTree -RepoPath $store -Entries @([pscustomobject]@{ Path = '..\evil.txt'; Mode = '100644'; Id = $blob })
+            $commitText = "tree $tree`nauthor A <a> 0 +0000`ncommitter A <a> 0 +0000`n`nx`n"
+            $commit = Write-GenAIGitObject -RepoPath $store -Type 'commit' -Content ([System.Text.Encoding]::UTF8.GetBytes($commitText))
+            Restore-GenAIWorkspaceSnapshot -WorkingDir $work -StorePath $store -CommitId $commit
+            (Test-Path -LiteralPath (Join-Path $TD 'evil.txt')) | Should -BeFalse
+        }
+    }
+}
