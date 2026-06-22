@@ -1,7 +1,7 @@
 function Invoke-GenAIGitCommand {
     <#
     .SYNOPSIS
-        The /git command — drives the pure-PowerShell git engine against the active session repo.
+        The /git command - drives the pure-PowerShell git engine against the active session repo.
     .DESCRIPTION
         Parses a subcommand (init/status/log/diff/add/commit/branch/checkout) and runs it against
         $script:genAISessionWorkingDir using the engine (no git.exe). Output goes through the dual-mode
@@ -23,7 +23,7 @@ function Invoke-GenAIGitCommand {
     if ([string]::IsNullOrWhiteSpace($repo)) { $repo = (Get-Location).Path }
 
     if ($sub -ne 'init' -and -not (Test-GenAIGitRepo -RepoPath $repo).IsRepo) {
-        Write-GenAIOutput -Text "`n* Not a git repository — run /git init`n" -Color 'Yellow'
+        Write-GenAIOutput -Text "`n* Not a git repository - run /git init`n" -Color 'Yellow'
         return
     }
 
