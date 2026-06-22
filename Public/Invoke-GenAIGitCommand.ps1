@@ -32,6 +32,12 @@ function Invoke-GenAIGitCommand {
             Initialize-GenAIGitRepo -RepoPath $repo
             Write-GenAIOutput -Text "`n* Initialized empty Git repository in $repo`n" -Color 'Green'
         }
+        'status' {
+            $st = Get-GenAIGitStatus -RepoPath $repo
+            Write-GenAIOutput -Text '' -Color 'Gray'
+            foreach ($ln in (Format-GenAIGitStatusLine -Status $st)) { Write-GenAIOutput -Text $ln.Text -Color $ln.Color }
+            Write-GenAIOutput -Text '' -Color 'Gray'
+        }
         default {
             Write-GenAIOutput -Text "`n* Unknown /git subcommand '$sub'`n" -Color 'Red'
         }
