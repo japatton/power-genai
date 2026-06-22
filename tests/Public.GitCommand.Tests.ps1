@@ -192,3 +192,38 @@ Describe 'Invoke-GenAIGitCommand — branch + checkout' {
         }
     }
 }
+
+Describe 'Invoke-GenAIGitCommand — engine errors caught into a clean line' {
+    It 'branch rm of the current branch prints a clean line and does not throw' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            $script:genAISessionWorkingDir = $repo
+            Initialize-GenAIGitRepo -RepoPath $repo
+            [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), 'A')
+            Add-GenAIGitFile -RepoPath $repo -Path 'a.txt'
+            New-GenAIGitCommit -RepoPath $repo -Message 'c' -Name 'A' -Email 'a@x' | Out-Null
+            $captured = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $captured.Add($Text) }
+            { Invoke-GenAIGitCommand -CommandInput 'branch rm main' } | Should -Not -Throw
+            ($captured -join "`n") | Should -Match '(current branch|git:)'
+        }
+    }
+    It 'checkout of a non-hex unknown ref prints Unknown ref and does not throw' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            $script:genAISessionWorkingDir = $repo
+            Initialize-GenAIGitRepo -RepoPath $repo
+            [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), 'A')
+            Add-GenAIGitFile -RepoPath $repo -Path 'a.txt'
+            New-GenAIGitCommit -RepoPath $repo -Message 'c' -Name 'A' -Email 'a@x' | Out-Null
+            $captured = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $captured.Add($Text) }
+            { Invoke-GenAIGitCommand -CommandInput 'checkout zzz-no-such-ref' } | Should -Not -Throw
+            ($captured -join "`n") | Should -Match 'Unknown ref'
+        }
+    }
+}

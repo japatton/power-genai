@@ -27,6 +27,7 @@ function Invoke-GenAIGitCommand {
         return
     }
 
+    try {
     switch ($sub) {
         'init' {
             Initialize-GenAIGitRepo -RepoPath $repo
@@ -101,7 +102,11 @@ function Invoke-GenAIGitCommand {
             if ($parts.Count -eq 0) { Write-GenAIOutput -Text "`n* Usage: /git checkout <branch|commit> [path]`n" -Color 'Yellow'; break }
             $refName = $parts[0]
             $branchId = Get-GenAIGitRef -RepoPath $repo -Name "refs/heads/$refName"
-            $targetId = if ($branchId) { $branchId } else { Resolve-GenAIGitId -RepoPath $repo -Id $refName }
+            $targetId = if ($branchId) {
+                $branchId
+            } else {
+                try { Resolve-GenAIGitId -RepoPath $repo -Id $refName } catch { $null }
+            }
             if (-not $targetId) { Write-GenAIOutput -Text "`n* Unknown ref '$refName'`n" -Color 'Red'; break }
             $st = Get-GenAIGitStatus -RepoPath $repo
             $dirty = (@($st.Staged).Count + @($st.Unstaged).Count + @($st.Untracked).Count) -gt 0
@@ -120,6 +125,11 @@ function Invoke-GenAIGitCommand {
         default {
             Write-GenAIOutput -Text "`n* Unknown /git subcommand '$sub'`n" -Color 'Red'
         }
+    }
+    }
+    catch {
+        Write-GenAIOutput -Text "`n* git: $($_.Exception.Message)`n" -Color 'Red'
+        return
     }
 }
 
