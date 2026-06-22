@@ -144,3 +144,51 @@ Describe 'Invoke-GenAIGitCommand — add + commit' {
         }
     }
 }
+
+Describe 'Invoke-GenAIGitCommand — branch + checkout' {
+    BeforeEach {
+        $script:R = $null
+    }
+    It 'branch new/list and checkout restores a committed file' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            $script:genAISessionWorkingDir = $repo
+            Initialize-GenAIGitRepo -RepoPath $repo
+            [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), "orig`n")
+            Add-GenAIGitFile -RepoPath $repo -Path 'a.txt'
+            $commit = New-GenAIGitCommit -RepoPath $repo -Message 'c' -Name 'A' -Email 'a@x'
+
+            $captured = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $captured.Add($Text) }
+            Invoke-GenAIGitCommand -CommandInput 'branch new dev'
+            $captured.Clear()
+            Invoke-GenAIGitCommand -CommandInput 'branch'
+            ($captured -join "`n") | Should -Match 'dev'
+            ($captured -join "`n") | Should -Match '\* main'
+
+            # clobber the file, then checkout to restore (confirm prompt mocked to 'y')
+            [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), 'CLOBBER')
+            Mock Read-GenAIPrompt { 'y' }
+            Invoke-GenAIGitCommand -CommandInput 'checkout main'
+            [System.IO.File]::ReadAllText((Join-Path $repo 'a.txt')) | Should -Be "orig`n"
+        }
+    }
+    It 'branch rm deletes a branch' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            $script:genAISessionWorkingDir = $repo
+            Initialize-GenAIGitRepo -RepoPath $repo
+            [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), 'A')
+            Add-GenAIGitFile -RepoPath $repo -Path 'a.txt'
+            New-GenAIGitCommit -RepoPath $repo -Message 'c' -Name 'A' -Email 'a@x' | Out-Null
+            Mock Write-GenAIOutput { }
+            Invoke-GenAIGitCommand -CommandInput 'branch new tmp'
+            Invoke-GenAIGitCommand -CommandInput 'branch rm tmp'
+            (@(Get-GenAIGitBranch -RepoPath $repo).Name) | Should -Not -Contain 'tmp'
+        }
+    }
+}

@@ -79,6 +79,44 @@ function Invoke-GenAIGitCommand {
             $id = New-GenAIGitCommit -RepoPath $repo -Message $msg -Name $name -Email "$name@localhost"
             Write-GenAIOutput -Text "`n* Committed $($id.Substring(0,7)): $msg`n" -Color 'Green'
         }
+        'branch' {
+            $parts = @($rest.Trim() -split '\s+', 2 | Where-Object { $_ })
+            if ($parts.Count -eq 0) {
+                foreach ($b in (Get-GenAIGitBranch -RepoPath $repo)) {
+                    $mark = if ($b.IsCurrent) { '*' } else { ' ' }
+                    Write-GenAIOutput -Text "$mark $($b.Name)" -Color ($(if ($b.IsCurrent) { 'Green' } else { 'Gray' }))
+                }
+            } elseif ($parts[0] -eq 'new' -and $parts.Count -eq 2) {
+                New-GenAIGitBranch -RepoPath $repo -Name $parts[1].Trim()
+                Write-GenAIOutput -Text "`n* Created branch $($parts[1].Trim())`n" -Color 'Green'
+            } elseif ($parts[0] -eq 'rm' -and $parts.Count -eq 2) {
+                Remove-GenAIGitBranch -RepoPath $repo -Name $parts[1].Trim()
+                Write-GenAIOutput -Text "`n* Deleted branch $($parts[1].Trim())`n" -Color 'Yellow'
+            } else {
+                Write-GenAIOutput -Text "`n* Usage: /git branch [new <name> | rm <name>]`n" -Color 'Yellow'
+            }
+        }
+        'checkout' {
+            $parts = @($rest.Trim() -split '\s+' | Where-Object { $_ })
+            if ($parts.Count -eq 0) { Write-GenAIOutput -Text "`n* Usage: /git checkout <branch|commit> [path]`n" -Color 'Yellow'; break }
+            $refName = $parts[0]
+            $branchId = Get-GenAIGitRef -RepoPath $repo -Name "refs/heads/$refName"
+            $targetId = if ($branchId) { $branchId } else { Resolve-GenAIGitId -RepoPath $repo -Id $refName }
+            if (-not $targetId) { Write-GenAIOutput -Text "`n* Unknown ref '$refName'`n" -Color 'Red'; break }
+            $st = Get-GenAIGitStatus -RepoPath $repo
+            $dirty = (@($st.Staged).Count + @($st.Unstaged).Count + @($st.Untracked).Count) -gt 0
+            if ($dirty) {
+                $ans = Read-GenAIPrompt -Prompt "Working tree has changes; checkout may overwrite files. Continue? (y/N)"
+                if ($ans -notmatch '^(y|yes)$') { Write-GenAIOutput -Text "`n* Checkout aborted`n" -Color 'Yellow'; break }
+            }
+            Restore-GenAIGitTree -RepoPath $repo -Id $targetId
+            if ($branchId) {
+                [System.IO.File]::WriteAllText((Join-Path $repo '.git\HEAD'), "ref: refs/heads/$refName`n")
+            } else {
+                [System.IO.File]::WriteAllText((Join-Path $repo '.git\HEAD'), "$targetId`n")
+            }
+            Write-GenAIOutput -Text "`n* Checked out $refName`n" -Color 'Green'
+        }
         default {
             Write-GenAIOutput -Text "`n* Unknown /git subcommand '$sub'`n" -Color 'Red'
         }
