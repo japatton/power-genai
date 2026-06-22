@@ -45,3 +45,35 @@ Describe 'Test-GenAIGitIgnored matches git check-ignore' -Skip:(-not $HasGit) {
         }
     }
 }
+
+Describe 'Test-GenAIGitIgnored on a repo with no .gitignore' {
+    BeforeAll {
+        $script:NoIgnRepo = Join-Path $TestDrive 'noign'
+        New-Item -ItemType Directory -Path (Join-Path $script:NoIgnRepo '.git') -Force | Out-Null
+    }
+    It 'returns an empty array (never $null) from Get-GenAIGitIgnoreRule' {
+        InModuleScope PowerGenAI -Parameters @{ Repo = $script:NoIgnRepo } {
+            param($Repo)
+            $rules = Get-GenAIGitIgnoreRule -RepoPath $Repo
+            $null -eq $rules | Should -BeFalse -Because 'an empty rule set must be an array, not $null'
+            ,$rules | Should -BeOfType [System.Array]
+            $rules.Count | Should -Be 0
+        }
+    }
+    It 'returns $false and does not throw for a file path' {
+        InModuleScope PowerGenAI -Parameters @{ Repo = $script:NoIgnRepo } {
+            param($Repo)
+            $result = $null
+            { $result = Test-GenAIGitIgnored -RepoPath $Repo -RelPath 'anything/here.txt' } | Should -Not -Throw
+            $result | Should -BeFalse
+        }
+    }
+    It 'returns $false and does not throw for a directory path' {
+        InModuleScope PowerGenAI -Parameters @{ Repo = $script:NoIgnRepo } {
+            param($Repo)
+            $result = $null
+            { $result = Test-GenAIGitIgnored -RepoPath $Repo -RelPath 'anything/here' -IsDir } | Should -Not -Throw
+            $result | Should -BeFalse
+        }
+    }
+}

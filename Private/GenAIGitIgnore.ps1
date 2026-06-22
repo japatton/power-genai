@@ -57,7 +57,9 @@ function Get-GenAIGitIgnoreRule {
             })
         }
     }
-    return $rules.ToArray()
+    # Leading comma keeps an empty result an (empty) array; without it PowerShell
+    # unwraps it to $null, which downstream Mandatory params reject (throws).
+    return , $rules.ToArray()
 }
 
 function Get-GenAIGitIgnoreMatch {
