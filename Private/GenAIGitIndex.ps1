@@ -33,3 +33,61 @@ function Read-GenAIGitIndex {
     }
     return $entries.ToArray()
 }
+
+function Write-GenAIGitBE32 {
+    <# .SYNOPSIS Write a uint32 as 4 big-endian bytes to a BinaryWriter. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][System.IO.BinaryWriter]$Writer, [Parameter(Mandatory)][uint32]$Value)
+    $Writer.Write([byte](($Value -shr 24) -band 0xFF))
+    $Writer.Write([byte](($Value -shr 16) -band 0xFF))
+    $Writer.Write([byte](($Value -shr 8) -band 0xFF))
+    $Writer.Write([byte]($Value -band 0xFF))
+}
+
+function Write-GenAIGitIndex {
+    <# .SYNOPSIS Write a DIRC v2 index from @{ Path; Mode; Id; Size } entries (sorted, aligned, SHA-1 trailer). #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoPath, [object[]]$Entries = @())
+    $sorted = [System.Collections.Generic.List[object]]::new()
+    foreach ($en in $Entries) { $sorted.Add($en) }
+    $sorted.Sort([System.Comparison[object]] { param($a, $b) [string]::CompareOrdinal($a.Path, $b.Path) })
+
+    $ms = [System.IO.MemoryStream]::new()
+    $bw = [System.IO.BinaryWriter]::new($ms)
+    try {
+        $bw.Write([byte[]]@(0x44, 0x49, 0x52, 0x43))   # 'DIRC'
+        Write-GenAIGitBE32 -Writer $bw -Value 2
+        Write-GenAIGitBE32 -Writer $bw -Value ([uint32]$sorted.Count)
+        foreach ($en in $sorted) {
+            $pathBytes = [System.Text.Encoding]::UTF8.GetBytes($en.Path)
+            Write-GenAIGitBE32 -Writer $bw -Value 0   # ctime sec
+            Write-GenAIGitBE32 -Writer $bw -Value 0   # ctime nsec
+            Write-GenAIGitBE32 -Writer $bw -Value 0   # mtime sec
+            Write-GenAIGitBE32 -Writer $bw -Value 0   # mtime nsec
+            Write-GenAIGitBE32 -Writer $bw -Value 0   # dev
+            Write-GenAIGitBE32 -Writer $bw -Value 0   # ino
+            Write-GenAIGitBE32 -Writer $bw -Value ([uint32][System.Convert]::ToInt32($en.Mode, 8))   # mode
+            Write-GenAIGitBE32 -Writer $bw -Value 0   # uid
+            Write-GenAIGitBE32 -Writer $bw -Value 0   # gid
+            Write-GenAIGitBE32 -Writer $bw -Value ([uint32]$en.Size)   # size
+            $sha = New-Object byte[] 20
+            for ($k = 0; $k -lt 20; $k++) { $sha[$k] = [Convert]::ToByte($en.Id.Substring($k * 2, 2), 16) }
+            $bw.Write($sha)
+            $nameLen = [Math]::Min($pathBytes.Length, 0x0FFF)
+            $bw.Write([byte](($nameLen -shr 8) -band 0xFF))
+            $bw.Write([byte]($nameLen -band 0xFF))
+            $bw.Write($pathBytes)
+            $contentLen = 62 + $pathBytes.Length
+            $bw.Write((New-Object byte[] (8 - ($contentLen % 8))))   # 8-byte align (>=1 NUL)
+        }
+        $bw.Flush()
+        $body = $ms.ToArray()
+    } finally { $bw.Dispose(); $ms.Dispose() }
+
+    $shaAlg = [System.Security.Cryptography.SHA1]::Create()
+    try { $trailer = $shaAlg.ComputeHash($body) } finally { $shaAlg.Dispose() }
+    $all = New-Object byte[] ($body.Length + 20)
+    [Array]::Copy($body, 0, $all, 0, $body.Length)
+    [Array]::Copy($trailer, 0, $all, $body.Length, 20)
+    [System.IO.File]::WriteAllBytes((Join-Path $RepoPath '.git\index'), $all)
+}
