@@ -22,3 +22,22 @@ Describe 'Save-GenAIWorkspaceSnapshot' {
         }
     }
 }
+
+Describe 'Restore-GenAIWorkspaceSnapshot' {
+    It 'restores files from a snapshot (round-trip), overwriting changes' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $work = Join-Path $TD 'rwork'; $store = Join-Path $TD 'rstore'
+            New-Item -ItemType Directory -Path $work -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $work 'sub') -Force | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path $work 'a.txt'), "orig-a`n")
+            [System.IO.File]::WriteAllText((Join-Path $work 'sub\b.txt'), "orig-b`n")
+            $commit = Save-GenAIWorkspaceSnapshot -WorkingDir $work -StorePath $store -Message 'snap'
+            # clobber a.txt after the snapshot
+            [System.IO.File]::WriteAllText((Join-Path $work 'a.txt'), 'CLOBBERED')
+            Restore-GenAIWorkspaceSnapshot -WorkingDir $work -StorePath $store -CommitId $commit
+            [System.IO.File]::ReadAllText((Join-Path $work 'a.txt')) | Should -Be "orig-a`n"
+            [System.IO.File]::ReadAllText((Join-Path $work 'sub\b.txt')) | Should -Be "orig-b`n"
+        }
+    }
+}
