@@ -52,6 +52,14 @@ Describe 'Invoke-GenAIApply (/apply)' {
             Should -Invoke New-GenAICheckpoint -Times 0 -Exactly
         }
     }
+    It 'audits decision=error (no write) when the response is malformed JSON' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { 'not valid json' }
+            Invoke-GenAIApply -CommandInput 'do x'
+            Should -Invoke Add-GenAIApplyAuditRecord -ParameterFilter { $Record.decision -eq 'error' }
+            Should -Invoke New-GenAICheckpoint -Times 0 -Exactly
+        }
+    }
     It 'commits when the user accepts the commit offer' {
         InModuleScope PowerGenAI {
             Mock Invoke-GenAIBuildCall { '{"files":[{"path":"c.txt","content":"data"}]}' }

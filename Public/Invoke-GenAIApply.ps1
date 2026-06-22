@@ -77,6 +77,7 @@ function Invoke-GenAIApply {
             }
         }
     } catch {
+        Add-GenAIApplyAuditRecord -Record @{ timestampUtc = (Get-Date).ToUniversalTime().ToString('o'); user = $env:USERNAME; instruction = $instruction; model = $model; paths = @(); decision = 'error'; checkpointId = $null }
         Write-GenAIOutput -Text "`n* apply: $($_.Exception.Message)`n" -Color 'Red'
     }
 }
