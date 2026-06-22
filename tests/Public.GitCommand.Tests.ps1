@@ -109,3 +109,38 @@ Describe 'Invoke-GenAIGitCommand — log + diff' {
         }
     }
 }
+
+Describe 'Invoke-GenAIGitCommand — add + commit' {
+    It 'add . stages working files and commit -m records them' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            $script:genAISessionWorkingDir = $repo
+            Initialize-GenAIGitRepo -RepoPath $repo
+            [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), 'A')
+            Mock Write-GenAIOutput { }
+            Invoke-GenAIGitCommand -CommandInput 'add .'
+            (@(Read-GenAIGitIndex -RepoPath $repo).Path) | Should -Contain 'a.txt'
+            Invoke-GenAIGitCommand -CommandInput 'commit -m "first commit"'
+            $log = @(Get-GenAIGitLog -RepoPath $repo)
+            $log.Count | Should -Be 1
+            $log[0].Message.Trim() | Should -Be 'first commit'
+        }
+    }
+    It 'bare commit asks for -m' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            $script:genAISessionWorkingDir = $repo
+            Initialize-GenAIGitRepo -RepoPath $repo
+            [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), 'A')
+            Invoke-GenAIGitCommand -CommandInput 'add .'
+            $captured = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $captured.Add($Text) }
+            Invoke-GenAIGitCommand -CommandInput 'commit'
+            ($captured -join "`n") | Should -Match '-m'
+        }
+    }
+}

@@ -60,6 +60,25 @@ function Invoke-GenAIGitCommand {
                 foreach ($ln in (Format-GenAIGitDiffLine -DiffText $d)) { Write-GenAIOutput -Text $ln.Text -Color $ln.Color }
             }
         }
+        'add' {
+            $spec = $rest.Trim()
+            if (-not $spec) { Write-GenAIOutput -Text "`n* Usage: /git add <path...> | .`n" -Color 'Yellow'; break }
+            $paths = if ($spec -eq '.') { @(Get-GenAIGitWorkingFile -RepoPath $repo) } else { @($spec -split '\s+') }
+            if ($paths.Count -eq 0) { Write-GenAIOutput -Text "`n* Nothing to add`n" -Color 'DarkGray'; break }
+            Add-GenAIGitFile -RepoPath $repo -Path $paths
+            Write-GenAIOutput -Text "`n* Staged $($paths.Count) file(s)`n" -Color 'Green'
+        }
+        'commit' {
+            $msg = $null
+            if ($rest -match '(?s)-m\s+(.+)$') { $msg = $Matches[1].Trim().Trim('"') }
+            if (-not $msg) {
+                Write-GenAIOutput -Text "`n* Provide a message: /git commit -m `"your message`"`n" -Color 'Yellow'
+                break
+            }
+            $name = if ($env:USERNAME) { $env:USERNAME } else { 'PowerGenAI' }
+            $id = New-GenAIGitCommit -RepoPath $repo -Message $msg -Name $name -Email "$name@localhost"
+            Write-GenAIOutput -Text "`n* Committed $($id.Substring(0,7)): $msg`n" -Color 'Green'
+        }
         default {
             Write-GenAIOutput -Text "`n* Unknown /git subcommand '$sub'`n" -Color 'Red'
         }
