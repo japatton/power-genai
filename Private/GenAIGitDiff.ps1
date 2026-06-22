@@ -30,7 +30,6 @@ function Get-GenAIGitDiffLine {
         if ($ops[$k].Op -eq '=') { $k++; continue }
         # start of a change run: include leading context already emitted? Simpler: find run bounds
         $start = $k
-        $lead = [Math]::Min($Context, $start - 0)
         # collect change region extended by trailing context
         $end = $k
         while ($end -lt $count) {
