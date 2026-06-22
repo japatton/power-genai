@@ -13,6 +13,7 @@ Describe 'Test-GenAIGitIgnored matches git check-ignore' -Skip:(-not $HasGit) {
         @(
             '*.log'
             'build/'
+            '!build/keep.me'
             '/root-only.txt'
             'doc/*.tmp'
             '!keep.log'
@@ -27,7 +28,8 @@ Describe 'Test-GenAIGitIgnored matches git check-ignore' -Skip:(-not $HasGit) {
         $script:Paths = @(
             'x.log','keep.log','sub/important.log','sub/y.bak','build/out.o','build','root-only.txt',
             'a/root-only.txt','doc/note.tmp','doc/note.txt','temps','tempXY','deep/dir/cache','cache',
-            'a/m/n/z','a/z','plain.txt','sub/keep.log'
+            'a/m/n/z','a/z','plain.txt','sub/keep.log',
+            'build/keep.me','build/sub/deep.txt'
         )
     }
     It 'agrees with git check-ignore for every path in the matrix' {

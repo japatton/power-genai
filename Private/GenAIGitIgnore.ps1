@@ -60,17 +60,20 @@ function Get-GenAIGitIgnoreRule {
     return $rules.ToArray()
 }
 
-function Test-GenAIGitIgnored {
-    <# .SYNOPSIS Decide whether RelPath is ignored, matching git's ignore precedence/semantics. #>
+function Get-GenAIGitIgnoreMatch {
+    <# .SYNOPSIS Last-match-wins ignored state for a single path against the rule set.
+       Returns $true (ignored), $false (re-included), or $null (no rule matched). #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$RepoPath, [Parameter(Mandatory)][string]$RelPath, [switch]$IsDir)
-    $rel = $RelPath -replace '\\', '/'
-    $rules = Get-GenAIGitIgnoreRule -RepoPath $RepoPath
-    $ignored = $false
-    foreach ($r in $rules) {
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rules,
+        [Parameter(Mandatory)][string]$Rel,
+        [switch]$IsDir
+    )
+    $state = $null
+    foreach ($r in $Rules) {
         # rule applies only to paths under its base directory
-        if ($r.Base -ne '' -and -not ($rel -eq $r.Base -or $rel.StartsWith($r.Base + '/'))) { continue }
-        $sub = if ($r.Base -eq '') { $rel } else { $rel.Substring($r.Base.Length + 1) }
+        if ($r.Base -ne '' -and -not ($Rel -eq $r.Base -or $Rel.StartsWith($r.Base + '/'))) { continue }
+        $sub = if ($r.Base -eq '') { $Rel } elseif ($Rel -eq $r.Base) { '' } else { $Rel.Substring($r.Base.Length + 1) }
         if ($r.DirOnly) {
             # A dir-only pattern (trailing '/') matches a path iff it matches a *directory* on that
             # path: the leaf only when IsDir, or any proper ancestor directory (always a directory
@@ -84,9 +87,30 @@ function Test-GenAIGitIgnored {
                 $candidate = ($segments[0..($k - 1)] -join '/')
                 if ($candidate -match $r.Regex) { $matched = $true; break }
             }
-            if ($matched) { $ignored = -not $r.Negation }
+            if ($matched) { $state = -not $r.Negation }
         }
-        elseif ($sub -match $r.Regex) { $ignored = -not $r.Negation }
+        elseif ($sub -match $r.Regex) { $state = -not $r.Negation }
     }
-    return $ignored
+    return $state
+}
+
+function Test-GenAIGitIgnored {
+    <# .SYNOPSIS Decide whether RelPath is ignored, matching git's ignore precedence/semantics. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepoPath, [Parameter(Mandatory)][string]$RelPath, [switch]$IsDir)
+    $rel = $RelPath -replace '\\', '/'
+    $rules = Get-GenAIGitIgnoreRule -RepoPath $RepoPath
+    # Git never descends into an excluded directory: a path is ignored if any ancestor directory of
+    # it is ignored (and not re-included). Evaluate each ancestor directory top-down (shortest
+    # prefix first); the first ancestor that resolves to ignored seals the verdict and a deeper '!'
+    # cannot rescue the path. Each level uses normal last-match-wins evaluation.
+    $segments = $rel -split '/'
+    for ($k = 1; $k -lt $segments.Count; $k++) {
+        $ancestor = ($segments[0..($k - 1)] -join '/')
+        $ancestorState = Get-GenAIGitIgnoreMatch -Rules $rules -Rel $ancestor -IsDir
+        if ($ancestorState -eq $true) { return $true }
+    }
+    # No ancestor directory excludes us; evaluate the full path with last-match-wins.
+    $leafState = Get-GenAIGitIgnoreMatch -Rules $rules -Rel $rel -IsDir:$IsDir
+    return [bool]$leafState
 }
