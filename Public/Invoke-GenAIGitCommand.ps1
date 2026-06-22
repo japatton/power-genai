@@ -38,6 +38,28 @@ function Invoke-GenAIGitCommand {
             foreach ($ln in (Format-GenAIGitStatusLine -Status $st)) { Write-GenAIOutput -Text $ln.Text -Color $ln.Color }
             Write-GenAIOutput -Text '' -Color 'Gray'
         }
+        'log' {
+            $max = 15
+            if ($rest.Trim() -match '^\d+$') { $max = [int]$rest.Trim() }
+            $commits = @(Get-GenAIGitLog -RepoPath $repo -Max $max)
+            Write-GenAIOutput -Text '' -Color 'Gray'
+            foreach ($ln in (Format-GenAIGitLogLine -Commits $commits)) { Write-GenAIOutput -Text $ln.Text -Color $ln.Color }
+            Write-GenAIOutput -Text '' -Color 'Gray'
+        }
+        'diff' {
+            $target = $rest.Trim().Trim('"')
+            $paths = if ($target) { @($target) } else {
+                $st = Get-GenAIGitStatus -RepoPath $repo
+                @($st.Unstaged | ForEach-Object Path)
+            }
+            if ($paths.Count -eq 0) { Write-GenAIOutput -Text "`n* No changes to diff`n" -Color 'DarkGray'; break }
+            foreach ($p in $paths) {
+                $d = Get-GenAIGitDiff -RepoPath $repo -Path $p
+                if ([string]::IsNullOrEmpty($d)) { continue }
+                Write-GenAIOutput -Text "--- $p" -Color 'Cyan'
+                foreach ($ln in (Format-GenAIGitDiffLine -DiffText $d)) { Write-GenAIOutput -Text $ln.Text -Color $ln.Color }
+            }
+        }
         default {
             Write-GenAIOutput -Text "`n* Unknown /git subcommand '$sub'`n" -Color 'Red'
         }

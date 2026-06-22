@@ -23,3 +23,33 @@ function Format-GenAIGitStatusLine {
     }
     return $lines.ToArray()
 }
+
+function Format-GenAIGitLogLine {
+    <# .SYNOPSIS Format commit records into 'shortid  yyyy-MM-dd  subject' colored lines. #>
+    [CmdletBinding()]
+    param([object[]]$Commits = @())
+    $lines = [System.Collections.Generic.List[object]]::new()
+    foreach ($c in $Commits) {
+        $short = $c.Id.Substring(0, 7)
+        $date = $c.Date.ToString('yyyy-MM-dd')
+        $subject = (($c.Message -split "`n", 2)[0]).Trim()
+        $lines.Add(@{ Text = "$short  $date  $subject"; Color = 'Gray' })
+    }
+    if ($lines.Count -eq 0) { $lines.Add(@{ Text = 'no commits yet'; Color = 'DarkGray' }) }
+    return $lines.ToArray()
+}
+
+function Format-GenAIGitDiffLine {
+    <# .SYNOPSIS Colorize a unified diff string into @{ Text; Color } lines. #>
+    [CmdletBinding()]
+    param([AllowEmptyString()][string]$DiffText = '')
+    $lines = [System.Collections.Generic.List[object]]::new()
+    foreach ($ln in (($DiffText -replace "`r`n", "`n") -split "`n")) {
+        $color = if ($ln.StartsWith('@@')) { 'Cyan' }
+                 elseif ($ln.StartsWith('+')) { 'Green' }
+                 elseif ($ln.StartsWith('-')) { 'Red' }
+                 else { 'Gray' }
+        $lines.Add(@{ Text = $ln; Color = $color })
+    }
+    return $lines.ToArray()
+}
