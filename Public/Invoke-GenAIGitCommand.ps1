@@ -73,8 +73,33 @@ function Invoke-GenAIGitCommand {
             $msg = $null
             if ($rest -match '(?s)-m\s+(.+)$') { $msg = $Matches[1].Trim().Trim('"') }
             if (-not $msg) {
-                Write-GenAIOutput -Text "`n* Provide a message: /git commit -m `"your message`"`n" -Color 'Yellow'
-                break
+                $diff = Get-GenAIGitStagedDiff -RepoPath $repo
+                if ([string]::IsNullOrWhiteSpace($diff)) {
+                    Write-GenAIOutput -Text "`n* Nothing staged to commit (use /git add)`n" -Color 'Yellow'
+                    break
+                }
+                $redacted = Protect-GenAISensitiveText -Text $diff
+                $sys = 'Write a single concise git commit message (imperative mood, ~50-char subject; optional short body) for the staged diff. Output ONLY the message - no preamble, no code fences.'
+                $draft = $null
+                try {
+                    $draft = (Invoke-GenAIBuildCall -Messages @(
+                        @{ role = 'system'; content = $sys }
+                        @{ role = 'user'; content = $redacted }
+                    ) -Model (Get-GenAIDefaultModel) -Temperature 0.2 -MaxTokens 200)
+                } catch {
+                    Write-GenAIOutput -Text "`n* Could not draft a message ($($_.Exception.Message)). Use /git commit -m `"msg`"`n" -Color 'Red'
+                    break
+                }
+                $draft = ([string]$draft).Trim()
+                if (-not $draft) {
+                    Write-GenAIOutput -Text "`n* The model returned no message. Use /git commit -m `"msg`"`n" -Color 'Yellow'
+                    break
+                }
+                Write-GenAIOutput -Text "`nDraft message:" -Color 'Cyan'
+                Write-GenAIOutput -Text $draft -Color 'Gray'
+                $ans = Read-GenAIPrompt -Prompt 'Accept? (Enter/y = yes, n = cancel, or type a replacement)'
+                if ($ans -match '^(n|no)$') { Write-GenAIOutput -Text "`n* Commit cancelled`n" -Color 'Yellow'; break }
+                $msg = if ([string]::IsNullOrWhiteSpace($ans) -or $ans -match '^(y|yes)$') { $draft } else { $ans.Trim() }
             }
             $name = if ($env:USERNAME) { $env:USERNAME } else { 'PowerGenAI' }
             $id = New-GenAIGitCommit -RepoPath $repo -Message $msg -Name $name -Email "$name@localhost"

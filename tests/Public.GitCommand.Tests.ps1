@@ -128,7 +128,28 @@ Describe 'Invoke-GenAIGitCommand — add + commit' {
             $log[0].Message.Trim() | Should -Be 'first commit'
         }
     }
-    It 'bare commit asks for -m' {
+    It 'bare commit with nothing staged reports nothing to commit' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            $script:genAISessionWorkingDir = $repo
+            Initialize-GenAIGitRepo -RepoPath $repo
+            $captured = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $captured.Add($Text) }
+            Mock Invoke-GenAIBuildCall { 'should not be called' }
+            Invoke-GenAIGitCommand -CommandInput 'commit'
+            ($captured -join "`n") | Should -Match 'Nothing staged'
+            Should -Invoke Invoke-GenAIBuildCall -Times 0 -Exactly
+        }
+    }
+}
+
+Describe 'Invoke-GenAIGitCommand — bare commit drafts a message' {
+    BeforeEach {
+        $script:Repo2c = $null
+    }
+    It 'drafts via the gateway and commits on accept' {
         InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
             param($TD)
             $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
@@ -136,11 +157,64 @@ Describe 'Invoke-GenAIGitCommand — add + commit' {
             $script:genAISessionWorkingDir = $repo
             Initialize-GenAIGitRepo -RepoPath $repo
             [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), 'A')
-            Invoke-GenAIGitCommand -CommandInput 'add .'
-            $captured = [System.Collections.Generic.List[string]]::new()
-            Mock Write-GenAIOutput { $captured.Add($Text) }
+            Add-GenAIGitFile -RepoPath $repo -Path 'a.txt'
+            Mock Write-GenAIOutput { }
+            Mock Invoke-GenAIBuildCall { 'feat: add a.txt' }
+            Mock Read-GenAIPrompt { 'y' }
             Invoke-GenAIGitCommand -CommandInput 'commit'
-            ($captured -join "`n") | Should -Match '-m'
+            $log = @(Get-GenAIGitLog -RepoPath $repo)
+            $log.Count | Should -Be 1
+            $log[0].Message.Trim() | Should -Be 'feat: add a.txt'
+            Should -Invoke Invoke-GenAIBuildCall -Times 1 -Exactly
+        }
+    }
+    It 'uses a typed replacement message' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            $script:genAISessionWorkingDir = $repo
+            Initialize-GenAIGitRepo -RepoPath $repo
+            [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), 'A')
+            Add-GenAIGitFile -RepoPath $repo -Path 'a.txt'
+            Mock Write-GenAIOutput { }
+            Mock Invoke-GenAIBuildCall { 'draft message' }
+            Mock Read-GenAIPrompt { 'my own message' }
+            Invoke-GenAIGitCommand -CommandInput 'commit'
+            (@(Get-GenAIGitLog -RepoPath $repo)[0].Message.Trim()) | Should -Be 'my own message'
+        }
+    }
+    It 'cancels without committing on n' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            $script:genAISessionWorkingDir = $repo
+            Initialize-GenAIGitRepo -RepoPath $repo
+            [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), 'A')
+            Add-GenAIGitFile -RepoPath $repo -Path 'a.txt'
+            Mock Write-GenAIOutput { }
+            Mock Invoke-GenAIBuildCall { 'draft' }
+            Mock Read-GenAIPrompt { 'n' }
+            Invoke-GenAIGitCommand -CommandInput 'commit'
+            (@(Get-GenAIGitLog -RepoPath $repo).Count) | Should -Be 0
+        }
+    }
+    It 'redacts the diff before sending it to the gateway' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            $script:genAISessionWorkingDir = $repo
+            Initialize-GenAIGitRepo -RepoPath $repo
+            [System.IO.File]::WriteAllText((Join-Path $repo 'a.txt'), 'A')
+            Add-GenAIGitFile -RepoPath $repo -Path 'a.txt'
+            Mock Write-GenAIOutput { }
+            Mock Protect-GenAISensitiveText { 'REDACTED' }
+            Mock Invoke-GenAIBuildCall { 'msg' }
+            Mock Read-GenAIPrompt { 'y' }
+            Invoke-GenAIGitCommand -CommandInput 'commit'
+            Should -Invoke Protect-GenAISensitiveText -Times 1 -Exactly
         }
     }
 }
