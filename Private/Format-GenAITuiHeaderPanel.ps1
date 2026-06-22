@@ -132,10 +132,12 @@ function Format-GenAITuiHeaderPanel {
     $rows.Add((& $render (@(
         @{ R = 'separator'; T = '│ ' }, @{ R = $mascotRole; T = $logo2 }, @{ R = 'separator'; T = ' ' }
     ) + $infoSegs + @(@{ R = 'separator'; T = '│' }))))
-    # Row 3: logo line 3 (blank) + blank info
+    # Row 3: logo line 3 (blank) + git span (or blank info)
+    $gitText = [string]$Header.GitText
+    $gitRole = [string]$Header.GitRole; if (-not $gitRole) { $gitRole = 'header-meta' }
     $rows.Add((& $render @(
         @{ R = 'separator'; T = '│ ' }, @{ R = 'separator'; T = $logoBlank }, @{ R = 'separator'; T = ' ' },
-        @{ R = 'header-meta'; T = (& $fit '') }, @{ R = 'separator'; T = '│' }
+        @{ R = $gitRole; T = (& $fit $gitText) }, @{ R = 'separator'; T = '│' }
     )))
     # Row 4: outer bottom border
     $rows.Add((& $render @(@{ R = 'separator'; T = ('└' + ('─' * ($W - 2)) + '┘') })))

@@ -39,5 +39,21 @@ function Update-GenAITuiHeader {
     $State.Header.BatteryText = [string]$batt.Text
     $State.Header.BatteryRole = [string]$batt.Role
 
+    # Git span: re-probe the active session repo at most every 30s (status hashing is comparatively slow).
+    $repo = [string]$script:genAISessionWorkingDir
+    if (-not $script:genAIGitProbe -or $script:genAIGitProbe.RepoPath -ne $repo -or -not $script:genAIGitProbe.At -or (($now - $script:genAIGitProbe.At).TotalSeconds -ge 30)) {
+        $span = @{ Text = ''; Role = 'header-meta' }
+        try {
+            if ($repo -and (Test-GenAIGitRepo -RepoPath $repo).IsRepo) {
+                $gst = Get-GenAIGitStatus -RepoPath $repo
+                $dirty = @($gst.Staged).Count + @($gst.Unstaged).Count + @($gst.Untracked).Count
+                $span = Format-GenAIGitHeaderSpan -Branch ([string]$gst.Branch) -DirtyCount $dirty -IsRepo $true
+            }
+        } catch { $span = @{ Text = ''; Role = 'header-meta' } }
+        $script:genAIGitProbe = @{ At = $now; RepoPath = $repo; Span = $span }
+    }
+    $State.Header.GitText = [string]$script:genAIGitProbe.Span.Text
+    $State.Header.GitRole = [string]$script:genAIGitProbe.Span.Role
+
     $State.Header.Clock = (Get-Date).ToString('HH:mm')
 }
