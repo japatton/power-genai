@@ -1,3 +1,5 @@
+$script:genAIGitPackTypeNames = @{ 1 = 'commit'; 2 = 'tree'; 3 = 'blob'; 4 = 'tag' }
+
 function Expand-GenAIGitZlib {
     <# .SYNOPSIS Inflate exactly ExpectedSize bytes from a zlib stream at Buffer[Offset..]. #>
     [CmdletBinding()]
@@ -57,7 +59,6 @@ function Get-GenAIGitPackObjectAt {
         [Parameter(Mandatory)][byte[]]$Pack, [Parameter(Mandatory)][long]$Offset,
         [Parameter(Mandatory)][string]$RepoPath, [Parameter(Mandatory)][string]$IdxPath
     )
-    $typeNames = @{ 1 = 'commit'; 2 = 'tree'; 3 = 'blob'; 4 = 'tag' }
     $p = [int]$Offset
     $c = $Pack[$p]; $p++
     $type = ($c -shr 4) -band 7
@@ -67,7 +68,7 @@ function Get-GenAIGitPackObjectAt {
 
     if ($type -ge 1 -and $type -le 4) {
         $content = Expand-GenAIGitZlib -Buffer $Pack -Offset $p -ExpectedSize ([int]$size)
-        return [pscustomobject]@{ Type = $typeNames[$type]; Content = $content }
+        return [pscustomobject]@{ Type = $script:genAIGitPackTypeNames[$type]; Content = $content }
     }
     if ($type -eq 6) {                                   # ofs-delta
         $c = $Pack[$p]; $p++
@@ -78,7 +79,7 @@ function Get-GenAIGitPackObjectAt {
         return [pscustomobject]@{ Type = $base.Type; Content = (Invoke-GenAIGitDelta -Base $base.Content -Delta $delta) }
     }
     if ($type -eq 7) {                                   # ref-delta
-        $baseId = ([System.BitConverter]::ToString($Pack, $p, 20) -replace '-', '').ToLowerInvariant()
+        $baseId = [Convert]::ToHexStringLower($Pack, $p, 20)
         $p += 20
         $delta = Expand-GenAIGitZlib -Buffer $Pack -Offset $p -ExpectedSize ([int]$size)
         $baseOff = Find-GenAIGitPackOffset -IdxPath $IdxPath -Id $baseId
@@ -99,12 +100,12 @@ function Get-GenAIGitPackObject {
     param([Parameter(Mandatory)][string]$RepoPath, [Parameter(Mandatory)][string]$Id)
     $packDir = Join-Path $RepoPath '.git\objects\pack'
     if (-not (Test-Path -LiteralPath $packDir)) { return $null }
-    foreach ($idxFile in (Get-ChildItem -LiteralPath $packDir -Filter '*.idx' -File)) {
-        $offset = Find-GenAIGitPackOffset -IdxPath $idxFile.FullName -Id $Id
+    foreach ($idxPath in [System.IO.Directory]::EnumerateFiles($packDir, '*.idx')) {
+        $offset = Find-GenAIGitPackOffset -IdxPath $idxPath -Id $Id
         if ($null -ne $offset) {
-            $packPath = [System.IO.Path]::ChangeExtension($idxFile.FullName, '.pack')
-            $pack = [System.IO.File]::ReadAllBytes($packPath)
-            return Get-GenAIGitPackObjectAt -Pack $pack -Offset $offset -RepoPath $RepoPath -IdxPath $idxFile.FullName
+            $packPath = [System.IO.Path]::ChangeExtension($idxPath, '.pack')
+            $pack = Get-GenAIGitFileBytesCached -Path $packPath
+            return Get-GenAIGitPackObjectAt -Pack $pack -Offset $offset -RepoPath $RepoPath -IdxPath $idxPath
         }
     }
     return $null
