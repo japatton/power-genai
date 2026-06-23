@@ -5,7 +5,8 @@ function Get-GenAIGitWorkingFile {
     $result = [System.Collections.Generic.List[string]]::new()
     # When the repo carries no .gitignore rules nothing is ignorable, so skip the matcher entirely
     # (it requires at least one rule). With rules present, defer to git's parent-exclusion semantics.
-    $hasRules = @(Get-GenAIGitIgnoreRule -RepoPath $RepoPath).Count -gt 0
+    $rules = Get-GenAIGitIgnoreRule -RepoPath $RepoPath
+    $hasRules = $rules.Count -gt 0
     $stack = [System.Collections.Generic.Stack[string]]::new()
     $stack.Push('')   # relative dir, '' = root
     while ($stack.Count -gt 0) {
@@ -15,9 +16,9 @@ function Get-GenAIGitWorkingFile {
             if ($item.Name -eq '.git') { continue }
             $rel = if ($relDir) { "$relDir/$($item.Name)" } else { $item.Name }
             if ($item.PSIsContainer) {
-                if (-not $hasRules -or -not (Test-GenAIGitIgnored -RepoPath $RepoPath -RelPath $rel -IsDir)) { $stack.Push($rel) }
+                if (-not $hasRules -or -not (Test-GenAIGitIgnored -RepoPath $RepoPath -RelPath $rel -IsDir -Rules $rules)) { $stack.Push($rel) }
             } else {
-                if (-not $hasRules -or -not (Test-GenAIGitIgnored -RepoPath $RepoPath -RelPath $rel)) { $result.Add($rel) }
+                if (-not $hasRules -or -not (Test-GenAIGitIgnored -RepoPath $RepoPath -RelPath $rel -Rules $rules)) { $result.Add($rel) }
             }
         }
     }

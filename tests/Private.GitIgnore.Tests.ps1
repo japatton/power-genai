@@ -77,3 +77,16 @@ Describe 'Test-GenAIGitIgnored on a repo with no .gitignore' {
         }
     }
 }
+
+Describe 'Test-GenAIGitIgnored case-insensitivity (regression)' {
+    It 'matches ignore patterns case-insensitively' {
+        InModuleScope PowerGenAI {
+            $repo = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            New-Item -ItemType Directory -Path (Join-Path $repo '.git') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $repo '.gitignore') -Value 'FOO' -NoNewline
+            Test-GenAIGitIgnored -RepoPath $repo -RelPath 'foo' | Should -BeTrue
+            Test-GenAIGitIgnored -RepoPath $repo -RelPath 'FOO' | Should -BeTrue
+        }
+    }
+}

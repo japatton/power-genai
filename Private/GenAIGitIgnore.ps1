@@ -53,7 +53,7 @@ function Get-GenAIGitIgnoreRule {
             if ($line.StartsWith('/')) { $line = $line.Substring(1) }
             $rules.Add([pscustomobject]@{
                 Base = $base; Negation = $neg; DirOnly = $dirOnly
-                Regex = (Convert-GenAIGitIgnoreGlob -Glob $line -Anchored:$anchored)
+                Regex = [regex]::new((Convert-GenAIGitIgnoreGlob -Glob $line -Anchored:$anchored), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
             })
         }
     }
@@ -87,11 +87,11 @@ function Get-GenAIGitIgnoreMatch {
             $limit = if ($IsDir) { $segments.Count } else { $ancestorCount }
             for ($k = 1; $k -le $limit; $k++) {
                 $candidate = ($segments[0..($k - 1)] -join '/')
-                if ($candidate -match $r.Regex) { $matched = $true; break }
+                if ($r.Regex.IsMatch($candidate)) { $matched = $true; break }
             }
             if ($matched) { $state = -not $r.Negation }
         }
-        elseif ($sub -match $r.Regex) { $state = -not $r.Negation }
+        elseif ($r.Regex.IsMatch($sub)) { $state = -not $r.Negation }
     }
     return $state
 }
@@ -99,9 +99,14 @@ function Get-GenAIGitIgnoreMatch {
 function Test-GenAIGitIgnored {
     <# .SYNOPSIS Decide whether RelPath is ignored, matching git's ignore precedence/semantics. #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$RepoPath, [Parameter(Mandatory)][string]$RelPath, [switch]$IsDir)
+    param(
+        [Parameter(Mandatory)][string]$RepoPath,
+        [Parameter(Mandatory)][string]$RelPath,
+        [switch]$IsDir,
+        [AllowEmptyCollection()][object[]]$Rules
+    )
     $rel = $RelPath -replace '\\', '/'
-    $rules = Get-GenAIGitIgnoreRule -RepoPath $RepoPath
+    $rules = if ($PSBoundParameters.ContainsKey('Rules')) { $Rules } else { Get-GenAIGitIgnoreRule -RepoPath $RepoPath }
     # Git never descends into an excluded directory: a path is ignored if any ancestor directory of
     # it is ignored (and not re-included). Evaluate each ancestor directory top-down (shortest
     # prefix first); the first ancestor that resolves to ignored seals the verdict and a deeper '!'
