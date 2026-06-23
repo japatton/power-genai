@@ -61,3 +61,19 @@ Describe 'Restore-GenAIWorkspaceSnapshot path-traversal guard' {
         }
     }
 }
+
+Describe 'Save-GenAIWorkspaceSnapshot -Files (no working-tree walk)' {
+    It 'snapshots the supplied file list and never calls Get-GenAIGitWorkingFile' {
+        InModuleScope PowerGenAI {
+            $work = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            $store = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $work -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $work 'a.txt') -Value 'A' -NoNewline
+            Set-Content -LiteralPath (Join-Path $work 'b.txt') -Value 'B' -NoNewline
+            Mock Get-GenAIGitWorkingFile { throw 'must not walk when -Files is supplied' }
+            $commit = Save-GenAIWorkspaceSnapshot -WorkingDir $work -StorePath $store -Files @('a.txt', 'b.txt')
+            $commit | Should -Match '^[0-9a-f]{40}$'
+            Should -Invoke Get-GenAIGitWorkingFile -Times 0 -Exactly
+        }
+    }
+}

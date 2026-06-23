@@ -4,14 +4,16 @@ function Save-GenAIWorkspaceSnapshot {
     param(
         [Parameter(Mandatory)][string]$WorkingDir,
         [Parameter(Mandatory)][string]$StorePath,
-        [string]$Message = 'checkpoint'
+        [string]$Message = 'checkpoint',
+        [AllowEmptyCollection()][string[]]$Files
     )
     if (-not (Test-Path -LiteralPath (Join-Path $StorePath '.git\HEAD'))) {
         if (-not (Test-Path -LiteralPath $StorePath)) { New-Item -ItemType Directory -Path $StorePath -Force | Out-Null }
         Initialize-GenAIGitRepo -RepoPath $StorePath
     }
     $entries = [System.Collections.Generic.List[object]]::new()
-    foreach ($rel in @(Get-GenAIGitWorkingFile -RepoPath $WorkingDir)) {
+    $fileList = if ($PSBoundParameters.ContainsKey('Files')) { $Files } else { @(Get-GenAIGitWorkingFile -RepoPath $WorkingDir) }
+    foreach ($rel in $fileList) {
         $bytes = [System.IO.File]::ReadAllBytes((Join-Path $WorkingDir ($rel -replace '/', '\')))
         $id = Write-GenAIGitObject -RepoPath $StorePath -Type 'blob' -Content $bytes
         $entries.Add([pscustomobject]@{ Path = $rel; Mode = '100644'; Id = $id; Size = $bytes.Length })

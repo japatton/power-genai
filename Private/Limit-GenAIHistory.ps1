@@ -69,9 +69,9 @@ function Limit-GenAIHistory {
     }
 
     # Reassemble in original order.
-    $result = @()
+    $result = [System.Collections.Generic.List[object]]::new()
     for ($i = 0; $i -lt $Messages.Count; $i++) {
-        if ($keep.Contains($i)) { $result += $Messages[$i] }
+        if ($keep.Contains($i)) { $result.Add($Messages[$i]) }
     }
-    return $result
+    return $result.ToArray()
 }
