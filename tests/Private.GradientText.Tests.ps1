@@ -26,3 +26,20 @@ Describe 'Get-GenAIGradientText' {
         }
     }
 }
+Describe 'Get-GenAIGradientText static memoization' {
+    It 'returns identical output for the static path and caches it' {
+        InModuleScope PowerGenAI {
+            $a = Get-GenAIGradientText -Text 'PowerGenAI'
+            $b = Get-GenAIGradientText -Text 'PowerGenAI'
+            $a | Should -Be $b
+            $script:genAIGradientCache.ContainsKey('PowerGenAI|59,194,212|212,59,180') | Should -BeTrue
+        }
+    }
+    It 'does not cache the animated (Phase >= 0) path' {
+        InModuleScope PowerGenAI {
+            $p0 = Get-GenAIGradientText -Text 'Hdr' -Phase 0.1
+            $p1 = Get-GenAIGradientText -Text 'Hdr' -Phase 0.9
+            $p0 | Should -Not -Be $p1
+        }
+    }
+}
