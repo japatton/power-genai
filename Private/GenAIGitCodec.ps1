@@ -14,9 +14,8 @@ function Get-GenAIGitObjectId {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Type, [byte[]]$Content = @())
     $framed = Format-GenAIGitFramedObject -Type $Type -Content $Content
-    $sha = [System.Security.Cryptography.SHA1]::Create()
-    try { $hash = $sha.ComputeHash($framed) } finally { $sha.Dispose() }
-    return ([System.BitConverter]::ToString($hash) -replace '-', '').ToLowerInvariant()
+    $hash = [System.Security.Cryptography.SHA1]::HashData($framed)
+    return [Convert]::ToHexStringLower($hash)
 }
 
 function ConvertFrom-GenAIGitFramed {
@@ -50,7 +49,7 @@ function ConvertFrom-GenAIGitTree {
         while ($nul -lt $Content.Length -and $Content[$nul] -ne 0) { $nul++ }
         $name = [System.Text.Encoding]::UTF8.GetString($Content, $nameStart, $nul - $nameStart)
         $shaStart = $nul + 1
-        $id = ([System.BitConverter]::ToString($Content, $shaStart, 20) -replace '-', '').ToLowerInvariant()
+        $id = [Convert]::ToHexStringLower($Content, $shaStart, 20)
         $entries.Add([pscustomobject]@{ Mode = $mode; Name = $name; Id = $id })
         $i = $shaStart + 20
     }

@@ -17,7 +17,7 @@ function Read-GenAIGitIndex {
         $start = $p
         $mode = Read-GenAIGitUInt32BE -Bytes $b -Offset ($p + 24)
         $size = Read-GenAIGitUInt32BE -Bytes $b -Offset ($p + 36)
-        $id = ([System.BitConverter]::ToString($b, $p + 40, 20) -replace '-', '').ToLowerInvariant()
+        $id = [Convert]::ToHexStringLower($b, $p + 40, 20)
         $flags = ([int]$b[$p + 60] -shl 8) -bor [int]$b[$p + 61]
         $stage = ($flags -shr 12) -band 3
         $pathStart = $p + 62
@@ -84,8 +84,7 @@ function Write-GenAIGitIndex {
         $body = $ms.ToArray()
     } finally { $bw.Dispose(); $ms.Dispose() }
 
-    $shaAlg = [System.Security.Cryptography.SHA1]::Create()
-    try { $trailer = $shaAlg.ComputeHash($body) } finally { $shaAlg.Dispose() }
+    $trailer = [System.Security.Cryptography.SHA1]::HashData($body)
     $all = New-Object byte[] ($body.Length + 20)
     [Array]::Copy($body, 0, $all, 0, $body.Length)
     [Array]::Copy($trailer, 0, $all, $body.Length, 20)
