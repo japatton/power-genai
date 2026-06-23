@@ -1,3 +1,5 @@
+$script:genAIInlineSegmentRx = [regex]::new('(`[^`]+`)|(\*\*[^*]+\*\*)|([✅✔✖❌⚠]️?)', [System.Text.RegularExpressions.RegexOptions]::Compiled)
+
 function Get-GenAIInlineSegment {
     <#
     .SYNOPSIS
@@ -27,10 +29,9 @@ function Get-GenAIInlineSegment {
 
     if ($InCodeBlock) { return @(@{ Text = [string]$Line; Color = $BaseRole }) }
 
-    $pattern = '(`[^`]+`)|(\*\*[^*]+\*\*)|([✅✔✖❌⚠]️?)'
     $segments = [System.Collections.Generic.List[hashtable]]::new()
     $pos = 0
-    foreach ($m in [regex]::Matches($Line, $pattern)) {
+    foreach ($m in $script:genAIInlineSegmentRx.Matches($Line)) {
         if ($m.Index -gt $pos) { $segments.Add(@{ Text = $Line.Substring($pos, $m.Index - $pos); Color = $BaseRole }) }
         if ($m.Groups[1].Success) {
             $segments.Add(@{ Text = $m.Value.Substring(1, $m.Value.Length - 2); Color = 'code' })

@@ -1,12 +1,73 @@
+function Get-GenAITuiVisualRowsForLine {
+    <# .SYNOPSIS Wrap ONE logical line (@{ Text; Color; Segments? }) into its visual rows at -Width.
+       .DESCRIPTION Pure. The single source of truth for wrapping one line; used by the full wrap
+       (ConvertTo-GenAITuiVisualLine) and the incremental cache extension so both produce identical rows.
+       .NOTES PowerShell 7.6+. Private (not exported). Pure. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][hashtable]$Line, [Parameter(Mandatory = $true)][int]$LineIndex, [Parameter(Mandatory = $true)][int]$Width)
+    $rows = [System.Collections.Generic.List[hashtable]]::new()
+    if ($Width -lt 1) { return $rows.ToArray() }
+    $text = [string]$Line.Text
+    $color = [string]$Line.Color
+    $segs = $Line.Segments
+    $sliceSegs = {
+        param($start, $len)
+        $acc = [System.Collections.Generic.List[hashtable]]::new()
+        $end = $start + $len
+        $cur = 0
+        foreach ($s in @($segs)) {
+            $sText = [string]$s.Text; $sLen = $sText.Length
+            $sStart = $cur; $sEnd = $cur + $sLen; $cur = $sEnd
+            if ($sEnd -le $start -or $sStart -ge $end) { continue }
+            $from = [Math]::Max($start, $sStart) - $sStart
+            $to = [Math]::Min($end, $sEnd) - $sStart
+            $acc.Add(@{ Text = $sText.Substring($from, $to - $from); Color = [string]$s.Color })
+        }
+        $acc.ToArray()
+    }
+    if ($text.Length -eq 0) {
+        $row = @{ LineIndex = $LineIndex; CharStart = 0; Length = 0; Text = ''; Color = $color }
+        if ($segs) { $row.Segments = @() }
+        $rows.Add($row)
+        return $rows.ToArray()
+    }
+    $pos = 0
+    while ($pos -lt $text.Length) {
+        $len = [Math]::Min($Width, $text.Length - $pos)
+        $row = @{ LineIndex = $LineIndex; CharStart = $pos; Length = $len; Text = $text.Substring($pos, $len); Color = $color }
+        if ($segs) { $row.Segments = & $sliceSegs $pos $len }
+        $rows.Add($row)
+        $pos += $len
+    }
+    return $rows.ToArray()
+}
+
+function Get-GenAITuiVisualLines {
+    <# .SYNOPSIS Cache-aware buffer wrap: reuse State.VisCache when (LinesVersion, Width) match, else
+       recompute the full wrap and store it. Returns a [List[hashtable]] (callers wrap in @() as today).
+       .NOTES PowerShell 7.6+. Private (not exported). Memoizes onto State.VisCache; output equals a
+       fresh ConvertTo-GenAITuiVisualLine. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][hashtable]$State, [Parameter(Mandatory = $true)][int]$Width)
+    $cache = $State.VisCache
+    if ($cache -and [int]$cache.Version -eq [int]$State.LinesVersion -and [int]$cache.Width -eq $Width) {
+        return , $cache.Rows
+    }
+    $list = [System.Collections.Generic.List[hashtable]]::new()
+    foreach ($r in (ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $Width)) { $list.Add($r) }
+    $State.VisCache = @{ Version = [int]$State.LinesVersion; Width = $Width; Rows = $list }
+    return , $list
+}
+
 function ConvertTo-GenAITuiVisualLine {
     <#
     .SYNOPSIS
         Wraps the TUI conversation buffer into width-sized visual rows (the wrap map).
     .DESCRIPTION
         Pure. Each logical line (@{ Text; Color }) becomes one or more visual rows
-        @{ LineIndex; CharStart; Length; Text; Color } via hard wrapping at -Width. The map is
-        the single source of truth for BOTH rendering (window slicing) and mouse selection
-        (screen cell -> buffer position), so the two can never disagree.
+        @{ LineIndex; CharStart; Length; Text; Color } via hard wrapping at -Width (delegating each
+        line to Get-GenAITuiVisualRowsForLine). The map is the single source of truth for BOTH rendering
+        (window slicing) and mouse selection (screen cell -> buffer position), so the two can never disagree.
     .PARAMETER Lines
         The conversation buffer (list of @{ Text; Color }).
     .PARAMETER Width
@@ -24,40 +85,8 @@ function ConvertTo-GenAITuiVisualLine {
 
     $rows = [System.Collections.Generic.List[hashtable]]::new()
     if (-not $Lines -or $Width -lt 1) { return $rows.ToArray() }
-
     for ($i = 0; $i -lt $Lines.Count; $i++) {
-        $text = [string]$Lines[$i].Text
-        $color = [string]$Lines[$i].Color
-        $segs = $Lines[$i].Segments
-        $sliceSegs = {
-            param($start, $len)
-            $acc = [System.Collections.Generic.List[hashtable]]::new()
-            $end = $start + $len
-            $cur = 0
-            foreach ($s in @($segs)) {
-                $sText = [string]$s.Text; $sLen = $sText.Length
-                $sStart = $cur; $sEnd = $cur + $sLen; $cur = $sEnd
-                if ($sEnd -le $start -or $sStart -ge $end) { continue }
-                $from = [Math]::Max($start, $sStart) - $sStart
-                $to = [Math]::Min($end, $sEnd) - $sStart
-                $acc.Add(@{ Text = $sText.Substring($from, $to - $from); Color = [string]$s.Color })
-            }
-            $acc.ToArray()
-        }
-        if ($text.Length -eq 0) {
-            $row = @{ LineIndex = $i; CharStart = 0; Length = 0; Text = ''; Color = $color }
-            if ($segs) { $row.Segments = @() }
-            $rows.Add($row)
-            continue
-        }
-        $pos = 0
-        while ($pos -lt $text.Length) {
-            $len = [Math]::Min($Width, $text.Length - $pos)
-            $row = @{ LineIndex = $i; CharStart = $pos; Length = $len; Text = $text.Substring($pos, $len); Color = $color }
-            if ($segs) { $row.Segments = & $sliceSegs $pos $len }
-            $rows.Add($row)
-            $pos += $len
-        }
+        foreach ($r in (Get-GenAITuiVisualRowsForLine -Line $Lines[$i] -LineIndex $i -Width $Width)) { $rows.Add($r) }
     }
     return $rows.ToArray()
 }

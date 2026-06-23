@@ -31,6 +31,7 @@ function Add-GenAITuiLine {
     $line = @{ Text = $Text; Color = $Color }
     if ($Segments) { $line.Segments = @($Segments) }
     $State.Lines.Add($line)
+    $newIndex = $State.Lines.Count - 1
 
     if ([int]$State.ScrollOffset -gt 0) {
         $w = [Math]::Max(1, [int]$State.Width)
@@ -39,6 +40,14 @@ function Add-GenAITuiLine {
         $State.NewWhileScrolled = [int]$State.NewWhileScrolled + 1
     }
 
+    # Wrap-cache maintenance. Decide extendability BEFORE bumping the version: the cache must currently
+    # be in sync (Version == LinesVersion) and built at the same width. Otherwise the next read recomputes.
+    $contentW = Get-GenAITuiContentWidth -State $State
+    $cache = $State.VisCache
+    $canExtend = $cache -and [int]$cache.Width -eq $contentW -and [int]$cache.Version -eq [int]$State.LinesVersion
+    $State.LinesVersion = [int]$State.LinesVersion + 1
+
+    $trim = 0
     if ($State.Lines.Count -gt $cap) {
         $trim = $State.Lines.Count - $cap
         $State.Lines.RemoveRange(0, $trim)
@@ -50,5 +59,25 @@ function Add-GenAITuiLine {
                 $State.Selection.Dragging = $false
             }
         }
+    }
+
+    if ($canExtend) {
+        $rows = $cache.Rows
+        foreach ($r in (Get-GenAITuiVisualRowsForLine -Line $line -LineIndex $newIndex -Width $contentW)) { $rows.Add($r) }
+        if ($trim -gt 0) {
+            # Mirror RemoveRange(0,$trim): drop trimmed lines' rows and shift the rest down. Build NEW
+            # row hashtables for kept rows so previously-returned snapshots are never mutated. Re-insert
+            # keys in the SAME literal order Get-GenAITuiVisualRowsForLine uses so the copies enumerate
+            # (and serialize) identically to a fresh wrap -- '@{} + $r' would scramble key order.
+            $kept = [System.Collections.Generic.List[hashtable]]::new()
+            foreach ($r in $rows) {
+                if ([int]$r.LineIndex -lt $trim) { continue }
+                $copy = @{ LineIndex = ([int]$r.LineIndex - $trim); CharStart = $r.CharStart; Length = $r.Length; Text = $r.Text; Color = $r.Color }
+                if ($r.ContainsKey('Segments')) { $copy.Segments = $r.Segments }
+                $kept.Add($copy)
+            }
+            $rows = $kept
+        }
+        $State.VisCache = @{ Version = [int]$State.LinesVersion; Width = $contentW; Rows = $rows }
     }
 }

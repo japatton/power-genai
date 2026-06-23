@@ -61,7 +61,7 @@ function Get-GenAITuiFrame {
     }
 
     # --- Viewport (rows 4..H-2) ---
-    $vis = @(ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $contentW)
+    $vis = @((Get-GenAITuiVisualLines -State $State -Width $contentW).ToArray())
     $maxOffset = [Math]::Max(0, $vis.Count - $viewH)
     $offset = [Math]::Max(0, [Math]::Min([int]$State.ScrollOffset, $maxOffset))
     $endIdx = $vis.Count - $offset

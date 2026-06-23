@@ -23,6 +23,8 @@
     )
     $state = @{
         Lines = [System.Collections.Generic.List[hashtable]]::new()
+        LinesVersion = 0
+        VisCache = $null
         ScrollOffset = 0
         Selection = @{ Active = $false; Dragging = $false; Anchor = @{ Line = 0; Char = 0 }; Focus = @{ Line = 0; Char = 0 } }
         Input = (Get-GenAIEditorState -HistoryIndex (@($script:genAIInputHistory).Count))

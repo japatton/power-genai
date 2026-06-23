@@ -47,7 +47,13 @@ function Format-GenAITuiHeaderPanel {
         $c = $ColorMap[$role]; if (-not $c) { $c = 37 }
         "$e[" + $c + 'm' + $t + "$e[0m"
     }
-    $render = { param($segs) ($segs | ForEach-Object { if ($null -ne $_.Raw) { [string]$_.Raw } else { & $wrap $_.R $_.T } }) -join '' }
+    $render = { param($segs)
+        $sb = [System.Text.StringBuilder]::new()
+        foreach ($seg in @($segs)) {
+            if ($null -ne $seg.Raw) { [void]$sb.Append([string]$seg.Raw) } else { [void]$sb.Append((& $wrap $seg.R $seg.T)) }
+        }
+        $sb.ToString()
+    }
     $padPlain = { param([string]$t) if ($t.Length -gt $W) { $t.Substring(0, $W) } else { $t.PadRight($W) } }
 
     $ver = [string]$Header.Version

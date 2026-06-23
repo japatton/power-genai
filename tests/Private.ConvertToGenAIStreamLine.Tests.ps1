@@ -104,3 +104,21 @@ Describe 'ConvertTo-GenAIStreamLine segments & tables' {
         }
     }
 }
+
+Describe 'ConvertTo-GenAIStreamLine no-newline chunk' {
+    It 'emits nothing and buffers a chunk with no newline' {
+        InModuleScope PowerGenAI {
+            $r = ConvertTo-GenAIStreamLine -State $null -Text 'partial line no newline'
+            @($r.Lines).Count | Should -Be 0
+            $r.State.Buf | Should -Be 'partial line no newline'
+        }
+    }
+    It 'emits the completed line once a newline arrives' {
+        InModuleScope PowerGenAI {
+            $r1 = ConvertTo-GenAIStreamLine -State $null -Text 'hello'
+            $r2 = ConvertTo-GenAIStreamLine -State $r1.State -Text " world`n"
+            @($r2.Lines).Count | Should -Be 1
+            $r2.Lines[0].Text | Should -Be 'hello world'
+        }
+    }
+}

@@ -30,6 +30,12 @@ function Get-GenAIGradientText {
         [double]$Phase = -1
     )
 
+    if ($Phase -lt 0) {
+        if ($null -eq $script:genAIGradientCache) { $script:genAIGradientCache = @{} }
+        $cacheKey = $Text + '|' + ($From -join ',') + '|' + ($To -join ',')
+        if ($script:genAIGradientCache.ContainsKey($cacheKey)) { return $script:genAIGradientCache[$cacheKey] }
+    }
+
     $e = [char]27
     $sb = [System.Text.StringBuilder]::new()
     $n = [Math]::Max(1, $Text.Length - 1)
@@ -45,5 +51,7 @@ function Get-GenAIGradientText {
         [void]$sb.Append("$e[38;2;" + $ri + ';' + $gi + ';' + $bi + 'm' + $Text[$i])
     }
     [void]$sb.Append("$e[0m")
-    return $sb.ToString()
+    $result = $sb.ToString()
+    if ($Phase -lt 0) { $script:genAIGradientCache[$cacheKey] = $result }
+    return $result
 }
