@@ -25,8 +25,7 @@ function Import-GenAISession {
     if (-not (Test-Path -LiteralPath $file)) { return $null }
     try { $obj = (Get-Content -LiteralPath $file -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop) } catch { return $null }
     if (-not $obj) { return $null }
-    $messages = @()
-    foreach ($m in @($obj.Messages)) { $messages += @{ role = [string]$m.role; content = [string]$m.content } }
+    $messages = @(foreach ($m in @($obj.Messages)) { @{ role = [string]$m.role; content = [string]$m.content } })
     @{
         Name = [string]$obj.Name; WorkingDir = [string]$obj.WorkingDir
         Created = [string]$obj.Created; LastUsed = [string]$obj.LastUsed; Pinned = [bool]$obj.Pinned
