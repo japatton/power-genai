@@ -31,7 +31,7 @@ function Update-GenAITuiState {
     $W = Get-GenAITuiContentWidth -State $State
     $viewH = [Math]::Max(8, [int]$State.Height) - (Get-GenAITuiHeaderHeight) - 2
 
-    $getVis = { @(ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $W) }
+    $getVis = { @((Get-GenAITuiVisualLines -State $State -Width $W).ToArray()) }
     $clampOffset = { param($vis)
         $maxOffset = [Math]::Max(0, @($vis).Count - $viewH)
         $State.ScrollOffset = [Math]::Max(0, [Math]::Min([int]$State.ScrollOffset, $maxOffset))

@@ -51,4 +51,6 @@ function Add-GenAITuiLine {
             }
         }
     }
+
+    $State.LinesVersion = [int]$State.LinesVersion + 1
 }

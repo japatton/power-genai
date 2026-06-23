@@ -42,6 +42,23 @@ function Get-GenAITuiVisualRowsForLine {
     return $rows.ToArray()
 }
 
+function Get-GenAITuiVisualLines {
+    <# .SYNOPSIS Cache-aware buffer wrap: reuse State.VisCache when (LinesVersion, Width) match, else
+       recompute the full wrap and store it. Returns a [List[hashtable]] (callers wrap in @() as today).
+       .NOTES PowerShell 7.6+. Private (not exported). Memoizes onto State.VisCache; output equals a
+       fresh ConvertTo-GenAITuiVisualLine. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][hashtable]$State, [Parameter(Mandatory = $true)][int]$Width)
+    $cache = $State.VisCache
+    if ($cache -and [int]$cache.Version -eq [int]$State.LinesVersion -and [int]$cache.Width -eq $Width) {
+        return , $cache.Rows
+    }
+    $list = [System.Collections.Generic.List[hashtable]]::new()
+    foreach ($r in (ConvertTo-GenAITuiVisualLine -Lines $State.Lines -Width $Width)) { $list.Add($r) }
+    $State.VisCache = @{ Version = [int]$State.LinesVersion; Width = $Width; Rows = $list }
+    return , $list
+}
+
 function ConvertTo-GenAITuiVisualLine {
     <#
     .SYNOPSIS
