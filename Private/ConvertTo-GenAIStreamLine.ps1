@@ -30,9 +30,10 @@ function ConvertTo-GenAIStreamLine {
     $buf = [string]$State.Buf + $Text
     $inCode = [bool]$State.InCode
     $table = $State.Table   # $null, or a [List[string]] of buffered raw table rows
+    $lines = [System.Collections.Generic.List[hashtable]]::new()
+    if ($buf.Contains("`n") -or $Flush) {
     $width = if ($script:genAITuiState -and $script:genAITuiState.Width) { [Math]::Max(20, [int]$script:genAITuiState.Width) } else { 80 }
     $ascii = -not (Test-GenAIColorSupported)
-    $lines = [System.Collections.Generic.List[hashtable]]::new()
 
     # Emit one ordinary line (paragraph/code) with inline segments; returns the new InCode.
     $emitNormal = {
@@ -88,6 +89,7 @@ function ConvertTo-GenAIStreamLine {
             if ($table.Count -ge 2) { & $renderTable $table } else { $inCode = & $emitNormal $table[0] $inCode }
             $table = $null
         }
+    }
     }
 
     return @{ State = @{ Buf = $buf; InCode = $inCode; Table = $table }; Lines = $lines.ToArray() }
