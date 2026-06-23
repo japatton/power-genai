@@ -283,7 +283,6 @@ function Get-GenAITuiVisualLines {
 ```
 
 The unary-comma returns (`return , $list`) prevent PowerShell from unrolling the `List` so the same `List` instance comes back on a cache hit (callers still `@(...)` it to snapshot into an array, as the frame/reducer do).
-```
 
 - [ ] **Step 4: Wire the frame reader**
 
@@ -387,7 +386,7 @@ Describe 'Add-GenAITuiLine incremental wrap cache' {
             foreach ($t in @('short', 'a much longer line that wraps', '', 'pipe | cell', 'tail')) {
                 [void](Get-GenAITuiVisualLines -State $s -Width $w)   # prime/read
                 Add-GenAITuiLine -State $s -Text $t -Color 'Gray'
-                $cached = @(Get-GenAITuiVisualLines -State $s -Width $w)
+                $cached = @((Get-GenAITuiVisualLines -State $s -Width $w).ToArray())
                 $fresh = @(ConvertTo-GenAITuiVisualLine -Lines $s.Lines -Width $w)
                 ($cached | ConvertTo-Json -Depth 6) | Should -Be ($fresh | ConvertTo-Json -Depth 6)
             }
@@ -403,7 +402,7 @@ Describe 'Add-GenAITuiLine incremental wrap cache' {
                 Add-GenAITuiLine -State $s -Text ("line-$i-xxxxxxxxxxxxxxxx") -Color 'Gray'
             }
             $s.Lines.Count | Should -Be 5000
-            $cached = @(Get-GenAITuiVisualLines -State $s -Width $w)
+            $cached = @((Get-GenAITuiVisualLines -State $s -Width $w).ToArray())
             $fresh = @(ConvertTo-GenAITuiVisualLine -Lines $s.Lines -Width $w)
             ($cached | ConvertTo-Json -Depth 6) | Should -Be ($fresh | ConvertTo-Json -Depth 6)
             $cached[0].LineIndex | Should -Be 0
