@@ -10,8 +10,9 @@ function New-GenAICheckpoint {
     )
     $cpDir = if ($Root) { Get-GenAICheckpointPath -SessionName $SessionName -Root $Root } else { Get-GenAICheckpointPath -SessionName $SessionName }
     $store = Join-Path $cpDir 'store'
-    $fileCount = @(Get-GenAIGitWorkingFile -RepoPath $WorkingDir).Count
+    $files = @(Get-GenAIGitWorkingFile -RepoPath $WorkingDir)
+    $fileCount = $files.Count
     $message = if ([string]::IsNullOrWhiteSpace($Label)) { 'checkpoint' } else { $Label }
-    $commit = Save-GenAIWorkspaceSnapshot -WorkingDir $WorkingDir -StorePath $store -Message $message
+    $commit = Save-GenAIWorkspaceSnapshot -WorkingDir $WorkingDir -StorePath $store -Message $message -Files $files
     return (Add-GenAICheckpointRecord -CheckpointDir $cpDir -Label $Label -Commit $commit -FileCount $fileCount -Messages $Messages -Now ((Get-Date).ToString('o')))
 }

@@ -48,3 +48,17 @@ Describe 'Format-GenAICheckpointList' {
         }
     }
 }
+
+Describe 'New-GenAICheckpoint single working-tree walk' {
+    It 'invokes Get-GenAIGitWorkingFile exactly once' {
+        InModuleScope PowerGenAI {
+            $work = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $work -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $work 'x.txt') -Value 'X' -NoNewline
+            $cpRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAIGitWorkingFile { @('x.txt') }
+            New-GenAICheckpoint -SessionName 's' -WorkingDir $work -Label 'l' -Root $cpRoot | Out-Null
+            Should -Invoke Get-GenAIGitWorkingFile -Times 1 -Exactly
+        }
+    }
+}
