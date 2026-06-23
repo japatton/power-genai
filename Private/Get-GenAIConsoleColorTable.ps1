@@ -5,7 +5,8 @@ function Get-GenAIConsoleColorTable {
     .DESCRIPTION
         Pure reference table shared by the nearest-16 quantizer and the theme color-map builder.
         RGB values are the classic Windows console palette; SGR codes match the TUI's existing map.
-        Built once per session and cached (callers read only); reset on /reload.
+        Built once and cached as immutable reference data (callers read only); the cache persists
+        for the process (like the TUI logo/battery caches), so editing these values needs a restart.
     .EXAMPLE
         Get-GenAIConsoleColorTable
     .NOTES
