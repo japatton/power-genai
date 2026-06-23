@@ -72,6 +72,27 @@ Describe 'ConvertTo-GenAITuiVisualLine segments' {
     }
 }
 
+Describe 'Get-GenAITuiVisualRowsForLine' {
+    It 'wraps a multi-row line with the given LineIndex' {
+        InModuleScope PowerGenAI {
+            $rows = @(Get-GenAITuiVisualRowsForLine -Line @{ Text = 'abcdef'; Color = 'Gray' } -LineIndex 7 -Width 4)
+            $rows.Count | Should -Be 2
+            $rows[0].LineIndex | Should -Be 7
+            $rows[0].Text | Should -Be 'abcd'
+            $rows[1].Text | Should -Be 'ef'
+            $rows[1].CharStart | Should -Be 4
+        }
+    }
+    It 'matches ConvertTo-GenAITuiVisualLine for a segmented line' {
+        InModuleScope PowerGenAI {
+            $line = @{ Text = 'hi there'; Color = 'text'; Segments = @(@{ Text = 'hi '; Color = 'text' }, @{ Text = 'there'; Color = 'bold' }) }
+            $viaHelper = @(Get-GenAITuiVisualRowsForLine -Line $line -LineIndex 0 -Width 5)
+            $viaFull = @(ConvertTo-GenAITuiVisualLine -Lines ([System.Collections.Generic.List[hashtable]]@($line)) -Width 5)
+            ($viaHelper | ConvertTo-Json -Depth 6) | Should -Be ($viaFull | ConvertTo-Json -Depth 6)
+        }
+    }
+}
+
 Describe 'ConvertTo-GenAITuiBufferPosition' {
     It 'maps a visual row+column back to logical line+char across wraps' {
         InModuleScope PowerGenAI {
