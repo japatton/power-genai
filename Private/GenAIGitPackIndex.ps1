@@ -19,7 +19,7 @@ function Find-GenAIGitPackOffset {
     <# .SYNOPSIS Look up an object id in a pack .idx (v2); return its .pack byte offset or $null. #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$IdxPath, [Parameter(Mandatory)][string]$Id)
-    $idx = [System.IO.File]::ReadAllBytes($IdxPath)
+    $idx = Get-GenAIGitFileBytesCached -Path $IdxPath
     if (-not ($idx[0] -eq 0xFF -and $idx[1] -eq 0x74 -and $idx[2] -eq 0x4F -and $idx[3] -eq 0x63)) {
         throw "Unsupported pack index (expected v2 magic): $IdxPath"
     }
@@ -62,14 +62,14 @@ function Resolve-GenAIGitPackId {
     if (-not (Test-Path -LiteralPath $packDir)) { return @() }
     $first = [Convert]::ToByte($prefix.Substring(0, 2), 16)
     $found = [System.Collections.Generic.List[string]]::new()
-    foreach ($idxFile in (Get-ChildItem -LiteralPath $packDir -Filter '*.idx' -File)) {
-        $idx = [System.IO.File]::ReadAllBytes($idxFile.FullName)
+    foreach ($idxPath in [System.IO.Directory]::EnumerateFiles($packDir, '*.idx')) {
+        $idx = Get-GenAIGitFileBytesCached -Path $idxPath
         if (-not ($idx[0] -eq 0xFF -and (Read-GenAIGitUInt32BE -Bytes $idx -Offset 4) -eq 2)) { continue }
         $fanoutStart = 8; $namesStart = $fanoutStart + 256 * 4
         $lo = if ($first -eq 0) { 0 } else { Read-GenAIGitUInt32BE -Bytes $idx -Offset ($fanoutStart + ($first - 1) * 4) }
         $hi = Read-GenAIGitUInt32BE -Bytes $idx -Offset ($fanoutStart + $first * 4)
         for ($m = $lo; $m -lt $hi; $m++) {
-            $name = ([System.BitConverter]::ToString($idx, $namesStart + $m * 20, 20) -replace '-', '').ToLowerInvariant()
+            $name = [Convert]::ToHexStringLower($idx, $namesStart + $m * 20, 20)
             if ($name.StartsWith($prefix)) { $found.Add($name) }
         }
     }
