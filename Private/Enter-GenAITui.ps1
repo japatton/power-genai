@@ -1,3 +1,28 @@
+function Get-GenAITuiScreenControl {
+    <#
+    .SYNOPSIS
+        The VT control string for entering/leaving the TUI screen, by mode.
+    .DESCRIPTION
+        Pure. Full mode toggles the alternate screen buffer (ESC[?1049h / ESC[?1049l). Safe mode never
+        touches the alternate buffer (it is the documented trigger of the pwsh 7.6/.NET 10 ConPTY-skew
+        crash): enter clears the main buffer (ESC[2J ESC[H), exit just restores color + cursor. Cursor
+        hide/show and the SGR reset are emitted in both modes.
+    .PARAMETER Action
+        'Enter' or 'Exit'.
+    .PARAMETER Safe
+        $true for the no-alt-screen mode.
+    .NOTES
+        PowerShell 7.6+. Private (not exported). Pure.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][ValidateSet('Enter', 'Exit')][string]$Action, [bool]$Safe)
+    $e = [char]27
+    if ($Action -eq 'Enter') {
+        if ($Safe) { return "$e[2J$e[H$e[?25l" } else { return "$e[?1049h$e[?25l" }
+    }
+    if ($Safe) { return "$e[0m$e[?25h" } else { return "$e[0m$e[?25h$e[?1049l" }
+}
+
 function Enter-GenAITui {
     <#
     .SYNOPSIS
@@ -12,14 +37,13 @@ function Enter-GenAITui {
     #>
     [CmdletBinding()]
     param()
-    $e = [char]27
     if (-not (Initialize-GenAITuiInput)) { return $false }
     try {
         try {
             $script:genAITuiSavedOutputEncoding = [Console]::OutputEncoding
             [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
         } catch { $script:genAITuiSavedOutputEncoding = $null }
-        [Console]::Write("$e[?1049h$e[?25l")
+        [Console]::Write((Get-GenAITuiScreenControl -Action 'Enter' -Safe ($script:genAITuiMode -eq 'Safe')))
         $script:genAITuiActive = $true
         return $true
     } catch {
@@ -40,9 +64,8 @@ function Exit-GenAITui {
     #>
     [CmdletBinding()]
     param()
-    $e = [char]27
     if ($script:genAITuiActive) {
-        try { [Console]::Write("$e[0m$e[?25h$e[?1049l") } catch { Write-Verbose 'alt-screen exit write failed' }
+        try { [Console]::Write((Get-GenAITuiScreenControl -Action 'Exit' -Safe ($script:genAITuiMode -eq 'Safe'))) } catch { Write-Verbose 'alt-screen exit write failed' }
         if ($script:genAITuiSavedOutputEncoding) {
             try { [Console]::OutputEncoding = $script:genAITuiSavedOutputEncoding } catch { Write-Verbose 'restore output encoding failed' }
             $script:genAITuiSavedOutputEncoding = $null
@@ -69,15 +92,14 @@ function Invoke-GenAITuiModal {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][scriptblock]$Script)
-    $e = [char]27
-    [Console]::Write("$e[0m$e[?25h$e[?1049l")
+    [Console]::Write((Get-GenAITuiScreenControl -Action 'Exit' -Safe ($script:genAITuiMode -eq 'Safe')))
     $script:genAITuiActive = $false
     Restore-GenAITuiInput
     try {
         & $Script
     } finally {
         [void](Initialize-GenAITuiInput)
-        [Console]::Write("$e[?1049h$e[?25l")
+        [Console]::Write((Get-GenAITuiScreenControl -Action 'Enter' -Safe ($script:genAITuiMode -eq 'Safe')))
         $script:genAITuiActive = $true
     }
 }

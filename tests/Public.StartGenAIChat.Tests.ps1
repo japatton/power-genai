@@ -100,7 +100,7 @@ Describe 'Start-GenAIChat dispatcher routing' {
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
             Mock Show-GenAIBanner { }
             Mock Write-Host { }
-            Mock Test-GenAITuiSupported { $false }
+            Mock Get-GenAITuiMode { 'Classic' }
 
             Start-GenAIChat -Stream:$false -PersistHistory:$false
 
@@ -186,7 +186,7 @@ Describe 'Start-GenAIChat session activation' {
             Mock Invoke-GenAIConversationMigration { 0 }
             Mock Show-GenAIBanner { }; Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
-            Mock Test-GenAITuiSupported { $true }
+            Mock Get-GenAITuiMode { 'Full' }
             Mock Invoke-GenAITuiLoop { $true }   # end immediately
             Start-GenAIChat | Out-Null
             $script:genAIActiveSession | Should -Not -BeNullOrEmpty
@@ -200,7 +200,7 @@ Describe 'Start-GenAIChat session activation' {
             Mock Invoke-GenAIConversationMigration { 0 }
             Mock Show-GenAIBanner { }; Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
-            Mock Test-GenAITuiSupported { $true }; Mock Invoke-GenAITuiLoop { $true }
+            Mock Get-GenAITuiMode { 'Full' }; Mock Invoke-GenAITuiLoop { $true }
             # useTui is true here, so startup reaches the launch picker; mock it to resume 'recent'
             # (the picker shell needs a real console / ReadKey, which is unavailable under Pester).
             Mock Show-GenAISessionPicker { @{ Action = 'resume'; Name = 'recent' } }
@@ -216,7 +216,7 @@ Describe 'Start-GenAIChat session activation' {
             Mock Get-GenAISessionPath { $script:sessRoot }
             Mock Invoke-GenAIConversationMigration { 0 }
             Mock Show-GenAIBanner { }; Mock Write-Host { }
-            Mock Test-GenAITuiSupported { $false }   # force the classic loop
+            Mock Get-GenAITuiMode { 'Classic' }   # force the classic loop
             $script:q = [System.Collections.Queue]::new()
             $script:q.Enqueue('hello there'); $script:q.Enqueue('/exit')
             Mock Read-GenAILine { if ($script:q.Count -eq 0) { throw 'input exhausted' } $script:q.Dequeue() }
@@ -244,7 +244,7 @@ Describe 'Start-GenAIChat TUI session-state initialization' {
             Mock Show-GenAIBanner { }
             Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
-            Mock Test-GenAITuiSupported { $true }
+            Mock Get-GenAITuiMode { 'Full' }
 
             # Force a clean slate so a leftover value can't mask the bug.
             $script:genAIActiveModel = $null

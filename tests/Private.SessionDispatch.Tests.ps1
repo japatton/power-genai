@@ -13,7 +13,7 @@ Describe 'classic ! dispatch uses the session working dir' {
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
             Mock Get-GenAISessionList { @() }                       # force default-session creation
             Mock Save-GenAISession { }
-            Mock Test-GenAITuiSupported { $false }                   # go classic
+            Mock Get-GenAITuiMode { 'Classic' }                      # go classic
             $script:capturedWd = $null
             Mock Invoke-GenAINativeCommand { $script:capturedWd = $WorkingDirectory }
             Start-GenAIChat -PersistHistory:$false | Out-Null

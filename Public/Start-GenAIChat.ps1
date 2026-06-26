@@ -63,10 +63,9 @@
         Write-Host ("* Project context: " + $names + $suffix) -ForegroundColor DarkGray
     }
 
-    $useTui = -not $Classic
-    if ($useTui -and -not (Test-GenAITuiSupported)) {
+    $tuiMode = if ($Classic) { 'Classic' } else { Get-GenAITuiMode }
+    if (-not $Classic -and $tuiMode -eq 'Classic') {
         Write-Host "• TUI unavailable on this host - using classic mode." -ForegroundColor DarkGray
-        $useTui = $false
     }
     $script:GenAITuiModalCommands = @()   # modal machinery retained (dormant) for future shell-out-only commands
     # Commands that run UNCAPTURED in the TUI so their progressive output streams live via
@@ -107,7 +106,7 @@
     # 'default'. POWERGENAI_NO_PICKER forces silent auto-resume. Headless already returned above.
     $script:genAIActiveSession = $null
     $sessList = @(Get-GenAISessionList)
-    $showPicker = ($useTui -and [string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_PICKER) -and $sessList.Count -gt 0)
+    $showPicker = ($tuiMode -ne 'Classic' -and [string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_PICKER) -and $sessList.Count -gt 0)
     if ($showPicker) {
         $choice = Show-GenAISessionPicker
         switch ([string]$choice.Action) {
@@ -130,12 +129,13 @@
         Switch-GenAISessionTo -Session $def
     }
 
-    if ($useTui) {
+    if ($tuiMode -ne 'Classic') {
+        $script:genAITuiMode = $tuiMode
         $finished = Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens $MaxHistoryTokens
         if ($finished) { Save-GenAIActiveSession; Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
         # $false = user chose /classic (or TUI failed late): fall through to the classic loop with the
         # same live session state already initialized above.
-        Write-Host "• Classic mode (deprecated; will be removed in a future version)." -ForegroundColor DarkGray
+        Write-Host "• Switching to classic line mode." -ForegroundColor DarkGray
     }
 
     while ($true) {
@@ -247,31 +247,72 @@
     Save-GenAIActiveSession
 }
 
-function Test-GenAITuiSupported {
+function Resolve-GenAITuiMode {
     <#
     .SYNOPSIS
-        Reports whether the full-screen TUI can run on this host (ordered, cheap checks first).
+        Pure decision: the interactive UI mode ('Full' | 'Safe' | 'Classic') from explicit inputs.
     .DESCRIPTION
-        Order matters: redirected/non-interactive hosts must short-circuit BEFORE the native
-        layer is touched (a redirected console can report a successful Initialize then hang on
-        reads). Checks: output not redirected, RawUI present, POWERGENAI_NOCOLOR unset, then
-        native type compiles.
-    .EXAMPLE
-        if (Test-GenAITuiSupported) { '<tui>' } else { '<classic>' }
+        Hard Classic conditions (no color / redirected / no RawUI / native type unavailable) win first;
+        then POWERGENAI_FORCE_TUI -> Full; then pwsh 7.6.x -> Safe (no alt-screen, to dodge the known
+        ConPTY-skew TUI crash); else Full. Pure: same inputs -> same output.
     .NOTES
-        PowerShell 7.6+. Lives in Start-GenAIChat.ps1 (REPL-owned policy helper).
+        PowerShell 7.6+. Private (not exported). Pure.
+    #>
+    [CmdletBinding()]
+    param(
+        [bool]$NoColor, [bool]$Redirected, [bool]$HasRawUI, [bool]$NativeOk, [bool]$ForceTui,
+        [version]$PSVersion
+    )
+    if ($NoColor -or $Redirected -or -not $HasRawUI -or -not $NativeOk) { return 'Classic' }
+    if ($ForceTui) { return 'Full' }
+    if ($PSVersion.Major -eq 7 -and $PSVersion.Minor -eq 6) { return 'Safe' }
+    return 'Full'
+}
+
+function Get-GenAITuiMode {
+    <#
+    .SYNOPSIS
+        Resolves the interactive UI mode ('Full' | 'Safe' | 'Classic') for this host.
+    .DESCRIPTION
+        Gathers the real host inputs (redirection, RawUI, native compile, env, pwsh version) and defers
+        to Resolve-GenAITuiMode. Order matters: redirected/non-interactive hosts short-circuit BEFORE the
+        native layer is touched. On 7.6.x defaults to Safe (no alt-screen); POWERGENAI_FORCE_TUI forces
+        Full; POWERGENAI_NOCOLOR forces Classic.
+    .NOTES
+        PowerShell 7.6+. Lives in Start-GenAIChat.ps1 (REPL-owned policy helper). The gather is
+        CI-untested (real console); the decision (Resolve-GenAITuiMode) is pure and unit-tested.
     #>
     [CmdletBinding()]
     param()
     try {
-        if ($env:POWERGENAI_NOCOLOR) { return $false }
-        if ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { return $false }
-        if (-not $Host -or -not $Host.UI -or -not $Host.UI.RawUI) { return $false }
-        return (Initialize-GenAITuiType)
+        $redirected = ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected)
+        $hasRawUI = [bool]($Host -and $Host.UI -and $Host.UI.RawUI)
+        $nativeOk = if ($redirected -or -not $hasRawUI) { $false } else { [bool](Initialize-GenAITuiType) }
+        return (Resolve-GenAITuiMode `
+            -NoColor ([bool]$env:POWERGENAI_NOCOLOR) `
+            -Redirected $redirected `
+            -HasRawUI $hasRawUI `
+            -NativeOk $nativeOk `
+            -ForceTui (Test-GenAITruthy -Value $env:POWERGENAI_FORCE_TUI) `
+            -PSVersion $PSVersionTable.PSVersion)
     } catch {
-        Write-Verbose "TUI capability probe failed: $_"
-        return $false
+        Write-Verbose "TUI mode probe failed: $_"
+        return 'Classic'
     }
+}
+
+function Test-GenAITuiSupported {
+    <#
+    .SYNOPSIS
+        Reports whether ANY full-screen TUI mode can run on this host (i.e. the mode is not Classic).
+    .EXAMPLE
+        if (Test-GenAITuiSupported) { '<tui>' } else { '<classic>' }
+    .NOTES
+        PowerShell 7.6+. Thin shim over Get-GenAITuiMode (kept for callers that want the yes/no answer).
+    #>
+    [CmdletBinding()]
+    param()
+    return ((Get-GenAITuiMode) -ne 'Classic')
 }
 
 Register-GenAISlashCommand -Name 'stream' -Description 'Toggle streaming responses on/off' -Type 'Action' -Action {
