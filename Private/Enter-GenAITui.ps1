@@ -37,7 +37,6 @@ function Enter-GenAITui {
     #>
     [CmdletBinding()]
     param()
-    $e = [char]27
     if (-not (Initialize-GenAITuiInput)) { return $false }
     try {
         try {
@@ -65,7 +64,6 @@ function Exit-GenAITui {
     #>
     [CmdletBinding()]
     param()
-    $e = [char]27
     if ($script:genAITuiActive) {
         try { [Console]::Write((Get-GenAITuiScreenControl -Action 'Exit' -Safe ($script:genAITuiMode -eq 'Safe'))) } catch { Write-Verbose 'alt-screen exit write failed' }
         if ($script:genAITuiSavedOutputEncoding) {
@@ -94,7 +92,6 @@ function Invoke-GenAITuiModal {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][scriptblock]$Script)
-    $e = [char]27
     [Console]::Write((Get-GenAITuiScreenControl -Action 'Exit' -Safe ($script:genAITuiMode -eq 'Safe')))
     $script:genAITuiActive = $false
     Restore-GenAITuiInput

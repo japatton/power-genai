@@ -125,7 +125,10 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
 - Dispatcher: `Start-GenAIChat` routes `!` / `/run` to local PowerShell; `/cmd` to the registry
   lookup; anything else to the gateway — streamed token-by-token, with a buffered fallback, and the
   outbound history bounded by `Limit-GenAIHistory`.
-- TUI (default UI; PowerShell 7.6 + a real console): alt-screen interface with persistent
+- TUI (default UI; PowerShell 7.6 + a real console): the UI mode is resolved by `Get-GenAITuiMode`
+  into Full (alt-screen) / Safe (no alt-screen — the default on pwsh 7.6.x, dodging the ConPTY-skew
+  crash) / Classic (line mode, the floor); `POWERGENAI_FORCE_TUI` forces Full, `POWERGENAI_NOCOLOR`
+  forces Classic. The screen interface has a persistent
   header, owned 5000-line scrollback (PgUp/PgDn, Ctrl+Home/End, wheel), mouse drag-selection
   (Ctrl+C copies; Shift+drag = Windows Terminal native selection of visible text), pinned
   input row reusing `Step-GenAILineEditor`, `/copy`, and `/classic` to drop to line mode
