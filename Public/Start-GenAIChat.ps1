@@ -63,10 +63,9 @@
         Write-Host ("* Project context: " + $names + $suffix) -ForegroundColor DarkGray
     }
 
-    $useTui = -not $Classic
-    if ($useTui -and -not (Test-GenAITuiSupported)) {
+    $tuiMode = if ($Classic) { 'Classic' } else { Get-GenAITuiMode }
+    if (-not $Classic -and $tuiMode -eq 'Classic') {
         Write-Host "• TUI unavailable on this host - using classic mode." -ForegroundColor DarkGray
-        $useTui = $false
     }
     $script:GenAITuiModalCommands = @()   # modal machinery retained (dormant) for future shell-out-only commands
     # Commands that run UNCAPTURED in the TUI so their progressive output streams live via
@@ -107,7 +106,7 @@
     # 'default'. POWERGENAI_NO_PICKER forces silent auto-resume. Headless already returned above.
     $script:genAIActiveSession = $null
     $sessList = @(Get-GenAISessionList)
-    $showPicker = ($useTui -and [string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_PICKER) -and $sessList.Count -gt 0)
+    $showPicker = ($tuiMode -ne 'Classic' -and [string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_PICKER) -and $sessList.Count -gt 0)
     if ($showPicker) {
         $choice = Show-GenAISessionPicker
         switch ([string]$choice.Action) {
@@ -130,12 +129,13 @@
         Switch-GenAISessionTo -Session $def
     }
 
-    if ($useTui) {
+    if ($tuiMode -ne 'Classic') {
+        $script:genAITuiMode = $tuiMode
         $finished = Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens $MaxHistoryTokens
         if ($finished) { Save-GenAIActiveSession; Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
         # $false = user chose /classic (or TUI failed late): fall through to the classic loop with the
         # same live session state already initialized above.
-        Write-Host "• Classic mode (deprecated; will be removed in a future version)." -ForegroundColor DarkGray
+        Write-Host "• Switching to classic line mode." -ForegroundColor DarkGray
     }
 
     while ($true) {
