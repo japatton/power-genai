@@ -3,7 +3,7 @@ function Get-GenAICommonPrefix {
     .SYNOPSIS
         Returns the longest common prefix of a set of strings (case-insensitive compare).
     .DESCRIPTION
-        Used by Read-GenAILine's Tab-completion to fill the common prefix of multiple matching
+        Used by the TUI input row's Tab-completion to fill the common prefix of multiple matching
         commands. Comparison is case-insensitive but the casing of the FIRST item is preserved
         in the result, matching the original inline behavior. Empty or single-item input is handled.
     .PARAMETER Items
