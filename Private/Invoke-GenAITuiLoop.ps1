@@ -52,11 +52,10 @@
         $state.GradientTo = $gradTheme.Roles['gradient-to']
     }
 
-    Add-GenAITuiLine -State $state -Text 'Welcome. Type a message, /help for commands, /classic for line mode.' -Color 'notice-dim'
+    Add-GenAITuiLine -State $state -Text 'Welcome. Type a message, /help for commands.' -Color 'notice-dim'
 
     if (-not (Enter-GenAITui)) {
         $script:genAITuiState = $null
-        Write-Host "• TUI could not start - using classic mode." -ForegroundColor DarkGray
         return $false
     }
 
@@ -147,7 +146,7 @@
                         }
                         Add-GenAITuiLine -State $state -Text ('> ' + $userInput) -Color 'user-echo'
 
-                        # --- Dispatch (mirrors the classic dispatcher) ---
+                        # --- Dispatch ---
                         if ($userInput.StartsWith('#')) {
                             # '#' shortcut: remember the rest of the line as standing context (a system turn).
                             $note = $userInput.Substring(1).Trim()
@@ -168,11 +167,10 @@
                             $cmdArgs = if ($parts.Length -gt 1) { $parts[1] } else { '' }
 
                             if ($cmdName -match '^(exit|quit)$') { return $true }
-                            if ($cmdName -eq 'classic') { return $false }
 
                             if ($cmdName -eq 'help') {
                                 Add-GenAITuiLine -State $state -Text 'Commands (Tab completes):' -Color 'notice-warn'
-                                Add-GenAITuiLine -State $state -Text '  /help ?   /exit /quit   !<cmd> native   /classic line mode' -Color 'text'
+                                Add-GenAITuiLine -State $state -Text '  /help ?   /exit /quit   !<cmd> native' -Color 'text'
                                 foreach ($key in ($script:GenAISlashCommands.Keys | Sort-Object)) {
                                     $info = $script:GenAISlashCommands[$key]
                                     if ($info.Deprecated) { continue }
