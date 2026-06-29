@@ -196,7 +196,7 @@ function Test-GenAITuiSupported {
     .SYNOPSIS
         Reports whether ANY full-screen TUI mode can run on this host (i.e. the mode is not Unsupported).
     .EXAMPLE
-        if (Test-GenAITuiSupported) { '<tui>' } else { '<classic>' }
+        if (Test-GenAITuiSupported) { '<tui>' } else { '<unsupported>' }
     .NOTES
         PowerShell 7.6+. Thin shim over Get-GenAITuiMode (kept for callers that want the yes/no answer).
     #>

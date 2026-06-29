@@ -32,7 +32,7 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   Public file registers its slash command on load; exports Public functions).
 - `Private/` — internal helpers: `Invoke-GenAIRestCall` (buffered gateway), `Invoke-GenAIStreamCall`
   + `ConvertFrom-GenAIStreamChunk` (SSE streaming + chunk parser), `Register-GenAISlashCommand`,
-  `Get-GenAIDefaultModel`, `Read-GenAILine` + `Step-GenAILineEditor` (line editor + its pure reducer),
+  `Get-GenAIDefaultModel`, `Step-GenAILineEditor` (the TUI input row's pure line-editor reducer),
   `Limit-GenAIHistory` (token-aware history trim), `Format-AIResponse` + `Get-GenAILineColor`
   (markdown colorizer + per-line color, shared with streaming), `Get-GenAIHistoryPath` +
   `Import-GenAIInputHistory` + `Save-GenAIInputHistory` (on-disk input history),
@@ -45,8 +45,7 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   (SKILL.md skills: parse frontmatter+body, gather allowlisted read-only context, compose the prompt,
   register each skill as a 'Prompt' slash command),
   `Get-GenAIConversationPath` (legacy conversations dir, read by the startup migration),
-  `Format-GenAITokenUsage` (token-usage line), `Resolve-GenAILineContinuation` (multi-line backslash
-  continuation, pure).
+  `Format-GenAITokenUsage` (token-usage line).
   `Test-GenAIJsonModeSupport` + `Get-GenAIFastModel` + `Get-GenAIFeatureCritique` +
   `Get-GenAIGatewayErrorHint` + `Get-GenAIDiffPreview` (the /buildfeature v2 helpers: cached
   response_format probe, $env:GENAI_FAST_MODEL critique model, advisory fast-model review,
@@ -81,9 +80,8 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   streaming; `/model` shows or switches the active model; persistence is via **sessions** (see the
   Sessions / workspaces bullet below); `/retry` regenerates the last reply; `/tokens` toggles
   per-reply token usage; `/role` sets the active persona; `/attach` stages a file for the next
-  message; `/export` writes a Markdown transcript; `/theme` shows or switches the active color theme
-  (`$POWERGENAI_THEME` selects at startup); and an input line ending in `\` continues onto the next
-  (multi-line).
+  message; `/export` writes a Markdown transcript; and `/theme` shows or switches the active color
+  theme (`$POWERGENAI_THEME` selects at startup).
 - Sessions / workspaces: `/session list|new|switch|rename|rm|pin` (Set-GenAISession) over the central
   `%APPDATA%\PowerGenAI\Sessions\<safe-name>\session.json` registry — the sole persistence path. A
   session binds a conversation + settings (model/role/provider) to a user-chosen working directory.
@@ -125,22 +123,23 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
 - Dispatcher: `Start-GenAIChat` routes `!` / `/run` to local PowerShell; `/cmd` to the registry
   lookup; anything else to the gateway — streamed token-by-token, with a buffered fallback, and the
   outbound history bounded by `Limit-GenAIHistory`.
-- TUI (default UI; PowerShell 7.6 + a real console): the UI mode is resolved by `Get-GenAITuiMode`
-  into Full (alt-screen) / Safe (no alt-screen — the default on pwsh 7.6.x, dodging the ConPTY-skew
-  crash) / Classic (line mode, the floor); `POWERGENAI_FORCE_TUI` forces Full, `POWERGENAI_NOCOLOR`
-  forces Classic. The screen interface has a persistent
+- TUI (sole interactive UI; PowerShell 7.6 + a real console): the UI mode is resolved by
+  `Get-GenAITuiMode` into Full (alt-screen) / Safe (no alt-screen — the default on pwsh 7.6.x, dodging
+  the ConPTY-skew crash) / Unsupported; `POWERGENAI_FORCE_TUI` forces Full, `POWERGENAI_NOCOLOR` (or a
+  redirected / no-RawUI / native-compile-fail host) resolves to Unsupported, which prints a guidance
+  notice (`Show-GenAITuiUnavailableNotice`) and exits — use headless (`Start-GenAIChat -Prompt`) there.
+  The screen interface has a persistent
   header, owned 5000-line scrollback (PgUp/PgDn, Ctrl+Home/End, wheel), mouse drag-selection
   (Ctrl+C copies; Shift+drag = Windows Terminal native selection of visible text), pinned
-  input row reusing `Step-GenAILineEditor`, `/copy`, and `/classic` to drop to line mode
-  (auto-fallback on hosts without a console). A column-split **session sidebar**
+  input row reusing `Step-GenAILineEditor` and `/copy`. A column-split **session sidebar**
   (`Format-GenAISessionSidebar` + `Get-GenAITuiSessionItems`; Ctrl+S focus, `/session panel` toggle;
   `Get-GenAITuiContentWidth` reserves the chat column, auto-hidden <50 cols) lists sessions beside
   the chat. Engine: pure state machine
   (`Convert-GenAITuiEvent` -> `Update-GenAITuiState` -> `Get-GenAITuiFrame` ->
   `Get-GenAITuiRowDiff`) over thin CI-untested native/render layers
   (`Initialize-GenAITuiInput` embedded C#, `Invoke-GenAITuiRender`, `Enter/Exit-GenAITui`,
-  `Invoke-GenAITuiModal` shell-out retained (dormant) for future shell-out-only commands; /buildfeature now streams fully in-TUI - it runs uncaptured and emits via `Write-GenAIOutput` (the dual-mode sink: TUI buffer when active, Write-Host otherwise) with a generation spinner and inline `Read-GenAIPrompt` prompts). The AI turn is
-  shared with classic via `Invoke-GenAIChatTurn` + `ConvertTo-GenAIStreamLine`. Phase 2: command output keeps its colors via InformationRecord recovery (`ConvertTo-GenAITuiCapturedLine`), the header is live (model/STREAM/JSON badges + last-turn timing via `Update-GenAITuiHeader`, plus a live combined **battery %** — `Format-GenAIBattery` + `Get-GenAIBatteryStatus`, charging bolt, color by level, ~30s throttled probe), and prompts render inline (`InputPrompt`). Phase 3: streamed lines render incrementally; a braille spinner (Start-GenAISpinner ThreadJob, stop-before-render) covers the dead air; the header wordmark shimmers once at entry (Get-GenAIGradientText); the [~_~] robot renders as a sixel in a reserved header region (ConvertTo-GenAISixel + Get-GenAITuiLogo, no asset file; POWERGENAI_NOSIXEL opt-out); drag auto-scroll on idle ticks; all gated by Get-GenAITerminalCapability (POWERGENAI_NOANIM).
+  `Invoke-GenAITuiModal` shell-out retained (dormant) for future shell-out-only commands; /buildfeature now streams fully in-TUI - it runs uncaptured and emits via `Write-GenAIOutput` (the dual-mode sink: TUI buffer when active, Write-Host otherwise) with a generation spinner and inline `Read-GenAIPrompt` prompts). The AI turn runs
+  through `Invoke-GenAIChatTurn` + `ConvertTo-GenAIStreamLine`. Phase 2: command output keeps its colors via InformationRecord recovery (`ConvertTo-GenAITuiCapturedLine`), the header is live (model/STREAM/JSON badges + last-turn timing via `Update-GenAITuiHeader`, plus a live combined **battery %** — `Format-GenAIBattery` + `Get-GenAIBatteryStatus`, charging bolt, color by level, ~30s throttled probe), and prompts render inline (`InputPrompt`). Phase 3: streamed lines render incrementally; a braille spinner (Start-GenAISpinner ThreadJob, stop-before-render) covers the dead air; the header wordmark shimmers once at entry (Get-GenAIGradientText); the [~_~] robot renders as a sixel in a reserved header region (ConvertTo-GenAISixel + Get-GenAITuiLogo, no asset file; POWERGENAI_NOSIXEL opt-out); drag auto-scroll on idle ticks; all gated by Get-GenAITerminalCapability (POWERGENAI_NOANIM).
 - Providers: `Get-GenAIProviderRegistry`/`Resolve-GenAIProvider`/`Get-GenAIProviderRequest`
   (stark default; ollama `http://localhost:11434` `/v1/*`; openwebui `POWERGENAI_OPENWEBUI_URL`
   `/api/*` + key; claude = `claude -p` shell-out via `Invoke-GenAIClaudeTurn` — session-threaded

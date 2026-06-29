@@ -20,8 +20,8 @@ command that writes new commands for you under a human confirm gate.
 - **Full-screen TUI by default** — persistent header (model, provider, stream/JSON badges,
   token totals, last-turn timing), 5000-line scrollback (mouse wheel, PgUp/PgDn,
   Ctrl+Home/End), drag-selection with Ctrl+C copy, a pixel-art robot mascot (sixel), a
-  thinking spinner, and a gradient shimmer on launch. (Hosts without a real console fall back to
-  the now-deprecated `/classic` line mode automatically.)
+  thinking spinner, and a gradient shimmer on launch. (Hosts without a real console aren't
+  supported interactively — use headless mode, `Start-GenAIChat -Prompt`, there.)
 - **Themeable colors** — a semantic-role color model drives markdown, glyphs, tables, chrome, and
   the banner accent; switch with `/theme` or `POWERGENAI_THEME` (built-ins + user JSON themes).
 - **Token-by-token streaming** with colorized markdown, and a buffered fallback when the
@@ -53,7 +53,8 @@ command that writes new commands for you under a human confirm gate.
 - **PowerShell 7.6+** (`pwsh`). The manifest enforces it — importing under Windows
   PowerShell 5.1 fails fast. Install with `winget install Microsoft.PowerShell`.
 - **Windows Terminal** recommended (the TUI's mouse, truecolor, and sixel features key off
-  it). Any console works; limited hosts get classic line mode.
+  it). Any real console works; hosts without one aren't supported interactively — use headless
+  mode (`Start-GenAIChat -Prompt`) there.
 - For the default `stark` provider: network access to **`https://api.genai.mil`** and an API
   key. Other providers have their own requirements (see **Providers**).
 - **Microsoft Word** — only for `/analyze-pdfs` (Word COM text extraction).
@@ -119,8 +120,7 @@ Typing **`/`** opens a live command dropdown, and typing **`@`** opens a file-pa
 
 **In the TUI:** scroll with the mouse wheel / PgUp / PgDn / Ctrl+Home / Ctrl+End; drag to
 select text and **Ctrl+C** to copy it (Shift+drag for the terminal's native selection);
-Ctrl+C with nothing selected clears the input line. `/classic` drops to line mode for the
-session; `Start-GenAIChat -Classic` starts there.
+Ctrl+C with nothing selected clears the input line.
 
 ### Command reference
 
@@ -132,7 +132,6 @@ session; `Start-GenAIChat -Classic` starts there.
 | `/exit`, `/quit` | End the session |
 | `/session [list\|new\|switch\|rename\|rm\|pin]` | List, create, or switch sessions/workspaces (see **Sessions / workspaces**) |
 | `/clear` | Wipe the conversation history |
-| `/classic` | Drop from the TUI to plain line mode *(deprecated; will be removed in a future version)* |
 | `/copy` | Copy the last AI reply to the clipboard |
 | `/stream` | Toggle token streaming |
 | `/theme [name]` | Show or switch the color theme (`default`, `mono`, `high-contrast`, `nord`, `solarized-dark`, + user themes) |
@@ -268,9 +267,6 @@ truecolor on capable terminals and fall back to the nearest of the 16 console co
 - Add your own as JSON files in `%APPDATA%\PowerGenAI\Themes\*.json`; any roles you omit inherit
   from the default theme, so a partial theme is safe.
 
-> The `/classic` line mode is **deprecated** and will be removed in a future version — the TUI is
-> the supported interface.
-
 ## Skills
 
 A skill is a folder with a `SKILL.md` — frontmatter (`name`, `description`, optional
@@ -334,8 +330,9 @@ contributor conventions.
 
 - **"requires a minimum Windows PowerShell version of 7.6"** — you imported under 5.1; run
   `pwsh` instead.
-- **TUI didn't start / "using classic mode"** — the host lacks a real console (ISE, some IDE
-  terminals) or `POWERGENAI_NOCOLOR` is set. Classic mode is fully functional.
+- **TUI didn't start / "interactive mode is unavailable"** — the host lacks a real console (ISE,
+  some IDE terminals) or `POWERGENAI_NOCOLOR` is set. Run headless instead:
+  `Start-GenAIChat -Prompt "…"`.
 - **Garbage characters at launch** — your terminal doesn't render sixel; set
   `POWERGENAI_NOSIXEL=1`.
 - **"Set GENAI_API_KEY …"** — set the key, or switch providers (`/provider`).

@@ -3,7 +3,7 @@ BeforeAll {
     Import-PowerGenAIForTest
 }
 
-# Helper to build an initial editor state, mirroring how Read-GenAILine seeds it.
+# Helper to build an initial editor state, mirroring how the TUI input row seeds it.
 function New-State {
     param([string]$Buffer = '', [int]$Cursor = 0, [int]$HistoryIndex = 0, [bool]$Tabbed = $false)
     @{ Buffer = $Buffer; Cursor = $Cursor; HistoryIndex = $HistoryIndex; Tabbed = $Tabbed }

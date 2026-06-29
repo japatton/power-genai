@@ -18,13 +18,13 @@ Legend: **[x]** PowerGenAI has it · **[~]** partial / different shape · **[ ]*
 - [x] **Live slash-command dropdown** — type `/` and a filtering list of commands + descriptions
   appears above the input, arrow-key select, Enter/Tab to accept, Esc dismisses. **Implemented in the
   TUI 2026-06-17** (`Get-GenAITuiAutocomplete` + reducer/event/frame wiring); see
-  [`slash-autocomplete-design.md`](./slash-autocomplete-design.md). *Classic line mode still uses the
-  older Tab/LCP completion — a follow-up.*
+  [`slash-autocomplete-design.md`](./slash-autocomplete-design.md).
 - [x] **`@` file-path autocomplete** — type `@<path>` and a filesystem dropdown filters files/dirs;
   Tab/Enter inserts, directories drill in. **Implemented 2026-06-18** (`Get-GenAITuiPathComplete` +
   `Get-GenAITuiCompletionState`, sharing the dropdown machinery). *Inserts a path reference; it does
   not yet auto-include file contents — use `/attach` for that.*
-- [x] **Multi-line input** — `\` continuation (`Resolve-GenAILineContinuation`).
+- [ ] **Multi-line input** — `\` continuation was removed along with the deleted line reader; not
+  currently offered by the TUI input row.
 - [x] **Persisted input history** — Up/Down recall across sessions
   (`Import/Save-GenAIInputHistory`).
 - [x] **Reverse history search** — Ctrl+R incremental search over input history; Ctrl+R steps older,
@@ -33,7 +33,7 @@ Legend: **[x]** PowerGenAI has it · **[~]** partial / different shape · **[ ]*
 - [x] **Vim keybindings** — modal editing (`/vimode`, `Step-GenAIVimNormal`).
 - [x] **`!` shell prefix** — run native PowerShell inline (human-typed only).
 - [x] **`#` memory shortcut** — prefix a line with `#` to remember the rest as standing context.
-  **Implemented 2026-06-18** (dispatcher in the TUI loop + classic).
+  **Implemented 2026-06-18** (dispatcher in the TUI loop).
 - [ ] **Esc to interrupt** a running turn; **double-Esc** to edit/rewind the previous message.
   *Deferred: interrupting a streaming turn needs an async/cancellation path the synchronous turn loop
   doesn't have yet — a separate architecture change.*
@@ -115,8 +115,7 @@ Gaps worth considering:
 - [x] **Output styles / themes** *(2026-06-18)* — `/theme` (show/switch) and `$POWERGENAI_THEME`
   select a semantic-role color theme; built-ins **default / mono / high-contrast / nord /
   solarized-dark** plus user theme files in `%APPDATA%\PowerGenAI\Themes\*.json`. Colorizers,
-  chrome, and the startup banner accent all resolve through the theme's roles. *Classic line mode is
-  now deprecated; the TUI is the supported UI.*
+  chrome, and the startup banner accent all resolve through the theme's roles.
 
 ## 7. Model & cost controls
 
@@ -146,8 +145,7 @@ Gaps worth considering:
   `Get-GenAIInlineSegment`, `Format-GenAITable`, `Format-GenAISegmentRow`); see
   [`ui-target.md`](./ui-target.md) §1–3.
 - 2026-06-18: **themes / output styles** — `/theme`, `$POWERGENAI_THEME`, semantic-role color
-  model (truecolor + nearest-16 fallback), built-ins + `%APPDATA%\PowerGenAI\Themes\*.json`;
-  classic line mode deprecated.
+  model (truecolor + nearest-16 fallback), built-ins + `%APPDATA%\PowerGenAI\Themes\*.json`.
 - 2026-06-19: **sessions / workspaces (Sub-project A)** — `/session list|new|switch|rename|rm|pin`
   over a central `%APPDATA%\PowerGenAI\Sessions` registry; a session binds a conversation + settings
   to a working directory that drives `!`/`/run`/`/export`/`/attach`/`POWERGENAI.md`; startup resumes

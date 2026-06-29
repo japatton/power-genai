@@ -65,7 +65,7 @@ Describe 'Start-GenAIChat session activation' {
             Mock Show-GenAIBanner { }; Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
             Mock Get-GenAITuiMode { 'Full' }; Mock Invoke-GenAITuiLoop { $true }
-            # useTui is true here, so startup reaches the launch picker; mock it to resume 'recent'
+            # A non-Classic mode reaches the launch picker; mock it to resume 'recent'
             # (the picker shell needs a real console / ReadKey, which is unavailable under Pester).
             Mock Show-GenAISessionPicker { @{ Action = 'resume'; Name = 'recent' } }
             $p = (Get-Item $TestDrive).FullName
@@ -103,7 +103,7 @@ Describe 'Start-GenAIChat session activation' {
 
 Describe 'Start-GenAIChat TUI session-state initialization' {
     # Regression: the session vars the TUI loop reads (and its turns depend on) must be initialized
-    # BEFORE Invoke-GenAITuiLoop is entered - not only on the classic fall-through path.
+    # before Invoke-GenAITuiLoop is entered.
     It 'initializes model/stream/history before entering the TUI loop' {
         InModuleScope PowerGenAI {
             $script:sessRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
