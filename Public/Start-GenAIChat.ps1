@@ -3,10 +3,10 @@
     .SYNOPSIS
         Starts the PowerGenAI interactive chat REPL.
     .DESCRIPTION
-        The main entry point. Renders the banner, then loops: read a line (with Tab-completion via
-        Read-GenAILine), dispatch slash commands (/help, /models, /buildfeature, …), run native
-        PowerShell via the '!' prefix, or send the input to the AI as a chat turn. Conversation
-        history is kept for the session and committed only on a successful gateway response.
+        The main entry point. Renders the banner, then runs the full-screen TUI (Full or Safe mode):
+        an event-driven loop that dispatches slash commands (/help, /models, /buildfeature, …), runs
+        native PowerShell via the '!' prefix, or sends input to the AI. Hosts that can't run a TUI get
+        a guidance notice and exit; use headless (-Prompt) for scripted/one-shot runs.
     .PARAMETER Model
         Model id for the conversation; defaults to (Get-GenAIDefaultModel).
     .EXAMPLE
@@ -24,7 +24,6 @@
         [int]$MaxHistoryTokens = 12000,
         [bool]$Stream = $true,
         [bool]$PersistHistory = $true,
-        [switch]$Classic,
         [string]$Prompt = '',
         [ValidateSet('text', 'markdown', 'json')][string]$OutputFormat = 'text'
     )
@@ -63,10 +62,8 @@
         Write-Host ("* Project context: " + $names + $suffix) -ForegroundColor DarkGray
     }
 
-    $tuiMode = if ($Classic) { 'Classic' } else { Get-GenAITuiMode }
-    if (-not $Classic -and $tuiMode -eq 'Classic') {
-        Write-Host "• TUI unavailable on this host - using classic mode." -ForegroundColor DarkGray
-    }
+    $tuiMode = Get-GenAITuiMode
+    if ($tuiMode -eq 'Unsupported') { Show-GenAITuiUnavailableNotice; return }
     $script:GenAITuiModalCommands = @()   # modal machinery retained (dormant) for future shell-out-only commands
     # Commands that run UNCAPTURED in the TUI so their progressive output streams live via
     # Write-GenAIOutput and their inline Read-GenAIPrompt prompts render in place.
@@ -74,9 +71,8 @@
     $script:genAIVimEnabled = (Test-GenAITruthy -Value $env:POWERGENAI_VIMODE)   # /vimode toggles it
 
     # Session state - initialized BEFORE the TUI loop so the TUI (which reads genAIInputHistory /
-    # genAIHistoryFile and runs turns against genAIActiveModel / genAIStreamEnabled) and the classic
-    # REPL share ONE initialization. Falling through TUI -> /classic then keeps the same live state
-    # (conversation, model, stream toggle, input history) instead of resetting it.
+    # genAIHistoryFile and runs turns against genAIActiveModel / genAIStreamEnabled) starts from one
+    # consistent initialization.
     $script:genAIChatHistory = @()
     # Session input-line history for Up/Down recall; persisted across sessions when -PersistHistory.
     if ($PersistHistory) {
@@ -106,7 +102,7 @@
     # 'default'. POWERGENAI_NO_PICKER forces silent auto-resume. Headless already returned above.
     $script:genAIActiveSession = $null
     $sessList = @(Get-GenAISessionList)
-    $showPicker = ($tuiMode -ne 'Classic' -and [string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_PICKER) -and $sessList.Count -gt 0)
+    $showPicker = ([string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_PICKER) -and $sessList.Count -gt 0)
     if ($showPicker) {
         $choice = Show-GenAISessionPicker
         switch ([string]$choice.Action) {
@@ -129,122 +125,16 @@
         Switch-GenAISessionTo -Session $def
     }
 
-    if ($tuiMode -ne 'Classic') {
-        $script:genAITuiMode = $tuiMode
-        $finished = Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens $MaxHistoryTokens
-        if ($finished) { Save-GenAIActiveSession; Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray; return }
-        # $false = user chose /classic (or TUI failed late): fall through to the classic loop with the
-        # same live session state already initialized above.
-        Write-Host "• Switching to classic line mode." -ForegroundColor DarkGray
+    $script:genAITuiMode = $tuiMode
+    $finished = Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens $MaxHistoryTokens
+    if ($finished) {
+        Save-GenAIActiveSession
+        Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray
+        return
     }
-
-    while ($true) {
-        $width = 80
-        try { if ($Host.UI.RawUI.WindowSize.Width -gt 0) { $width = $Host.UI.RawUI.WindowSize.Width } } catch { $width = 80 }
-        $sep = "-" * $width
-        
-        Write-Host $sep -ForegroundColor DarkGray
-        Write-Host "  /help or ?    •    Tab completes /commands    •    !<cmd> runs PowerShell" -ForegroundColor DarkGray
-        Write-Host $sep -ForegroundColor DarkGray
-        
-        $userInput = Read-GenAILine -Prompt ">" -History $script:genAIInputHistory
-        if ([string]::IsNullOrWhiteSpace($userInput)) { continue }
-        if ($script:genAIInputHistory.Count -eq 0 -or $script:genAIInputHistory[-1] -ne $userInput) {
-            $script:genAIInputHistory += $userInput
-            if ($PersistHistory -and $script:genAIHistoryFile) {
-                Save-GenAIInputHistory -Path $script:genAIHistoryFile -History $script:genAIInputHistory -Max 500
-            }
-        }
-
-        # --- MEMORY SHORTCUT (# prefix remembers the rest of the line as standing context) ---
-        if ($userInput.StartsWith("#")) {
-            $note = $userInput.Substring(1).Trim()
-            if ($note) { Set-GenAIContext -ContextDescription $note }
-            else { Write-Host "`n• Nothing after #; usage: # <note to remember>`n" -ForegroundColor Yellow }
-            continue
-        }
-
-        # --- NATIVE POWERSHELL (! prefix runs a local command, never the AI) ---
-        if ($userInput.StartsWith("!")) {
-            Invoke-GenAINativeCommand -CommandLine $userInput.Substring(1) -WorkingDirectory $script:genAISessionWorkingDir | Out-Host
-            continue
-        }
-
-        # --- COMMAND DISPATCHER ---
-        if ($userInput.StartsWith("/") -or $userInput -eq "?") {
-            $parts = $userInput -split " ", 2
-            $cmdName = $parts[0].Replace("/","").Replace("?","help").ToLower()
-            $cmdArgs = if ($parts.Length -gt 1) { $parts[1] } else { "" }
-
-            if ($cmdName -match "^(exit|quit)$") {
-                Write-Host "`nEnding session. Goodbye!`n" -ForegroundColor DarkGray
-                break
-            }
-
-            if ($cmdName -eq "help") {
-                Write-Host "`nAvailable commands  (Tab completes /commands):" -ForegroundColor Yellow
-                Write-Host ("  /help, ?".PadRight(17) + ": Show this help") -ForegroundColor Gray
-                Write-Host ("  /exit, /quit".PadRight(17) + ": Exit the chat session") -ForegroundColor Gray
-                Write-Host ("  !<cmd>".PadRight(17) + ": Run a native PowerShell command (also /run)") -ForegroundColor Gray
-                foreach ($key in $script:GenAISlashCommands.Keys | Sort-Object) {
-                    $info = $script:GenAISlashCommands[$key]
-                    if ($info.Deprecated) { continue }
-                    $tag  = if ($info.Type -eq "Prompt") { "[AI]" } else { "[cmd]" }
-                    Write-Host ("  /$key".PadRight(17) + ": " + $info.Description + " " + $tag) -ForegroundColor Gray
-                }
-                Write-Host ""
-                Write-Host "  [AI] sends a generated prompt to the model;  [cmd] runs locally." -ForegroundColor DarkGray
-                Write-Host ""
-                continue
-            }
-
-            if ($script:GenAISlashCommands.ContainsKey($cmdName)) {
-                $cmdInfo = $script:GenAISlashCommands[$cmdName]
-                try {
-                    if ($cmdInfo.Type -eq "Prompt") {
-                        # Prompt commands return a string; feed it into the AI stream below.
-                        # An empty return means the command opted out (e.g. /retry with nothing to retry).
-                        $userInput = & $cmdInfo.Action $cmdArgs
-                        if ([string]::IsNullOrWhiteSpace($userInput)) { continue }
-                        Write-Host "`n• Processing /$cmdName and sending to AI..." -ForegroundColor Cyan
-                    } else {
-                        # Action commands run for display/side effects. Pipe to Out-Host so
-                        # pipeline output (e.g. /models' Format-Table) reaches the screen instead
-                        # of being captured and discarded by the dispatcher.
-                        & $cmdInfo.Action $cmdArgs | Out-Host
-                        continue
-                    }
-                } catch {
-                    Write-Error "Command failed: $_"
-                    continue
-                }
-            } else {
-                Write-Host "`nUnknown command: /$cmdName. Type /help`n" -ForegroundColor Red
-                continue
-            }
-        }
-
-        # --- AI PROCESSING (For standard text OR "Prompt" type commands) ---
-        Write-Host "• " -ForegroundColor White -NoNewline
-        $aiTheme = if ($script:genAIActiveTheme) { $script:genAIActiveTheme } else { Resolve-GenAITheme -Name 'default' }
-        $aiText = Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine {
-            param($Text, $Color, $Segments)
-            if ($Segments) {
-                foreach ($seg in @($Segments)) { Write-Host -NoNewline ([string]$seg.Text) -ForegroundColor (Get-GenAIThemeConsoleColor -Theme $aiTheme -Role ([string]$seg.Color)) }
-                Write-Host ''
-            } else {
-                Write-Host $Text -ForegroundColor (Get-GenAIThemeConsoleColor -Theme $aiTheme -Role ([string]$Color))
-            }
-        }
-        if ($null -ne $aiText -and $script:genAIShowTokens) {
-            $usageLine = Format-GenAITokenUsage -Usage $script:genAILastUsage
-            if ($usageLine) { Write-Host ("  " + $usageLine) -ForegroundColor DarkGray }
-        }
-        Save-GenAIActiveSession   # crash-safety: persist after each turn
-    }
-
-    # Persist the active session on a normal classic exit (/exit, /quit). No-op when no session.
+    # $false = the TUI failed to start/run; persist what we have and show the headless guidance.
     Save-GenAIActiveSession
+    Show-GenAITuiUnavailableNotice
 }
 
 function Resolve-GenAITuiMode {
@@ -325,10 +215,6 @@ Register-GenAISlashCommand -Name 'tokens' -Description 'Toggle showing token usa
     $script:genAIShowTokens = -not $script:genAIShowTokens
     $state = if ($script:genAIShowTokens) { 'ON' } else { 'OFF' }
     Write-Host ("`n• Token usage display is now " + $state + ".`n") -ForegroundColor Cyan
-}
-
-Register-GenAISlashCommand -Name 'classic' -Description 'Drop to the classic line-mode REPL (deprecated; TUI sessions only)' -Type 'Action' -Action {
-    Write-Host "`n• Classic mode is deprecated and will be removed in a future version.`n" -ForegroundColor DarkGray
 }
 
 Register-GenAISlashCommand -Name 'copy' -Description 'Copy the last AI reply to the clipboard' -Type 'Action' -Action {
