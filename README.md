@@ -112,7 +112,7 @@ models per-session with `/model <id>`.
 
 Type a message to chat; the reply streams in. Type `/help` (or `?`) for the command list.
 Prefix a line with **`!`** to run native PowerShell, or **`#`** to remember the rest of the line as
-standing context. End a line with **`\`** to continue it on the next line. **Up/Down** recalls input
+standing context. **Up/Down** recalls input
 history (persisted across sessions); **Ctrl+R** reverse-searches it; **Tab** completes `/commands`.
 
 Typing **`/`** opens a live command dropdown, and typing **`@`** opens a file-path dropdown
