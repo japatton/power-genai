@@ -250,9 +250,9 @@
 function Resolve-GenAITuiMode {
     <#
     .SYNOPSIS
-        Pure decision: the interactive UI mode ('Full' | 'Safe' | 'Classic') from explicit inputs.
+        Pure decision: the interactive UI mode ('Full' | 'Safe' | 'Unsupported') from explicit inputs.
     .DESCRIPTION
-        Hard Classic conditions (no color / redirected / no RawUI / native type unavailable) win first;
+        Hard Unsupported conditions (no color / redirected / no RawUI / native type unavailable) win first;
         then POWERGENAI_FORCE_TUI -> Full; then pwsh 7.6.x -> Safe (no alt-screen, to dodge the known
         ConPTY-skew TUI crash); else Full. Pure: same inputs -> same output.
     .NOTES
@@ -263,7 +263,7 @@ function Resolve-GenAITuiMode {
         [bool]$NoColor, [bool]$Redirected, [bool]$HasRawUI, [bool]$NativeOk, [bool]$ForceTui,
         [version]$PSVersion
     )
-    if ($NoColor -or $Redirected -or -not $HasRawUI -or -not $NativeOk) { return 'Classic' }
+    if ($NoColor -or $Redirected -or -not $HasRawUI -or -not $NativeOk) { return 'Unsupported' }
     if ($ForceTui) { return 'Full' }
     if ($PSVersion.Major -eq 7 -and $PSVersion.Minor -eq 6) { return 'Safe' }
     return 'Full'
@@ -272,12 +272,12 @@ function Resolve-GenAITuiMode {
 function Get-GenAITuiMode {
     <#
     .SYNOPSIS
-        Resolves the interactive UI mode ('Full' | 'Safe' | 'Classic') for this host.
+        Resolves the interactive UI mode ('Full' | 'Safe' | 'Unsupported') for this host.
     .DESCRIPTION
         Gathers the real host inputs (redirection, RawUI, native compile, env, pwsh version) and defers
         to Resolve-GenAITuiMode. Order matters: redirected/non-interactive hosts short-circuit BEFORE the
         native layer is touched. On 7.6.x defaults to Safe (no alt-screen); POWERGENAI_FORCE_TUI forces
-        Full; POWERGENAI_NOCOLOR forces Classic.
+        Full; POWERGENAI_NOCOLOR forces Unsupported.
     .NOTES
         PowerShell 7.6+. Lives in Start-GenAIChat.ps1 (REPL-owned policy helper). The gather is
         CI-untested (real console); the decision (Resolve-GenAITuiMode) is pure and unit-tested.
@@ -297,14 +297,14 @@ function Get-GenAITuiMode {
             -PSVersion $PSVersionTable.PSVersion)
     } catch {
         Write-Verbose "TUI mode probe failed: $_"
-        return 'Classic'
+        return 'Unsupported'
     }
 }
 
 function Test-GenAITuiSupported {
     <#
     .SYNOPSIS
-        Reports whether ANY full-screen TUI mode can run on this host (i.e. the mode is not Classic).
+        Reports whether ANY full-screen TUI mode can run on this host (i.e. the mode is not Unsupported).
     .EXAMPLE
         if (Test-GenAITuiSupported) { '<tui>' } else { '<classic>' }
     .NOTES
@@ -312,7 +312,7 @@ function Test-GenAITuiSupported {
     #>
     [CmdletBinding()]
     param()
-    return ((Get-GenAITuiMode) -ne 'Classic')
+    return ((Get-GenAITuiMode) -ne 'Unsupported')
 }
 
 Register-GenAISlashCommand -Name 'stream' -Description 'Toggle streaming responses on/off' -Type 'Action' -Action {
