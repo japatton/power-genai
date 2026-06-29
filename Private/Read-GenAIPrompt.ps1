@@ -1,17 +1,17 @@
 function Read-GenAIPrompt {
     <#
     .SYNOPSIS
-        Prompts the human for one line of input - Read-Host in classic, an inline prompt in the TUI.
+        Prompts the human for one line of input - Read-Host when the TUI is not active, an inline prompt in the TUI.
     .DESCRIPTION
         The mode-aware replacement for Read-Host in interactive commands (e.g. /buildfeature's
-        function-name and confirm-gate prompts). Classic mode (or any state where the TUI is not
-        live) delegates to Read-Host unchanged. TUI mode repurposes the pinned input row: the
+        function-name and confirm-gate prompts). When the TUI is not live (e.g. under tests), this
+        delegates to Read-Host unchanged. TUI mode repurposes the pinned input row: the
         prompt text becomes the row label, a nested event loop accepts editor keys only
         (history recall and Tab completion are inert; scroll/selection ignored), and Enter
         returns the typed text. The previous input state and label are restored afterward and
         the main loop is asked for a full repaint. The answer is always HUMAN-typed input.
     .PARAMETER Prompt
-        The prompt text (rendered as 'text: ' in the TUI row; passed to Read-Host in classic).
+        The prompt text (rendered as 'text: ' in the TUI row; passed to Read-Host when the TUI is not active).
     .EXAMPLE
         $name = Read-GenAIPrompt -Prompt 'Enter a function name (e.g., Invoke-ServerPing)'
     .NOTES

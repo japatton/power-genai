@@ -4,8 +4,7 @@
 [Claude Code parity](./claude-code-parity.md) list. Shipped with 26 unit tests
 (`tests/Private.TuiAutocomplete.Tests.ps1`); full suite green (500), lint clean.
 
-Classic line mode still uses its existing Tab/LCP + 2nd-Tab-list behaviour (a follow-up can mirror
-the dropdown there). The notes below are the as-built design.
+The notes below are the as-built design.
 
 ## Goal
 
@@ -14,8 +13,7 @@ above the input row listing the matching slash commands with their descriptions.
 they type, the highlighted row moves with Up/Down, and **Tab** or **Enter** accepts the highlight.
 **Esc** dismisses it. This mirrors the Claude Code CLI command picker.
 
-Scope is the **TUI path** (the default UI). Classic line mode (`Read-GenAILine`) keeps its current
-Tab/LCP + 2nd-Tab-list behaviour for now (a follow-up can mirror the dropdown there).
+Scope is the **TUI path** — the sole interactive UI.
 
 ## Architecture fit
 
@@ -130,7 +128,5 @@ The only untested surface is the existing thin native/render layer, which doesn'
 1. **Trigger position** — only when `/` is the first char (command picker), or also mid-line? Claude
    Code is start-of-line for commands. Recommend start-of-line only (matches the existing regex).
 2. **Wrap vs clamp** on Up/Down at the ends — recommend clamp (less surprising).
-3. **Classic mode** — leave as-is now, or mirror the dropdown? Recommend a follow-up; the TUI is the
-   default and highest-impact surface.
-4. **Descriptions width** — truncate to fit `Width`; align the description column or keep it simple
+3. **Descriptions width** — truncate to fit `Width`; align the description column or keep it simple
    two-space-separated? Recommend aligned column for the Claude Code look.

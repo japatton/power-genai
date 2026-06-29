@@ -3,10 +3,11 @@ function Step-GenAILineEditor {
     .SYNOPSIS
         Pure state-transition for the interactive line editor: applies one keystroke to the line state.
     .DESCRIPTION
-        The testable core of Read-GenAILine. Given the current editor state, a key (virtual-key code
-        plus character), the session input history, and the registered command names, it returns the
-        NEXT state plus an Action ('Continue', 'Submit', or 'ListMatches') and, for 'ListMatches', the
-        sorted candidate Matches. No console I/O - Read-GenAILine renders the returned state.
+        The testable core shared by the TUI input row. Given the current editor state, a key
+        (virtual-key code plus character), the session input history, and the registered command
+        names, it returns the NEXT state plus an Action ('Continue', 'Submit', or 'ListMatches')
+        and, for 'ListMatches', the sorted candidate Matches. No console I/O - the caller renders
+        the returned state.
 
         Handled keys: printable chars (insert at cursor), Backspace/Delete, Left/Right, Home/End,
         Up/Down (input-history recall), Enter (Submit), Esc (clear line), Tab (slash-command
