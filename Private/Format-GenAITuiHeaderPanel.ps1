@@ -43,6 +43,14 @@ function Format-GenAITuiHeaderPanel {
 
     $e = [char]27
     $W = [Math]::Max(8, $Width)
+    $panelBg = [string]$ColorMap['panel-bg']
+    $applyBg = {
+        param($rs)
+        if (-not [string]::IsNullOrEmpty($panelBg)) {
+            for ($i = 0; $i -lt $rs.Count; $i++) { $rs[$i] = Add-GenAITuiPanelBackground -Row $rs[$i] -BgCode $panelBg }
+        }
+        $rs.ToArray()
+    }
     $wrap = { param([string]$role, [string]$t)
         $c = $ColorMap[$role]; if (-not $c) { $c = 37 }
         "$e[" + $c + 'm' + $t + "$e[0m"
@@ -68,7 +76,7 @@ function Format-GenAITuiHeaderPanel {
         $title = if ($clock) { $wordmark + '   ' + $clock } else { $wordmark }
         $rows.Add((& $wrap 'header-title' (& $padPlain ('  ' + $title))))
         while ($rows.Count -lt 5) { $rows.Add((& $wrap 'header-meta' (& $padPlain ''))) }
-        return $rows.ToArray()
+        return (& $applyBg $rows)
     }
 
     # Wordmark: gradient when both endpoints supplied, else solid header-title.
@@ -148,5 +156,5 @@ function Format-GenAITuiHeaderPanel {
     # Row 4: outer bottom border
     $rows.Add((& $render @(@{ R = 'separator'; T = ('└' + ('─' * ($W - 2)) + '┘') })))
 
-    return $rows.ToArray()
+    return (& $applyBg $rows)
 }

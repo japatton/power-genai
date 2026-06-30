@@ -25,6 +25,7 @@ function Get-GenAITuiFrame {
     $viewH = $H - (Get-GenAITuiHeaderHeight) - 2
 
     $colorMap = if ($State.ColorMap) { $State.ColorMap } else { Get-GenAIThemeColorMap -Theme (Resolve-GenAITheme -Name 'default') -TrueColor:$false }
+    $panelBg = [string]$colorMap['panel-bg']
     $padRow = { param([string]$t) if ($t.Length -gt $W) { $t.Substring(0, $W) } else { $t.PadRight($W) } }
     $colorRow = { param([string]$plain, [string]$color)
         $code = $colorMap[$color]; if (-not $code) { $code = 37 }
@@ -47,6 +48,10 @@ function Get-GenAITuiFrame {
         if (-not $split) { return $contentColored }
         $side = $sideRows[$v]
         $sideColored = if ([bool]$side.Inverse) { "$e[7m" + [string]$side.Text + "$e[0m" } else { & $colorRow ([string]$side.Text) ([string]$side.Color) }
+        # Tint the sidebar panel (not the chat content, the separator, or focused inverse rows).
+        if (-not [string]::IsNullOrEmpty($panelBg) -and -not [bool]$side.Inverse) {
+            $sideColored = Add-GenAITuiPanelBackground -Row $sideColored -BgCode $panelBg
+        }
         return $contentColored + $sepColored + $sideColored
     }
 

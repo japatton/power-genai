@@ -24,6 +24,7 @@ function Get-GenAIThemeRegistry {
             'user-echo' = @(128,128,128); 'notice-info' = @(0,255,255); 'notice-warn' = @(255,255,0)
             'notice-error' = @(255,0,0); 'notice-dim' = @(128,128,128)
             'gradient-from' = @(59,194,212); 'gradient-to' = @(212,59,180)
+            'panel-bg' = @(14,59,59)
         }
     }
     $mono = @{
@@ -36,6 +37,7 @@ function Get-GenAIThemeRegistry {
             'separator' = @(128,128,128); 'status' = @(128,128,128); 'input' = @(255,255,255)
             'user-echo' = @(128,128,128); 'notice-info' = @(192,192,192); 'notice-warn' = @(192,192,192)
             'notice-error' = @(255,255,255); 'notice-dim' = @(128,128,128)
+            'panel-bg' = @(0,0,0)
         }
     }
     $hc = @{
@@ -48,6 +50,7 @@ function Get-GenAIThemeRegistry {
             'status' = @(192,192,192); 'input' = @(255,255,255); 'user-echo' = @(192,192,192)
             'notice-info' = @(0,255,255); 'notice-warn' = @(255,255,0); 'notice-error' = @(255,0,0)
             'notice-dim' = @(192,192,192)
+            'panel-bg' = @(0,0,0)
         }
     }
     $nord = @{

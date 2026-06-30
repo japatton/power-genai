@@ -29,12 +29,16 @@ function Get-GenAIThemeColorMap {
     }
     foreach ($role in $Theme.Roles.Keys) {
         $rgb = @($Theme.Roles[$role]); $key = ($rgb -join ',')
+        $isBg = ([string]$role).EndsWith('-bg')   # *-bg roles emit a BACKGROUND SGR (fg + 10 / 48;2)
         if ($canon.ContainsKey($key)) {
-            $map[[string]$role] = [string]$canon[$key]
+            $code = [int]$canon[$key]
+            $map[[string]$role] = if ($isBg) { [string]($code + 10) } else { [string]$code }
         } elseif ($TrueColor) {
-            $map[[string]$role] = '38;2;' + [int]$rgb[0] + ';' + [int]$rgb[1] + ';' + [int]$rgb[2]
+            $lead = if ($isBg) { '48;2;' } else { '38;2;' }
+            $map[[string]$role] = $lead + [int]$rgb[0] + ';' + [int]$rgb[1] + ';' + [int]$rgb[2]
         } else {
-            $map[[string]$role] = [string]([int](ConvertTo-GenAINearest16 -Rgb $rgb).Sgr)
+            $n16 = [int](ConvertTo-GenAINearest16 -Rgb $rgb).Sgr
+            $map[[string]$role] = if ($isBg) { [string]($n16 + 10) } else { [string]$n16 }
         }
     }
     $map

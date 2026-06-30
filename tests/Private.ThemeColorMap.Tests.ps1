@@ -32,4 +32,28 @@ Describe 'Get-GenAIThemeColorMap' {
             $m['notice-error'] | Should -Be '91'
         }
     }
+    It 'emits a 48;2 background for a non-canonical -bg role on truecolor' {
+        InModuleScope PowerGenAI {
+            $t = @{ Roles = @{ 'panel-bg' = @(14,59,59) } }
+            (Get-GenAIThemeColorMap -Theme $t -TrueColor)['panel-bg'] | Should -Be '48;2;14;59;59'
+        }
+    }
+    It 'derives a 4-bit background (canonical fg + 10) for a canonical -bg role' {
+        InModuleScope PowerGenAI {
+            $t = @{ Roles = @{ 'panel-bg' = @(0,255,255) } }   # Cyan, fg 96
+            (Get-GenAIThemeColorMap -Theme $t -TrueColor)['panel-bg'] | Should -Be '106'
+        }
+    }
+    It 'degrades a non-canonical -bg role to nearest-16 background (fg + 10) when not truecolor' {
+        InModuleScope PowerGenAI {
+            $t = @{ Roles = @{ 'panel-bg' = @(14,59,59) } }   # nearest-16 Black (30)
+            (Get-GenAIThemeColorMap -Theme $t -TrueColor:$false)['panel-bg'] | Should -Be '40'
+        }
+    }
+    It 'still emits a foreground SGR for a non -bg role' {
+        InModuleScope PowerGenAI {
+            $t = @{ Roles = @{ 'code' = @(14,59,59) } }
+            (Get-GenAIThemeColorMap -Theme $t -TrueColor)['code'] | Should -Be '38;2;14;59;59'
+        }
+    }
 }

@@ -79,4 +79,20 @@ Describe 'Format-GenAITuiHeaderPanel' {
             foreach ($r in $rows) { ($r -replace "$e\[[0-9;]*m", '').Length | Should -Be 40 }
         }
     }
+    It 'tints every row with the panel background when panel-bg is in the color map' {
+        InModuleScope PowerGenAI {
+            $e = [char]27
+            $cm = $script:cm.Clone(); $cm['panel-bg'] = '48;2;14;59;59'
+            $rows = @(Format-GenAITuiHeaderPanel -Header $script:hp -Width 70 -ColorMap $cm -LogoCols 10)
+            foreach ($r in $rows) { $r | Should -Match ([regex]::Escape("$e[48;2;14;59;59m")) }
+            $rows[0] | Should -Match ([regex]::Escape("$e[96m") + 'PowerGenAI')   # fg preserved
+            ($rows[0] -replace "$e\[[0-9;]*m", '').Length | Should -Be 70          # width preserved
+        }
+    }
+    It 'adds no background when the color map has no panel-bg (regression guard)' {
+        InModuleScope PowerGenAI {
+            $rows = @(Format-GenAITuiHeaderPanel -Header $script:hp -Width 70 -ColorMap $script:cm -LogoCols 10)
+            foreach ($r in $rows) { $r | Should -Not -Match '48;2;' }
+        }
+    }
 }

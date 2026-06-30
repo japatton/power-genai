@@ -32,4 +32,21 @@ Describe 'Get-GenAIThemeRegistry' {
             $def.Roles['code']    | Should -Be @(0,255,255)
         }
     }
+    It 'default defines panel-bg as deep teal' {
+        InModuleScope PowerGenAI {
+            (Get-GenAIThemeRegistry)['default'].Roles['panel-bg'] | Should -Be @(14,59,59)
+        }
+    }
+    It 'mono and high-contrast define a neutral (black) panel-bg' {
+        InModuleScope PowerGenAI {
+            (Get-GenAIThemeRegistry)['mono'].Roles['panel-bg'] | Should -Be @(0,0,0)
+            (Get-GenAIThemeRegistry)['high-contrast'].Roles['panel-bg'] | Should -Be @(0,0,0)
+        }
+    }
+    It 'nord and solarized-dark inherit panel-bg from default' {
+        InModuleScope PowerGenAI {
+            (Resolve-GenAITheme -Name 'nord').Roles['panel-bg'] | Should -Be @(14,59,59)
+            (Resolve-GenAITheme -Name 'solarized-dark').Roles['panel-bg'] | Should -Be @(14,59,59)
+        }
+    }
 }
