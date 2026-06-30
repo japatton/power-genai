@@ -313,6 +313,26 @@ Describe 'Get-GenAITuiFrame session sidebar' {
             ($a.Rows -join "`n") | Should -Be ($b.Rows -join "`n")
         }
     }
+    It 'tints the sidebar cells with panel-bg but not the chat content half' {
+        InModuleScope PowerGenAI {
+            $script:sf.ColorMap = @{ 'header-title'='96'; 'header-meta'='90'; 'separator'='90'; 'text'='37'; 'notice-dim'='90'; 'status'='90'; 'input'='37'; 'panel-bg'='48;2;14;59;59' }
+            $f = Get-GenAITuiFrame -State $script:sf
+            $sep = [char]0x2502
+            foreach ($r in $f.Rows[5..9]) {
+                $idx = $r.IndexOf($sep)
+                $idx | Should -BeGreaterThan -1
+                $r.Substring(0, $idx)  | Should -Not -Match '48;2;14;59;59'   # content half untinted
+                $r.Substring($idx)     | Should -Match '48;2;14;59;59'         # sidebar half tinted
+            }
+        }
+    }
+    It 'leaves the sidebar untinted when the color map has no panel-bg' {
+        InModuleScope PowerGenAI {
+            $script:sf.ColorMap = @{ 'header-title'='96'; 'header-meta'='90'; 'separator'='90'; 'text'='37'; 'notice-dim'='90'; 'status'='90'; 'input'='37' }
+            $f = Get-GenAITuiFrame -State $script:sf
+            ($f.Rows -join "`n") | Should -Not -Match '48;2;'
+        }
+    }
 }
 
 Describe 'Get-GenAITuiFrame battery span' {
