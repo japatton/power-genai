@@ -18,6 +18,7 @@ function Add-GenAITaskAuditRecord {
         [string]$Root
     )
     try {
+        $ErrorActionPreference = 'Stop'
         if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-GenAITaskPath }
         $safe = ConvertTo-GenAITaskSafeName -Name $Name
         $dir = Join-Path $Root $safe
