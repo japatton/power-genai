@@ -22,6 +22,7 @@ function New-GenAITaskRecord {
     .NOTES
         PowerShell 7.6+. Private (not exported). Pure.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pure record builder; returns a hashtable, changes no state.')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$Name,

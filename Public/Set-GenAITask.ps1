@@ -37,7 +37,7 @@ function Set-GenAITask {
             return
         }
         'new' {
-            $name = ($rest -split '\s+', 2)[0].Trim('"')
+            $name = $rest.Trim('"')
             if ([string]::IsNullOrWhiteSpace($name)) { Write-Host "`n• Usage: /task new <name>`n" -ForegroundColor Yellow; return }
             if (Import-GenAITask -Name $name) { Write-Host ("`n• A task named '" + $name + "' already exists. Use /task switch " + $name + ".`n") -ForegroundColor Yellow; return }
             $goal = (Read-GenAIPrompt -Prompt 'Goal for this task').Trim()
@@ -126,9 +126,10 @@ function Switch-GenAITaskTo {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Sets in-memory active-task state.')]
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][hashtable]$Task)
-    $Task.LastUsed = (Get-Date).ToString('o')
-    $script:genAITaskActive = $Task
-    Save-GenAITask -Task $Task
+    $now = (Get-Date).ToString('o')
+    $snap = Set-GenAITaskState -Task $Task -Now $now
+    $script:genAITaskActive = $snap
+    Save-GenAITask -Task $snap
 }
 
 Register-GenAISlashCommand -Name 'task' -Description 'Manage orchestrator tasks (/task list|new|switch|show|pause|resume|done|abandon|rm)' -Type 'Action' -Action {
