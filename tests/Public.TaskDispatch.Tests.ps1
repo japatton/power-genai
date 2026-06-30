@@ -1,0 +1,68 @@
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
+    Import-PowerGenAIForTest
+}
+Describe 'Set-GenAITask (/task)' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:taskRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAITaskPath { $script:taskRoot }
+            Mock Write-Host { }
+            $script:genAITaskActive = $null
+            $script:genAISessionWorkingDir = $TestDrive
+            $script:genAIActiveModel = 'test-model'
+        }
+    }
+    It 'new creates, selects, and persists a task (prompting for goal/dir/verify)' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new()
+            $script:pq.Enqueue('build a /foo command')   # goal
+            $script:pq.Enqueue('')                        # working dir -> default
+            $script:pq.Enqueue('./build.ps1 -Task Test')  # verify command
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+
+            Set-GenAITask -CommandInput 'new mytask'
+
+            $script:genAITaskActive | Should -Not -BeNullOrEmpty
+            $script:genAITaskActive.Name | Should -Be 'mytask'
+            $script:genAITaskActive.Goal | Should -Be 'build a /foo command'
+            $script:genAITaskActive.VerifyCommand | Should -Be './build.ps1 -Task Test'
+            $script:genAITaskActive.Status | Should -Be 'active'
+            (Import-GenAITask -Name 'mytask' -Root $script:taskRoot) | Should -Not -BeNullOrEmpty
+        }
+    }
+    It 'switch activates an existing task' {
+        InModuleScope PowerGenAI {
+            Save-GenAITask -Root $script:taskRoot -Task (New-GenAITaskRecord -Name 'other' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00')
+            Set-GenAITask -CommandInput 'switch other'
+            $script:genAITaskActive.Name | Should -Be 'other'
+        }
+    }
+    It 'pause sets the active task status to paused and persists it' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new t1'
+            Set-GenAITask -CommandInput 'pause'
+            $script:genAITaskActive.Status | Should -Be 'paused'
+            (Import-GenAITask -Name 't1' -Root $script:taskRoot).Status | Should -Be 'paused'
+        }
+    }
+    It 'rm deletes a task after confirmation' {
+        InModuleScope PowerGenAI {
+            Save-GenAITask -Root $script:taskRoot -Task (New-GenAITaskRecord -Name 'gone' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00')
+            Mock Read-GenAIPrompt { 'y' }
+            Set-GenAITask -CommandInput 'rm gone'
+            (Import-GenAITask -Name 'gone' -Root $script:taskRoot) | Should -BeNullOrEmpty
+        }
+    }
+    It 'switch to an unknown task does not change the active task' {
+        InModuleScope PowerGenAI {
+            Set-GenAITask -CommandInput 'switch missing'
+            $script:genAITaskActive | Should -BeNullOrEmpty
+        }
+    }
+    It 'registers the /task command' {
+        InModuleScope PowerGenAI { $script:GenAISlashCommands.ContainsKey('task') | Should -BeTrue }
+    }
+}
