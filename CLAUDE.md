@@ -99,6 +99,11 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `POWERGENAI_NO_PICKER` opt-out) round out the epic. Old conversation saves are **migrated into
   sessions at startup** (`Invoke-GenAIConversationMigration`, idempotent — renames
   `conversations\`->`conversations.migrated\`).
+- Tasks (orchestrator **sub-project 1**): `/task new|list|show|switch|pause|resume|done|abandon|rm`
+  over the `%APPDATA%\PowerGenAI\Tasks\<safe-name>\task.json` registry (+ append-only
+  `task-audit.jsonl`) — a durable, resumable Task model (goal + working dir + verify command +
+  ordered steps + status; model/role/provider). Pure data/CRUD — **no AI, no execution**; the verify
+  command is **stored, not run**. Active-first then LastUsed-desc listing, mirroring the session store.
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a
