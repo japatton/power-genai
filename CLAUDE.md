@@ -51,7 +51,9 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   response_format probe, $env:GENAI_FAST_MODEL critique model, advisory fast-model review,
   STARK error classifier, overwrite diff).
   Themes (semantic-role color model): colorizers/chrome/banner emit a ROLE (`heading`, `code`,
-  `glyph-ok`, `header-title`, `notice-warn`, ...) and the active theme maps role->RGB.
+  `glyph-ok`, `header-title`, `notice-warn`, `panel-bg`, ...) and the active theme maps role->RGB;
+  the TUI header panel + session sidebar render a deep-teal `panel-bg` background (truecolor,
+  degrading to neutral on non-truecolor).
   `Get-GenAIThemeRegistry` (built-in themes default/mono/high-contrast/nord/solarized-dark) +
   `Resolve-GenAITheme` (name -> theme, missing roles inherit from default) + `Get-GenAIThemeColorMap`
   (role -> SGR string; truecolor 24-bit when capable, else `ConvertTo-GenAINearest16`) +
