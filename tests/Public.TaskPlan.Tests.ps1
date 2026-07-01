@@ -30,6 +30,9 @@ Describe 'Set-GenAITask plan' {
             $saved = Import-GenAITask -Name 'plantask' -Root $script:taskRoot
             @($saved.Steps).Count | Should -Be 2
             $saved.Steps[1].Description | Should -Be 'step two'
+            $script:genAITaskActive.Steps[1].Status | Should -Be 'pending'
+            $auditLog = Join-Path (Join-Path $script:taskRoot 'plantask') 'task-audit.jsonl'
+            (Get-Content -LiteralPath $auditLog -Raw) | Should -Match 'planned'
         }
     }
     It 'cancels without writing steps when not approved' {
@@ -45,6 +48,17 @@ Describe 'Set-GenAITask plan' {
             Mock Read-GenAIPrompt { 'y' }
             Set-GenAITask -CommandInput 'plan'
             Should -Invoke Invoke-GenAIBuildCall -Times 0 -Exactly
+        }
+    }
+    It 'does nothing when the active task has no goal' {
+        InModuleScope PowerGenAI {
+            Mock Read-GenAIPrompt { 'y' }
+            $t = New-GenAITaskRecord -Name 'nogoal' -Goal 'placeholder' -WorkingDir $TestDrive -Now '2026-07-01T09:00:00'
+            $t.Goal = ''
+            $script:genAITaskActive = $t
+            Set-GenAITask -CommandInput 'plan'
+            Should -Invoke Invoke-GenAIBuildCall -Times 0 -Exactly
+            @($script:genAITaskActive.Steps).Count | Should -Be 0
         }
     }
 }
