@@ -109,7 +109,7 @@ function Set-GenAITask {
             return
         }
         'plan' { Invoke-GenAITaskPlan; return }
-        default { Write-Host ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|switch|show|pause|resume|done|abandon|rm]`n") -ForegroundColor Yellow; return }
+        default { Write-Host ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|plan|switch|show|pause|resume|done|abandon|rm]`n") -ForegroundColor Yellow; return }
     }
 }
 
@@ -156,6 +156,11 @@ function Invoke-GenAITaskPlan {
     if (@($active.Steps).Count -gt 0) {
         $ow = (Read-GenAIPrompt -Prompt ("Task '" + [string]$active.Name + "' already has " + @($active.Steps).Count + " step(s). Replace them? (y/N)")).Trim()
         if ($ow -notmatch '^(y|yes)$') { Write-Host "`n• Keeping the existing plan.`n" -ForegroundColor DarkGray; return }
+    }
+
+    if (-not (Test-Path -LiteralPath ([string]$active.WorkingDir) -PathType Container)) {
+        Write-Host ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -ForegroundColor Yellow
+        return
     }
 
     $tree = @(Get-GenAIGitWorkingFile -RepoPath ([string]$active.WorkingDir))
@@ -211,7 +216,7 @@ function Invoke-GenAITaskPlan {
     }
 }
 
-Register-GenAISlashCommand -Name 'task' -Description 'Manage orchestrator tasks (/task list|new|switch|show|pause|resume|done|abandon|rm)' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name 'task' -Description 'Manage orchestrator tasks (/task list|new|plan|switch|show|pause|resume|done|abandon|rm)' -Type 'Action' -Action {
     param($CommandInput)
     Set-GenAITask -CommandInput $CommandInput
 }

@@ -102,8 +102,9 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
 - Tasks (orchestrator **sub-project 1**): `/task new|plan|list|show|switch|pause|resume|done|abandon|rm`
   over the `%APPDATA%\PowerGenAI\Tasks\<safe-name>\task.json` registry (+ append-only
   `task-audit.jsonl`) — a durable, resumable Task model (goal + working dir + verify command +
-  ordered steps + status; model/role/provider). Pure data/CRUD — **no AI, no execution**; the verify
-  command is **stored, not run**. Active-first then LastUsed-desc listing, mirroring the session store.
+  ordered steps + status; model/role/provider). Pure data/CRUD — **no code execution**; the verify
+  command is **stored, not run** — only /task plan calls the model (to propose steps), never runs
+  anything. Active-first then LastUsed-desc listing, mirroring the session store.
   `/task plan` asks the model (via the provider choke point) to decompose the active task's goal (+
   repo tree) into an ordered step list you approve/regenerate/cancel, written to the task's `Steps` —
   **generates plan text, executes nothing** (orchestrator **sub-project 2**).
