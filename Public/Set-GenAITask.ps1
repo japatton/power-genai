@@ -3,10 +3,10 @@ function Set-GenAITask {
     .SYNOPSIS
         Creates and manages orchestrator tasks (the /task command).
     .DESCRIPTION
-        Subcommands: (none)/list, new <name>, show [name], switch <name>, pause, resume, done, abandon,
-        rm <name>. Tasks persist under %APPDATA%\PowerGenAI\Tasks and bind a goal + working dir + verify
-        command. The active task is $script:genAITaskActive. No AI and no execution here - the verify
-        command is stored only.
+        Subcommands: (none)/list, new <name>, plan, show [name], switch <name>, pause, resume, done,
+        abandon, rm <name>. Tasks persist under %APPDATA%\PowerGenAI\Tasks and bind a goal + working dir +
+        verify command. The active task is $script:genAITaskActive. Only /task plan calls the model (to
+        propose steps); nothing here executes code - the verify command is stored only.
     .PARAMETER CommandInput
         The subcommand and its arguments.
     .EXAMPLE
@@ -33,7 +33,7 @@ function Set-GenAITask {
                 $goal = [string]$t.Goal; if ($goal.Length -gt 50) { $goal = $goal.Substring(0, 47) + '...' }
                 Write-Host ("  " + $mark + ('[' + [string]$t.Status + '] ').PadRight(12) + [string]$t.Name + "   " + $goal) -ForegroundColor Gray
             }
-            Write-Host "  /task new <name> | switch <name> | show [name] | pause | resume | done | abandon | rm <name>`n" -ForegroundColor DarkGray
+            Write-Host "  /task new <name> | plan | switch <name> | show [name] | pause | resume | done | abandon | rm <name>`n" -ForegroundColor DarkGray
             return
         }
         'new' {
@@ -108,6 +108,7 @@ function Set-GenAITask {
             Write-Host ("`n• Removed task '" + $name + "'.`n") -ForegroundColor Cyan
             return
         }
+        'plan' { Invoke-GenAITaskPlan; return }
         default { Write-Host ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|switch|show|pause|resume|done|abandon|rm]`n") -ForegroundColor Yellow; return }
     }
 }
@@ -130,6 +131,84 @@ function Switch-GenAITaskTo {
     $snap = Set-GenAITaskState -Task $Task -Now $now
     $script:genAITaskActive = $snap
     Save-GenAITask -Task $snap
+}
+
+function Invoke-GenAITaskPlan {
+    <#
+    .SYNOPSIS
+        Generates, gates, and stores an ordered plan for the active task (the /task plan action).
+    .DESCRIPTION
+        Reads $script:genAITaskActive's Goal + working-dir file tree, asks the model (via the provider
+        choke point Invoke-GenAIBuildCall) for an ordered step list, shows it, and on approval writes the
+        steps into the task's Steps (all 'pending'). approve (y) / regenerate-with-feedback (r) / cancel.
+        Generates plan TEXT only - it executes nothing.
+    .EXAMPLE
+        Invoke-GenAITaskPlan
+    .NOTES
+        PowerShell 7.6+. Lives with Set-GenAITask. Model call only; no execution.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Writes a per-user task record; no code execution.')]
+    [CmdletBinding()]
+    param()
+    $active = $script:genAITaskActive
+    if (-not $active) { Write-Host "`n• No active task. /task new <name> or /task switch <name> first.`n" -ForegroundColor Yellow; return }
+    if ([string]::IsNullOrWhiteSpace([string]$active.Goal)) { Write-Host "`n• The active task has no goal to plan.`n" -ForegroundColor Yellow; return }
+    if (@($active.Steps).Count -gt 0) {
+        $ow = (Read-GenAIPrompt -Prompt ("Task '" + [string]$active.Name + "' already has " + @($active.Steps).Count + " step(s). Replace them? (y/N)")).Trim()
+        if ($ow -notmatch '^(y|yes)$') { Write-Host "`n• Keeping the existing plan.`n" -ForegroundColor DarkGray; return }
+    }
+
+    $tree = @(Get-GenAIGitWorkingFile -RepoPath ([string]$active.WorkingDir))
+    if ($tree.Count -gt 300) { $tree = $tree[0..299] }
+    $treeStr = (@($tree) -join "`n")
+    $jsonMode = [bool](Test-GenAIJsonModeSupport)
+    $model = if ([string]$active.Model) { [string]$active.Model } elseif ($script:genAIActiveModel) { [string]$script:genAIActiveModel } else { (Get-GenAIDefaultModel) }
+    $feedback = ''
+
+    while ($true) {
+        $msgs = Build-GenAITaskPlanMessages -Goal ([string]$active.Goal) -RepoTree $treeStr -JsonMode $jsonMode -Feedback $feedback
+        $spinner = $null
+        $spinRow = 0
+        if ($script:genAITuiState) { $spinRow = [int]$script:genAITuiState.Height - 1; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 }
+        $text = $null
+        try {
+            $text = Invoke-GenAIBuildCall -Messages $msgs -Model $model -Temperature 0.2 -MaxTokens 4000
+        } catch {
+            if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
+            Write-Host ("`n• Plan generation failed: " + $_.Exception.Message + "`n") -ForegroundColor Red
+            $retry = (Read-GenAIPrompt -Prompt 'Try again? (y/N)').Trim()
+            if ($retry -match '^(y|yes)$') { $feedback = ''; continue } else { return }
+        }
+        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
+
+        $steps = @(ConvertFrom-GenAITaskPlanResponse -Text ([string]$text))
+        if ($steps.Count -eq 0) {
+            Write-Host "`n• The model returned no usable steps.`n" -ForegroundColor Yellow
+            $again = (Read-GenAIPrompt -Prompt 'Regenerate? (y/N)').Trim()
+            if ($again -match '^(y|yes)$') { $feedback = ''; continue } else { return }
+        }
+
+        Write-Host ("`nProposed plan (" + $steps.Count + " step(s)):") -ForegroundColor Cyan
+        for ($i = 0; $i -lt $steps.Count; $i++) { Write-Host ("  " + ($i + 1).ToString().PadRight(3) + [string]$steps[$i]) -ForegroundColor Gray }
+        $ans = (Read-GenAIPrompt -Prompt 'Approve this plan? (y save / r regenerate / N cancel)').Trim().ToLower()
+        if ($ans -in @('y', 'yes')) {
+            $stepRecs = @()
+            for ($i = 0; $i -lt $steps.Count; $i++) { $stepRecs += @{ Index = $i; Description = [string]$steps[$i]; Status = 'pending'; Result = '' } }
+            $now = (Get-Date).ToString('o')
+            $snap = Set-GenAITaskState -Task $active -Steps $stepRecs -Now $now
+            $script:genAITaskActive = $snap
+            Save-GenAITask -Task $snap
+            Add-GenAITaskAuditRecord -Name ([string]$snap.Name) -Record @{ time = $now; event = 'planned'; user = $env:USERNAME; stepCount = $steps.Count }
+            Write-Host ("`n• Saved a " + $steps.Count + "-step plan to task '" + [string]$snap.Name + "'.`n") -ForegroundColor Cyan
+            return
+        } elseif ($ans -eq 'r') {
+            $feedback = (Read-GenAIPrompt -Prompt 'What should change?').Trim()
+            continue
+        } else {
+            Write-Host "`n• Cancelled; the plan was not saved.`n" -ForegroundColor DarkGray
+            return
+        }
+    }
 }
 
 Register-GenAISlashCommand -Name 'task' -Description 'Manage orchestrator tasks (/task list|new|switch|show|pause|resume|done|abandon|rm)' -Type 'Action' -Action {
