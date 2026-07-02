@@ -52,7 +52,6 @@ function Set-GenAITask {
             $role = [string]$(if ($script:genAIActiveRole) { $script:genAIActiveRole.Name })
             $prov = [string]$(if ($script:genAIProvider) { $script:genAIProvider.Name })
             $rec = New-GenAITaskRecord -Name $name -Goal $goal -WorkingDir ((Resolve-Path -LiteralPath $dir).Path) -VerifyCommand $verify -Model $model -Provider $prov -Role $role -Now $now
-            $rec.Status = 'active'
             Switch-GenAITaskTo -Task $rec
             Add-GenAITaskAuditRecord -Name $name -Record @{ time = $now; event = 'created'; user = $env:USERNAME; goal = $goal; workingDir = $rec.WorkingDir; verify = $verify }
             Write-Host ("`n• Created and selected task '" + $name + "' (" + $rec.WorkingDir + ").`n") -ForegroundColor Cyan
@@ -88,6 +87,7 @@ function Set-GenAITask {
             if (-not $script:genAITaskActive) { Write-Host "`n• No active task.`n" -ForegroundColor Yellow; return }
             $newStatus = switch ($sub) { 'pause' { 'paused' } 'resume' { 'active' } 'done' { 'done' } 'abandon' { 'abandoned' } }
             $now = (Get-Date).ToString('o')
+            if ($sub -eq 'resume') { Suspend-GenAIOtherActiveTask -ExceptName ([string]$script:genAITaskActive.Name) -Now $now }
             $snap = Set-GenAITaskState -Task $script:genAITaskActive -Status $newStatus -Now $now
             $script:genAITaskActive = $snap
             Save-GenAITask -Task $snap
@@ -116,19 +116,31 @@ function Set-GenAITask {
 function Switch-GenAITaskTo {
     <#
     .SYNOPSIS
-        Makes the given task record the active task ($script:genAITaskActive); bumps LastUsed; saves.
+        Selects the given task as the active task ($script:genAITaskActive); enforces single-active.
+    .DESCRIPTION
+        Single-active semantics. A NON-terminal target (new/paused/active) becomes the sole active task
+        and every OTHER task stored as active is demoted to paused (audited 'auto-paused'); a TERMINAL
+        target (done/abandoned) is selected for viewing only - its status is kept and the currently
+        active task is left undisturbed. Pure-copy via Set-GenAITaskState (never mutates the input).
+        Bumps LastUsed; saves. Does NOT change the host cwd or the active session.
     .PARAMETER Task
         The target task record.
     .EXAMPLE
         Switch-GenAITaskTo -Task $rec
     .NOTES
-        PowerShell 7.6+. Lives with Set-GenAITask. Does NOT change the host cwd or the active session.
+        PowerShell 7.6+. Lives with Set-GenAITask. No code execution.
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Sets in-memory active-task state.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Sets in-memory active-task state and persists task records; no code execution.')]
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][hashtable]$Task)
     $now = (Get-Date).ToString('o')
-    $snap = Set-GenAITaskState -Task $Task -Now $now
+    $terminal = ([string]$Task.Status -in @('done', 'abandoned'))
+    if (-not $terminal) {
+        Suspend-GenAIOtherActiveTask -ExceptName ([string]$Task.Name) -Now $now
+        $snap = Set-GenAITaskState -Task $Task -Status 'active' -Now $now
+    } else {
+        $snap = Set-GenAITaskState -Task $Task -Now $now
+    }
     $script:genAITaskActive = $snap
     Save-GenAITask -Task $snap
 }
