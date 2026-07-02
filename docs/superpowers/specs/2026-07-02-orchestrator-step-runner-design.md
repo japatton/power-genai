@@ -125,6 +125,9 @@ against the task's `WorkingDir`/`Model`, updates the one step via a pure state h
 - Decline ⇒ step unchanged (`pending`); nothing written.
 - Not a git repo ⇒ warn; still allow the gated write; skip the commit offer.
 - Commit declined ⇒ step remains `done` (files written); user can commit later via `/git`.
+- Unexpected IO failure during the gated write or the per-step commit (after your `y`) is caught and
+  audited `step-error`; the step keeps its status — a write failure leaves it `pending` (retryable), a
+  commit failure after a successful write leaves it `done`. The REPL never crashes.
 
 ## Governance / deploy (IL5)
 

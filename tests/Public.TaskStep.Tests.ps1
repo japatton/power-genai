@@ -104,4 +104,33 @@ Describe 'Set-GenAITask /task run (Invoke-GenAITaskStep)' {
             Should -Invoke Invoke-GenAIBuildCall -Times 0
         }
     }
+    It 'commits the applied step when the working dir is a git repo' {
+        InModuleScope PowerGenAI {
+            Mock Test-GenAIGitRepo { @{ IsRepo = $true } }
+            Mock Add-GenAIGitFile { }
+            Mock New-GenAIGitCommit { 'abcdef1234567890' }
+            $script:answers = [System.Collections.Queue]::new()
+            $script:answers.Enqueue('y'); $script:answers.Enqueue('y')
+            Mock Read-GenAIPrompt { $script:answers.Dequeue() }
+            Set-GenAITask -CommandInput 'run'
+            $t = Import-GenAITask -Name 'run1' -Root $script:taskRoot
+            ($t.Steps | Where-Object { $_.Index -eq 0 }).Status | Should -Be 'done'
+            Should -Invoke Add-GenAIGitFile -Times 1
+            Should -Invoke New-GenAIGitCommit -Times 1
+        }
+    }
+    It 'audits step-error and keeps the step done when the commit throws after a successful write' {
+        InModuleScope PowerGenAI {
+            Mock Test-GenAIGitRepo { @{ IsRepo = $true } }
+            Mock Add-GenAIGitFile { throw 'git index locked' }
+            $script:answers = [System.Collections.Queue]::new()
+            $script:answers.Enqueue('y'); $script:answers.Enqueue('y')
+            Mock Read-GenAIPrompt { $script:answers.Dequeue() }
+            Set-GenAITask -CommandInput 'run'
+            $t = Import-GenAITask -Name 'run1' -Root $script:taskRoot
+            ($t.Steps | Where-Object { $_.Index -eq 0 }).Status | Should -Be 'done'
+            $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'run1')) 'task-audit.jsonl'
+            (Get-Content -LiteralPath $audit -Raw) | Should -Match 'step-error'
+        }
+    }
 }

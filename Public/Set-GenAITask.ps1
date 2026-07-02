@@ -331,20 +331,25 @@ function Invoke-GenAITaskStep {
 
     $ans = (Read-GenAIPrompt -Prompt ('Apply ' + $changes.Count + ' file change(s) for step ' + $stepNum + '? (y apply / s skip / N stop)')).Trim().ToLower()
     if ($ans -in @('y', 'yes')) {
-        $written = @(Write-GenAIApplyChangeSet -WorkingDir $work -Changes $changes)
-        Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'done' -Result ('applied: ' + (@($written) -join ', ')) -AuditEvent 'step-applied' -AuditExtra @{ paths = @($written) }
-        Write-Host ("`n• Applied step " + $stepNum + ' (' + $written.Count + ' file(s)).') -ForegroundColor Green
-        if ($isRepo) {
-            $c2 = (Read-GenAIPrompt -Prompt 'Commit now? (y / N / type a message)').Trim()
-            if ($c2 -notmatch '^(n|no|)$') {
-                $msg = if ($c2 -match '^(y|yes)$') { 'task ' + [string]$active.Name + ' step ' + $stepNum + ': ' + [string]$step.Description } else { $c2 }
-                $name = if ($env:USERNAME) { $env:USERNAME } else { 'PowerGenAI' }
-                Add-GenAIGitFile -RepoPath $work -Path $written
-                $id = New-GenAIGitCommit -RepoPath $work -Message $msg -Name $name -Email "$name@localhost"
-                Write-Host ("`n• Committed " + $id.Substring(0, 7) + ': ' + $msg) -ForegroundColor Green
+        try {
+            $written = @(Write-GenAIApplyChangeSet -WorkingDir $work -Changes $changes)
+            Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'done' -Result ('applied: ' + (@($written) -join ', ')) -AuditEvent 'step-applied' -AuditExtra @{ paths = @($written) }
+            Write-Host ("`n• Applied step " + $stepNum + ' (' + $written.Count + ' file(s)).') -ForegroundColor Green
+            if ($isRepo) {
+                $c2 = (Read-GenAIPrompt -Prompt 'Commit now? (y / N / type a message)').Trim()
+                if ($c2 -notmatch '^(n|no|)$') {
+                    $msg = if ($c2 -match '^(y|yes)$') { 'task ' + [string]$active.Name + ' step ' + $stepNum + ': ' + [string]$step.Description } else { $c2 }
+                    $name = if ($env:USERNAME) { $env:USERNAME } else { 'PowerGenAI' }
+                    Add-GenAIGitFile -RepoPath $work -Path $written
+                    $id = New-GenAIGitCommit -RepoPath $work -Message $msg -Name $name -Email "$name@localhost"
+                    Write-Host ("`n• Committed " + $id.Substring(0, 7) + ': ' + $msg) -ForegroundColor Green
+                }
             }
+            Write-Host "`n• Next: /task run  (or /task show to review).`n" -ForegroundColor DarkGray
+        } catch {
+            Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'step-error'; user = $env:USERNAME; step = $stepIdx; error = $_.Exception.Message }
+            Write-Host ("`n• Step " + $stepNum + " errored during apply/commit: " + $_.Exception.Message + "  (/task show to review; /task run to retry)`n") -ForegroundColor Red
         }
-        Write-Host "`n• Next: /task run  (or /task show to review).`n" -ForegroundColor DarkGray
         return
     } elseif ($ans -eq 's') {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'skipped' -AuditEvent 'step-skipped'
