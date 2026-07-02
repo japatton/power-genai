@@ -104,7 +104,11 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `task-audit.jsonl`) — a durable, resumable Task model (goal + working dir + verify command +
   ordered steps + status; model/role/provider). Pure data/CRUD — **no code execution**; the verify
   command is **stored, not run** — only /task plan calls the model (to propose steps), never runs
-  anything. Active-first then LastUsed-desc listing, mirroring the session store.
+  anything. Active-first then LastUsed-desc listing, mirroring the session store. **At most one task is
+  `active` at a time:** any activation — `/task new`, `/task switch` to a non-terminal task, or `/task
+  resume` — makes that task the sole `active` one and auto-pauses any other active task (audited
+  `auto-paused`, via the `Suspend-GenAIOtherActiveTask` helper called by `Switch-GenAITaskTo`/`resume`);
+  switching to a `done`/`abandoned` task only selects it for viewing and leaves the active task alone.
   `/task plan` asks the model (via the provider choke point) to decompose the active task's goal (+
   repo tree) into an ordered step list you approve/regenerate/cancel, written to the task's `Steps` —
   **generates plan text, executes nothing** (orchestrator **sub-project 2**).
