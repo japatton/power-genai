@@ -49,7 +49,7 @@ snapshots via `Set-GenAITaskState`, never assigning onto `$Task`.
 $now = (Get-Date).ToString('o')
 $terminal = ([string]$Task.Status -in @('done','abandoned'))
 if (-not $terminal) {
-    Suspend-GenAIOtherActiveTasks -ExceptName ([string]$Task.Name) -Now $now  # single-active
+    Suspend-GenAIOtherActiveTask -ExceptName ([string]$Task.Name) -Now $now  # single-active
     $snap = Set-GenAITaskState -Task $Task -Status 'active' -Now $now         # activate the target
 } else {
     $snap = Set-GenAITaskState -Task $Task -Now $now                          # select only; keep status
@@ -58,7 +58,7 @@ $script:genAITaskActive = $snap
 Save-GenAITask -Task $snap
 ```
 
-**`Suspend-GenAIOtherActiveTasks -ExceptName <name> -Now <iso>`** (new, `Private/`): scans
+**`Suspend-GenAIOtherActiveTask -ExceptName <name> -Now <iso>`** (new, `Private/`): scans
 `Get-GenAITaskList`, and for each task whose `Status='active'` and `Name` differs from `-ExceptName`,
 snapshots it to `paused` (`Set-GenAITaskState`), saves it, and appends an `auto-paused` audit record. Pure
 registry + audit IO; executes nothing. Called by `Switch-GenAITaskTo` (non-terminal path) and `resume`.
@@ -74,7 +74,7 @@ so it is removed. The audit `created` record is unchanged.
 `resume` is an *activation*, so it must uphold the invariant too — otherwise a **legacy registry** that
 already holds several `active` tasks (this feature post-dates the store, so such data exists on deployed
 boxes) could keep two active via `pause` then `resume`. To keep this DRY, the demote-others loop is
-extracted into a small helper **`Suspend-GenAIOtherActiveTasks -ExceptName <name> -Now <iso>`** (pauses
+extracted into a small helper **`Suspend-GenAIOtherActiveTask -ExceptName <name> -Now <iso>`** (pauses
 every stored-`active` task except the named one, audited `auto-paused`). Both `Switch-GenAITaskTo`'s
 non-terminal path and the `resume` subcommand call it. `resume` keeps its existing **force-activate**
 semantics (it revives the selected task from *any* prior status, including `done`/`abandoned`) and simply
