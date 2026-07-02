@@ -99,12 +99,12 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `POWERGENAI_NO_PICKER` opt-out) round out the epic. Old conversation saves are **migrated into
   sessions at startup** (`Invoke-GenAIConversationMigration`, idempotent — renames
   `conversations\`->`conversations.migrated\`).
-- Tasks (orchestrator **sub-project 1**): `/task new|plan|list|show|switch|pause|resume|done|abandon|rm`
+- Tasks (orchestrator **sub-project 1**): `/task new|plan|run|list|show|switch|pause|resume|done|abandon|rm`
   over the `%APPDATA%\PowerGenAI\Tasks\<safe-name>\task.json` registry (+ append-only
   `task-audit.jsonl`) — a durable, resumable Task model (goal + working dir + verify command +
   ordered steps + status; model/role/provider). Pure data/CRUD — **no code execution**; the verify
-  command is **stored, not run** — only /task plan calls the model (to propose steps), never runs
-  anything. Active-first then LastUsed-desc listing, mirroring the session store. **At most one task is
+  command is **stored, not run**. /task plan and /task run call the model (see below); nothing here ever
+  executes code. Active-first then LastUsed-desc listing, mirroring the session store. **At most one task is
   `active` at a time:** any activation — `/task new`, `/task switch` to a non-terminal task, or `/task
   resume` — makes that task the sole `active` one and auto-pauses any other active task (audited
   `auto-paused`, via the `Suspend-GenAIOtherActiveTask` helper called by `Switch-GenAITaskTo`/`resume`);
@@ -112,6 +112,11 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `/task plan` asks the model (via the provider choke point) to decompose the active task's goal (+
   repo tree) into an ordered step list you approve/regenerate/cancel, written to the task's `Steps` —
   **generates plan text, executes nothing** (orchestrator **sub-project 2**).
+  `/task run` acts on the active task's next actionable step (first not `done`/`skipped`): it reuses the
+  `/apply` pipeline against the task's `WorkingDir`/`Model` (generate → critique → PS-syntax gate → diff →
+  human-gated write → mark the step `done`/`skipped`/`pending`/`failed` → optional per-step commit), then
+  stops — **executing nothing** (the `VerifyCommand` stays inert until sub-project 4; orchestrator
+  **sub-project 3**).
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a
