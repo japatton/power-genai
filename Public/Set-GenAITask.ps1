@@ -5,8 +5,9 @@ function Set-GenAITask {
     .DESCRIPTION
         Subcommands: (none)/list, new <name>, plan, run, show [name], switch <name>, pause, resume, done,
         abandon, rm <name>. Tasks persist under %APPDATA%\PowerGenAI\Tasks and bind a goal + working dir +
-        verify command. The active task is $script:genAITaskActive. Only /task plan calls the model (to
-        propose steps); nothing here executes code - the verify command is stored only.
+        verify command. The active task is $script:genAITaskActive. /task plan and /task run call the model
+        (to propose steps, and to draft each step's changes); nothing here executes code - generated changes
+        are written only on your confirm, and the verify command is stored, never run.
     .PARAMETER CommandInput
         The subcommand and its arguments.
     .EXAMPLE
