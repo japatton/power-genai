@@ -49,23 +49,19 @@ snapshots via `Set-GenAITaskState`, never assigning onto `$Task`.
 $now = (Get-Date).ToString('o')
 $terminal = ([string]$Task.Status -in @('done','abandoned'))
 if (-not $terminal) {
-    # single-active: demote every OTHER stored-active task to paused
-    foreach ($t in @(Get-GenAITaskList)) {
-        if (([string]$t.Status -eq 'active') -and ([string]$t.Name -ne [string]$Task.Name)) {
-            $paused = Set-GenAITaskState -Task $t -Status 'paused' -Now $now
-            Save-GenAITask -Task $paused
-            Add-GenAITaskAuditRecord -Name ([string]$paused.Name) -Record @{
-                time = $now; event = 'auto-paused'; user = $env:USERNAME; reason = 'another task activated'
-            }
-        }
-    }
-    $snap = Set-GenAITaskState -Task $Task -Status 'active' -Now $now   # activate the target
+    Suspend-GenAIOtherActiveTasks -ExceptName ([string]$Task.Name) -Now $now  # single-active
+    $snap = Set-GenAITaskState -Task $Task -Status 'active' -Now $now         # activate the target
 } else {
-    $snap = Set-GenAITaskState -Task $Task -Now $now                    # select only; keep terminal status
+    $snap = Set-GenAITaskState -Task $Task -Now $now                          # select only; keep status
 }
 $script:genAITaskActive = $snap
 Save-GenAITask -Task $snap
 ```
+
+**`Suspend-GenAIOtherActiveTasks -ExceptName <name> -Now <iso>`** (new, `Private/`): scans
+`Get-GenAITaskList`, and for each task whose `Status='active'` and `Name` differs from `-ExceptName`,
+snapshots it to `paused` (`Set-GenAITaskState`), saves it, and appends an `auto-paused` audit record. Pure
+registry + audit IO; executes nothing. Called by `Switch-GenAITaskTo` (non-terminal path) and `resume`.
 
 ### `/task new` (one-line cleanup)
 
@@ -73,13 +69,22 @@ Save-GenAITask -Task $snap
 calling `Switch-GenAITaskTo`. That line becomes redundant — Switch now activates a non-terminal target —
 so it is removed. The audit `created` record is unchanged.
 
+### `resume` also enforces exclusivity (self-healing)
+
+`resume` is an *activation*, so it must uphold the invariant too — otherwise a **legacy registry** that
+already holds several `active` tasks (this feature post-dates the store, so such data exists on deployed
+boxes) could keep two active via `pause` then `resume`. To keep this DRY, the demote-others loop is
+extracted into a small helper **`Suspend-GenAIOtherActiveTasks -ExceptName <name> -Now <iso>`** (pauses
+every stored-`active` task except the named one, audited `auto-paused`). Both `Switch-GenAITaskTo`'s
+non-terminal path and the `resume` subcommand call it. `resume` keeps its existing **force-activate**
+semantics (it revives the selected task from *any* prior status, including `done`/`abandoned`) and simply
+gains the demote-others step before activating. The result is self-healing: any activation — new, switch,
+or resume — leaves exactly one `active` task.
+
 ### Untouched paths
 
-`/task pause | resume | done | abandon` still act on the selected task via `Set-GenAITaskState` and are
-left as-is. They cannot break the invariant: a *selected* task is only ever `paused` right after you
-`/task pause` it, at which moment **zero** tasks are `active`, so resuming it produces exactly one active
-task with nothing to demote. Any path that makes a *different* task active goes through `Switch-GenAITaskTo`,
-which enforces exclusivity.
+`/task pause | done | abandon` still act on the selected task via `Set-GenAITaskState` and are left as-is:
+each only ever *reduces* the active count, so none can break the invariant.
 
 ## Data flow
 
@@ -120,6 +125,9 @@ host. New/extended cases:
    `auto-paused` event for A).
 5. **Idempotent self-switch:** switching to the already-active task leaves it `active` (one active task,
    no spurious demotion of itself).
+6. **`resume` enforces single-active (legacy self-heal).** Seed A `active` and B `active` (a pre-feature
+   multi-active registry); select B and `/task pause` it, then `/task resume`. Assert B is `active`, A is
+   demoted to `paused`, and `$script:genAITaskActive.Name` is B.
 
 Full Pester suite + PSScriptAnalyzer: **0 Error-severity**.
 
