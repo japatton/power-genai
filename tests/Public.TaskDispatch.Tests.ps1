@@ -116,6 +116,25 @@ Describe 'Set-GenAITask (/task)' {
             (Import-GenAITask -Name 'a' -Root $script:taskRoot).Status | Should -Be 'active'
         }
     }
+    It 'resume enforces single-active: activating the selected task demotes any other active task' {
+        InModuleScope PowerGenAI {
+            $a = New-GenAITaskRecord -Name 'a' -Goal 'ga' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00'
+            $a.Status = 'active'
+            Save-GenAITask -Root $script:taskRoot -Task $a
+            $b = New-GenAITaskRecord -Name 'b' -Goal 'gb' -WorkingDir $TestDrive -Now '2026-06-30T08:00:00'
+            $b.Status = 'active'
+            Save-GenAITask -Root $script:taskRoot -Task $b
+
+            $script:genAITaskActive = Import-GenAITask -Name 'b' -Root $script:taskRoot
+            Set-GenAITask -CommandInput 'pause'
+            Set-GenAITask -CommandInput 'resume'
+
+            $script:genAITaskActive.Name | Should -Be 'b'
+            $script:genAITaskActive.Status | Should -Be 'active'
+            (Import-GenAITask -Name 'b' -Root $script:taskRoot).Status | Should -Be 'active'
+            (Import-GenAITask -Name 'a' -Root $script:taskRoot).Status | Should -Be 'paused'
+        }
+    }
     It 'pause sets the active task status to paused and persists it' {
         InModuleScope PowerGenAI {
             $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }

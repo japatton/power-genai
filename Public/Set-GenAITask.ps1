@@ -87,6 +87,7 @@ function Set-GenAITask {
             if (-not $script:genAITaskActive) { Write-Host "`n• No active task.`n" -ForegroundColor Yellow; return }
             $newStatus = switch ($sub) { 'pause' { 'paused' } 'resume' { 'active' } 'done' { 'done' } 'abandon' { 'abandoned' } }
             $now = (Get-Date).ToString('o')
+            if ($sub -eq 'resume') { Suspend-GenAIOtherActiveTask -ExceptName ([string]$script:genAITaskActive.Name) -Now $now }
             $snap = Set-GenAITaskState -Task $script:genAITaskActive -Status $newStatus -Now $now
             $script:genAITaskActive = $snap
             Save-GenAITask -Task $snap
@@ -135,13 +136,7 @@ function Switch-GenAITaskTo {
     $now = (Get-Date).ToString('o')
     $terminal = ([string]$Task.Status -in @('done', 'abandoned'))
     if (-not $terminal) {
-        foreach ($t in @(Get-GenAITaskList)) {
-            if (([string]$t.Status -eq 'active') -and ([string]$t.Name -ne [string]$Task.Name)) {
-                $paused = Set-GenAITaskState -Task $t -Status 'paused' -Now $now
-                Save-GenAITask -Task $paused
-                Add-GenAITaskAuditRecord -Name ([string]$paused.Name) -Record @{ time = $now; event = 'auto-paused'; user = $env:USERNAME; reason = 'another task activated' }
-            }
-        }
+        Suspend-GenAIOtherActiveTask -ExceptName ([string]$Task.Name) -Now $now
         $snap = Set-GenAITaskState -Task $Task -Status 'active' -Now $now
     } else {
         $snap = Set-GenAITaskState -Task $Task -Now $now
