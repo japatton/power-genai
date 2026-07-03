@@ -3,7 +3,7 @@ function Set-GenAITask {
     .SYNOPSIS
         Creates and manages orchestrator tasks (the /task command).
     .DESCRIPTION
-        Subcommands: (none)/list, new <name>, plan, run, verify [enable|disable], show [name], switch <name>,
+        Subcommands: (none)/list, new <name>, plan, run [all|<n>], verify [enable|disable], show [name], switch <name>,
         pause, resume, done, abandon, rm <name>. Tasks persist under %APPDATA%\PowerGenAI\Tasks and bind a
         goal + working dir + verify command. The active task is $script:genAITaskActive. /task plan and
         /task run call the model (to propose steps, and to draft each step's changes); generated changes are
@@ -117,7 +117,17 @@ function Set-GenAITask {
             return
         }
         'plan' { Invoke-GenAITaskPlan; return }
-        'run' { Invoke-GenAITaskStep; return }
+        'run' {
+            $rarg = ($rest.Trim()).ToLower()
+            if ($rarg -eq 'all') { Invoke-GenAITaskRunAll -Max 0; return }
+            if ($rarg -match '^\d+$') {
+                $rn = 0
+                if ((-not [int]::TryParse($rarg, [ref]$rn)) -or $rn -lt 1) { Write-Host "`n• Give a step count between 1 and 2147483647, or 'all'.`n" -ForegroundColor Yellow; return }
+                Invoke-GenAITaskRunAll -Max $rn; return
+            }
+            if (-not [string]::IsNullOrWhiteSpace($rarg)) { Write-Host ("`n• Unknown /task run argument '" + $rarg + "'. Usage: /task run [all|<n>].`n") -ForegroundColor Yellow; return }
+            [void](Invoke-GenAITaskStep); return
+        }
         'verify' {
             $arg = ($rest.Trim()).ToLower()
             if ($arg -in @('enable', 'disable')) {
@@ -257,34 +267,35 @@ function Invoke-GenAITaskPlan {
 function Invoke-GenAITaskStep {
     <#
     .SYNOPSIS
-        Runs the active task's next actionable step through the gated /apply pipeline (the /task run action).
+        Runs the active task's next actionable step through the gated /apply pipeline; returns an outcome.
     .DESCRIPTION
         Selects the first step whose Status is not done/skipped, composes an instruction from the task Goal +
         already-done steps + this step, asks the model (via Invoke-GenAIBuildCall) for a change-set against
         the task's WorkingDir, shows an advisory critique + a PS-syntax gate + a per-file diff, and on your
-        confirm writes the files and marks the step done (y) / skipped (s) / leaves it pending (N). Model or
-        gate failures mark the step failed (retryable). Offers a per-step git commit. Then, ONLY when the
-        approved-execution gates all hold ($POWERGENAI_ENABLE_VERIFY + per-task VerifyEnabled + a per-session
-        confirm), runs the human-fixed VerifyCommand via Invoke-GenAITaskVerify; otherwise nothing is run.
-        AI/model output is only ever written as gated files - never executed.
+        confirm writes the files and marks the step done (y) / skipped (s) / leaves it pending (N). Then, ONLY
+        when the approved-execution gates all hold, runs the human-fixed VerifyCommand via Invoke-GenAITaskVerify;
+        otherwise nothing is run. AI/model output is only ever written as gated files - never executed.
+        RETURNS a [string] outcome: 'applied' / 'skipped' / 'declined' / 'failed' / 'none' (for the run driver).
+    .PARAMETER Quiet
+        Suppresses the pre-diff step header and the "Next: /task run" hints (used by /task run all).
     .EXAMPLE
         Invoke-GenAITaskStep
     .NOTES
-        PowerShell 7.6+. Lives with Set-GenAITask. Writes are human-gated; the ONLY thing ever executed is the
+        PowerShell 7.6+. Lives with Set-GenAITask. Writes are human-gated; the only thing ever executed is the
         human-fixed VerifyCommand (behind the approved-execution gates), never AI/model output.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Writes a per-user task record + human-gated file changes; the only execution is the flagged/gated human-fixed VerifyCommand (never AI/model output).')]
     [CmdletBinding()]
-    param()
+    param([switch]$Quiet)
     $active = $script:genAITaskActive
-    if (-not $active) { Write-Host "`n• No active task. /task new <name> or /task switch <name> first.`n" -ForegroundColor Yellow; return }
-    if (@($active.Steps).Count -eq 0) { Write-Host "`n• The active task has no steps yet. Run /task plan first.`n" -ForegroundColor Yellow; return }
+    if (-not $active) { Write-Host "`n• No active task. /task new <name> or /task switch <name> first.`n" -ForegroundColor Yellow; return 'none' }
+    if (@($active.Steps).Count -eq 0) { Write-Host "`n• The active task has no steps yet. Run /task plan first.`n" -ForegroundColor Yellow; return 'none' }
     if (-not (Test-Path -LiteralPath ([string]$active.WorkingDir) -PathType Container)) {
         Write-Host ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -ForegroundColor Yellow
-        return
+        return 'none'
     }
     $step = Get-GenAINextTaskStep -Task $active
-    if (-not $step) { Write-Host "`n• All steps are done or skipped - nothing to run.`n" -ForegroundColor Cyan; return }
+    if (-not $step) { Write-Host "`n• All steps are done or skipped - nothing to run.`n" -ForegroundColor Cyan; return 'none' }
 
     $stepIdx = [int]$step.Index
     $stepNum = $stepIdx + 1
@@ -292,7 +303,6 @@ function Invoke-GenAITaskStep {
     $model = if ([string]$active.Model) { [string]$active.Model } elseif ($script:genAIActiveModel) { [string]$script:genAIActiveModel } else { (Get-GenAIDefaultModel) }
     $work = [string]$active.WorkingDir
 
-    # Compose the instruction: overall goal + already-done steps + this step
     $done = @($active.Steps | Where-Object { [string]$_.Status -eq 'done' } | Sort-Object { [int]$_.Index })
     $sb = [System.Text.StringBuilder]::new()
     [void]$sb.AppendLine('Overall task goal: ' + [string]$active.Goal)
@@ -317,14 +327,14 @@ function Invoke-GenAITaskStep {
         if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = $_.Exception.Message }
         Write-Host ("`n• Step " + $stepNum + " generation failed: " + $_.Exception.Message + "  (marked failed; /task run to retry)`n") -ForegroundColor Red
-        return
+        return 'failed'
     }
     if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
 
     if ($changes.Count -eq 0) {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = 'no changes produced' }
         Write-Host ("`n• Step " + $stepNum + ": the model produced no file changes (marked failed; /task run to retry).`n") -ForegroundColor Yellow
-        return
+        return 'failed'
     }
 
     $crit = Get-GenAIApplyCritique -Changes $changes
@@ -339,10 +349,10 @@ function Invoke-GenAITaskStep {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = 'ps-syntax-gate' }
         Write-Host "`n• Aborted - PowerShell syntax errors (step marked failed; /task run to retry):" -ForegroundColor Red
         foreach ($e in $gateFail) { Write-Host ('  ' + $e) -ForegroundColor Red }
-        return
+        return 'failed'
     }
 
-    Write-Host ("`nStep " + $stepNum + ' of ' + $total + ': ' + [string]$step.Description) -ForegroundColor Cyan
+    if (-not $Quiet) { Write-Host ("`nStep " + $stepNum + ' of ' + $total + ': ' + [string]$step.Description) -ForegroundColor Cyan }
     foreach ($c in $changes) {
         $abs = Join-Path $work ($c.Path -replace '/', '\')
         $oldLines = if (Test-Path -LiteralPath $abs) { ([System.IO.File]::ReadAllText($abs) -replace "`r`n", "`n") -split "`n" } else { @() }
@@ -358,6 +368,7 @@ function Invoke-GenAITaskStep {
 
     $ans = (Read-GenAIPrompt -Prompt ('Apply ' + $changes.Count + ' file change(s) for step ' + $stepNum + '? (y apply / s skip / N stop)')).Trim().ToLower()
     if ($ans -in @('y', 'yes')) {
+        $outcome = 'applied'
         try {
             $written = @(Write-GenAIApplyChangeSet -WorkingDir $work -Changes $changes)
             Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'done' -Result ('applied: ' + (@($written) -join ', ')) -AuditEvent 'step-applied' -AuditExtra @{ paths = @($written) }
@@ -367,26 +378,29 @@ function Invoke-GenAITaskStep {
                 if ($c2 -notmatch '^(n|no|)$') {
                     $msg = if ($c2 -match '^(y|yes)$') { 'task ' + [string]$active.Name + ' step ' + $stepNum + ': ' + [string]$step.Description } else { $c2 }
                     $name = if ($env:USERNAME) { $env:USERNAME } else { 'PowerGenAI' }
-                    Add-GenAIGitFile -RepoPath $work -Path $written
+                    [void](Add-GenAIGitFile -RepoPath $work -Path $written)
                     $id = New-GenAIGitCommit -RepoPath $work -Message $msg -Name $name -Email "$name@localhost"
                     Write-Host ("`n• Committed " + $id.Substring(0, 7) + ': ' + $msg) -ForegroundColor Green
                 }
             }
-            if ((Test-GenAIVerifyGate -Task $script:genAITaskActive).Allowed) { [void](Invoke-GenAITaskVerify -Step $step) }
-            Write-Host "`n• Next: /task run  (or /task show to review).`n" -ForegroundColor DarkGray
+            if ((Test-GenAIVerifyGate -Task $script:genAITaskActive).Allowed) {
+                if (-not [bool](Invoke-GenAITaskVerify -Step $step)) { $outcome = 'failed' }
+            }
+            if (-not $Quiet) { Write-Host "`n• Next: /task run  (or /task show to review).`n" -ForegroundColor DarkGray }
         } catch {
             Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'step-error'; user = $env:USERNAME; step = $stepIdx; error = $_.Exception.Message }
             Write-Host ("`n• Step " + $stepNum + " errored during apply/commit: " + $_.Exception.Message + "  (/task show to review; /task run to retry)`n") -ForegroundColor Red
+            $outcome = 'failed'
         }
-        return
+        return $outcome
     } elseif ($ans -eq 's') {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'skipped' -AuditEvent 'step-skipped'
-        Write-Host ("`n• Skipped step " + $stepNum + ". Next: /task run.`n") -ForegroundColor Yellow
-        return
+        Write-Host ("`n• Skipped step " + $stepNum + "." + $(if (-not $Quiet) { ' Next: /task run.' } else { '' }) + "`n") -ForegroundColor Yellow
+        return 'skipped'
     } else {
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'step-declined'; user = $env:USERNAME; step = $stepIdx }
         Write-Host ("`n• Stopped; step " + $stepNum + " left pending. /task run to retry.`n") -ForegroundColor DarkGray
-        return
+        return 'declined'
     }
 }
 
@@ -536,6 +550,47 @@ function Invoke-GenAITaskVerify {
     }
     Write-Host ("`n• Verify did not pass. The step is marked failed - review, then /task run to retry.`n") -ForegroundColor Yellow
     return $false
+}
+
+function Invoke-GenAITaskRunAll {
+    <#
+    .SYNOPSIS
+        Drives the active task's steps to completion (or up to -Max), gating every apply (the /task run all action).
+    .DESCRIPTION
+        Guided autopilot: loops the existing per-step runner (Invoke-GenAITaskStep -Quiet), advancing on an
+        'applied'/'skipped' outcome and STOPPING on 'declined'/'failed'/'none'. -Max 0 = all pending steps;
+        -Max n = up to n. Prints per-step progress + a summary. Auto-APPROVES nothing - every apply is still
+        your y and verify stays behind its gates; the durable step store means re-running resumes.
+    .PARAMETER Max
+        0 = run all pending steps; n >= 1 = run up to n steps then stop.
+    .NOTES
+        PowerShell 7.6+. Lives with Set-GenAITask. No new execution; drives the gated step runner.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Drives the human-gated step runner; auto-approves nothing and adds no execution of its own.')]
+    [CmdletBinding()]
+    param([int]$Max = 0)
+    $active = $script:genAITaskActive
+    if (-not $active) { Write-Host "`n• No active task. /task new <name> or /task switch <name> first.`n" -ForegroundColor Yellow; return }
+    if (@($active.Steps).Count -eq 0) { Write-Host "`n• The active task has no steps yet. Run /task plan first.`n" -ForegroundColor Yellow; return }
+    if (-not (Test-Path -LiteralPath ([string]$active.WorkingDir) -PathType Container)) {
+        Write-Host ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -ForegroundColor Yellow
+        return
+    }
+    $total = @($active.Steps).Count
+    $done = 0; $stopReason = 'complete'; $stopStep = 0
+    while ($true) {
+        $next = Get-GenAINextTaskStep -Task $script:genAITaskActive
+        if (-not $next) { $stopReason = 'complete'; break }
+        if ($Max -gt 0 -and $done -ge $Max) { $stopReason = 'max'; break }
+        $stopStep = [int]$next.Index + 1
+        Write-Host ("`n" + (Format-GenAITaskRunProgress -Kind 'step' -StepNumber $stopStep -Total $total -Description ([string]$next.Description))) -ForegroundColor Cyan
+        $outcome = [string](Invoke-GenAITaskStep -Quiet)
+        if ($outcome -in @('applied', 'skipped')) { $done++; continue }
+        $stopReason = $outcome
+        break
+    }
+    $color = if ($stopReason -eq 'complete') { 'Green' } else { 'Yellow' }
+    Write-Host ("`n" + (Format-GenAITaskRunProgress -Kind 'summary' -Done $done -StopReason $stopReason -StopStep $stopStep) + "`n") -ForegroundColor $color
 }
 
 Register-GenAISlashCommand -Name 'task' -Description 'Manage orchestrator tasks (/task list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm)' -Type 'Action' -Action {

@@ -133,4 +133,50 @@ Describe 'Set-GenAITask /task run (Invoke-GenAITaskStep)' {
             (Get-Content -LiteralPath $audit -Raw) | Should -Match 'step-error'
         }
     }
+    It 'returns the applied outcome on a gated apply' {
+        InModuleScope PowerGenAI {
+            Mock Read-GenAIPrompt { 'y' }
+            (Invoke-GenAITaskStep) | Should -Be 'applied'
+        }
+    }
+    It 'returns the skipped outcome on s' {
+        InModuleScope PowerGenAI {
+            Mock Read-GenAIPrompt { 's' }
+            (Invoke-GenAITaskStep) | Should -Be 'skipped'
+        }
+    }
+    It 'returns the declined outcome on N' {
+        InModuleScope PowerGenAI {
+            Mock Read-GenAIPrompt { 'n' }
+            (Invoke-GenAITaskStep) | Should -Be 'declined'
+        }
+    }
+    It 'returns the failed outcome on a PS-gate failure' {
+        InModuleScope PowerGenAI {
+            Mock Test-GenAIApplyPowerShell { @{ Ok = $false; Errors = @('parse error') } }
+            Mock Read-GenAIPrompt { 'y' }
+            (Invoke-GenAITaskStep) | Should -Be 'failed'
+        }
+    }
+    It 'returns the failed outcome when the verify hook fails' {
+        InModuleScope PowerGenAI {
+            $script:savedFlag = $env:POWERGENAI_ENABLE_VERIFY
+            $env:POWERGENAI_ENABLE_VERIFY = '1'
+            $t = $script:genAITaskActive; $t.VerifyEnabled = $true; $t.VerifyCommand = './v.ps1'; $script:genAITaskActive = $t
+            Mock Test-GenAIGitRepo { @{ IsRepo = $false } }
+            Mock Invoke-GenAITaskVerify { $false }
+            Mock Read-GenAIPrompt { 'y' }
+            (Invoke-GenAITaskStep) | Should -Be 'failed'
+            $env:POWERGENAI_ENABLE_VERIFY = $script:savedFlag
+        }
+    }
+    It 'returns the none outcome when no step is actionable' {
+        InModuleScope PowerGenAI {
+            $t = $script:genAITaskActive
+            $t.Steps = @(@{ Index = 0; Description = 'a'; Status = 'done'; Result = '' })
+            $script:genAITaskActive = $t
+            Mock Read-GenAIPrompt { 'y' }
+            (Invoke-GenAITaskStep) | Should -Be 'none'
+        }
+    }
 }
