@@ -42,6 +42,14 @@ Describe 'Invoke-GenAITaskRunAll' {
             Should -Invoke Invoke-GenAITaskStep -Times 1 -Exactly
         }
     }
+    It 'stops on a paused outcome' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAINextTaskStep { $script:genAITaskActive.Steps[0] }
+            Mock Invoke-GenAITaskStep { 'paused' }
+            Invoke-GenAITaskRunAll -Max 0
+            Should -Invoke Invoke-GenAITaskStep -Times 1 -Exactly
+        }
+    }
     It 'continues past a skip' {
         InModuleScope PowerGenAI {
             $script:nq = [System.Collections.Queue]::new()

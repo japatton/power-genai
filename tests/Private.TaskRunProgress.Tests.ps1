@@ -32,4 +32,11 @@ Describe 'Format-GenAITaskRunProgress' {
             Format-GenAITaskRunProgress -Kind 'summary' -Done 1 -StopReason 'declined' -StopStep 2 | Should -Match 'declined'
         }
     }
+    It 'formats the paused summary with the stop step and a resume hint' {
+        InModuleScope PowerGenAI {
+            $s = Format-GenAITaskRunProgress -Kind 'summary' -Done 2 -StopReason 'paused' -StopStep 3
+            $s | Should -Match 'step 3'
+            $s | Should -Match '/task run all'
+        }
+    }
 }

@@ -161,13 +161,27 @@ Describe 'Set-GenAITask /task run (Invoke-GenAITaskStep)' {
     It 'returns the failed outcome when the verify hook fails' {
         InModuleScope PowerGenAI {
             $script:savedFlag = $env:POWERGENAI_ENABLE_VERIFY
-            $env:POWERGENAI_ENABLE_VERIFY = '1'
-            $t = $script:genAITaskActive; $t.VerifyEnabled = $true; $t.VerifyCommand = './v.ps1'; $script:genAITaskActive = $t
-            Mock Test-GenAIGitRepo { @{ IsRepo = $false } }
-            Mock Invoke-GenAITaskVerify { $false }
-            Mock Read-GenAIPrompt { 'y' }
-            (Invoke-GenAITaskStep) | Should -Be 'failed'
-            $env:POWERGENAI_ENABLE_VERIFY = $script:savedFlag
+            try {
+                $env:POWERGENAI_ENABLE_VERIFY = '1'
+                $t = $script:genAITaskActive; $t.VerifyEnabled = $true; $t.VerifyCommand = './v.ps1'; $script:genAITaskActive = $t
+                Mock Test-GenAIGitRepo { @{ IsRepo = $false } }
+                Mock Invoke-GenAITaskVerify { 'fail' }
+                Mock Read-GenAIPrompt { 'y' }
+                (Invoke-GenAITaskStep) | Should -Be 'failed'
+            } finally { $env:POWERGENAI_ENABLE_VERIFY = $script:savedFlag }
+        }
+    }
+    It 'returns the paused outcome when the verify confirm is declined' {
+        InModuleScope PowerGenAI {
+            $script:savedFlag = $env:POWERGENAI_ENABLE_VERIFY
+            try {
+                $env:POWERGENAI_ENABLE_VERIFY = '1'
+                $t = $script:genAITaskActive; $t.VerifyEnabled = $true; $t.VerifyCommand = './v.ps1'; $script:genAITaskActive = $t
+                Mock Test-GenAIGitRepo { @{ IsRepo = $false } }
+                Mock Invoke-GenAITaskVerify { 'declined' }
+                Mock Read-GenAIPrompt { 'y' }
+                (Invoke-GenAITaskStep) | Should -Be 'paused'
+            } finally { $env:POWERGENAI_ENABLE_VERIFY = $script:savedFlag }
         }
     }
     It 'returns the none outcome when no step is actionable' {

@@ -23,6 +23,7 @@ function Format-GenAITaskRunProgress {
         'max'      { return ('■ Ran ' + $Done + ' step(s); more remain - /task run all to resume.') }
         'failed'   { return ('■ Stopped at step ' + $StopStep + ' (failed) - review, then /task run all to resume.') }
         'declined' { return ('■ Stopped at step ' + $StopStep + ' (declined) - /task run all to resume.') }
+        'paused'   { return ('⏸ Paused at step ' + $StopStep + ' - verify not confirmed; /task run all to resume.') }
         'none'     { return ('■ Stopped - nothing actionable (' + $Done + ' done this run).') }
         default    { return ('■ Stopped (' + $Done + ' done this run) - /task run all to resume.') }
     }

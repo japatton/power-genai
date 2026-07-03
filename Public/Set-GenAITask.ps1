@@ -384,7 +384,10 @@ function Invoke-GenAITaskStep {
                 }
             }
             if ((Test-GenAIVerifyGate -Task $script:genAITaskActive).Allowed) {
-                if (-not [bool](Invoke-GenAITaskVerify -Step $step)) { $outcome = 'failed' }
+                switch ([string](Invoke-GenAITaskVerify -Step $step)) {
+                    'fail' { $outcome = 'failed' }
+                    'declined' { $outcome = 'paused' }
+                }
             }
             if (-not $Quiet) { Write-Host "`n• Next: /task run  (or /task show to review).`n" -ForegroundColor DarkGray }
         } catch {
@@ -457,8 +460,9 @@ function Invoke-GenAITaskVerify {
     .DESCRIPTION
         The APPROVED-EXECUTION action. Only runs when Test-GenAIVerifyGate allows (env flag + per-task
         VerifyEnabled + non-empty command) AND a per-session typed 'run' confirmation is given. Runs the
-        command via Invoke-GenAIVerifyCommand (isolated child pwsh); on PASS audits verify-pass and returns
-        $true. On FAIL, up to POWERGENAI_VERIFY_MAX_ROUNDS (default 3) rounds: build a fix instruction from
+        command via Invoke-GenAIVerifyCommand (isolated child pwsh); on PASS audits verify-pass. Returns a
+        string result: pass / fail / declined (session confirm declined) / blocked (a gate is off) / noactive.
+        On FAIL, up to POWERGENAI_VERIFY_MAX_ROUNDS (default 3) rounds: build a fix instruction from
         the redacted+truncated output -> Invoke-GenAIApplyFromInstruction (gated write) -> re-verify. Stops
         on pass, cap, or a non-applied round; on stop/exhaust marks -Step failed (if given). The AI never
         authors or runs a command; the VerifyCommand is the only thing executed.
@@ -471,7 +475,7 @@ function Invoke-GenAITaskVerify {
     [CmdletBinding()]
     param([hashtable]$Step)
     $active = $script:genAITaskActive
-    if (-not $active) { Write-Host "`n• No active task.`n" -ForegroundColor Yellow; return $false }
+    if (-not $active) { Write-Host "`n• No active task.`n" -ForegroundColor Yellow; return 'noactive' }
 
     $gate = Test-GenAIVerifyGate -Task $active
     if (-not $gate.Allowed) {
@@ -482,19 +486,19 @@ function Invoke-GenAITaskVerify {
             default { 'verify is not available' }
         }
         Write-Host ("`n• Cannot run verify: " + $why + ".`n") -ForegroundColor Yellow
-        return $false
+        return 'blocked'
     }
 
     if (-not (Test-Path -LiteralPath ([string]$active.WorkingDir) -PathType Container)) {
         Write-Host ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -ForegroundColor Yellow
-        return $false
+        return 'blocked'
     }
 
     if (-not $script:genAIVerifyConfirmed) {
         Write-Host ("`n⚠ Execution is enabled for task '" + [string]$active.Name + "'.") -ForegroundColor Yellow
         Write-Host ('  Verify command: ' + [string]$active.VerifyCommand) -ForegroundColor Gray
         $c = (Read-GenAIPrompt -Prompt ("This RUNS a real command in " + [string]$active.WorkingDir + ". Type 'run' to confirm")).Trim()
-        if ($c -ne 'run') { Write-Host "`n• Verify not confirmed; nothing was run.`n" -ForegroundColor DarkGray; return $false }
+        if ($c -ne 'run') { Write-Host "`n• Verify not confirmed; nothing was run.`n" -ForegroundColor DarkGray; return 'declined' }
         $script:genAIVerifyConfirmed = $true
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-confirmed'; user = $env:USERNAME }
     }
@@ -512,7 +516,7 @@ function Invoke-GenAITaskVerify {
     if ($res.Passed) {
         Write-Host "`n• Verify PASSED.`n" -ForegroundColor Green
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-pass'; user = $env:USERNAME }
-        return $true
+        return 'pass'
     }
     Write-Host ("`n• Verify FAILED (exit " + [int]$res.ExitCode + $(if ($res.TimedOut) { ', timed out' } else { '' }) + ").") -ForegroundColor Red
 
@@ -536,7 +540,7 @@ function Invoke-GenAITaskVerify {
         if ($res.Passed) {
             Write-Host "`n• Verify PASSED after the fix.`n" -ForegroundColor Green
             Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-pass'; user = $env:USERNAME }
-            return $true
+            return 'pass'
         }
         Write-Host ("`n• Verify still FAILED (exit " + [int]$res.ExitCode + ").") -ForegroundColor Red
     }
@@ -549,7 +553,7 @@ function Invoke-GenAITaskVerify {
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-exhausted'; user = $env:USERNAME; exitCode = [int]$res.ExitCode }
     }
     Write-Host ("`n• Verify did not pass. The step is marked failed - review, then /task run to retry.`n") -ForegroundColor Yellow
-    return $false
+    return 'fail'
 }
 
 function Invoke-GenAITaskRunAll {
