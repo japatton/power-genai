@@ -79,7 +79,7 @@ Describe 'Invoke-GenAITaskVerify' {
             $t = Import-GenAITask -Name 'v1' -Root $script:taskRoot; $t.VerifyEnabled = $false; $script:genAITaskActive = $t
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
             Invoke-GenAITaskVerify | Should -BeFalse
-            Should -Invoke Invoke-GenAIVerifyCommand -Times 0
+            Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
         }
     }
     It 'does not run when the session confirm is declined' {
@@ -88,7 +88,7 @@ Describe 'Invoke-GenAITaskVerify' {
             Mock Read-GenAIPrompt { 'no' }
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
             Invoke-GenAITaskVerify | Should -BeFalse
-            Should -Invoke Invoke-GenAIVerifyCommand -Times 0
+            Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
         }
     }
 }

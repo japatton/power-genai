@@ -189,6 +189,16 @@ Describe 'Set-GenAITask (/task)' {
             Should -Invoke Invoke-GenAITaskVerify -Times 1
         }
     }
+    It 'new records verifyEnabled in the created audit when verify is enabled' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new()
+            $script:pq.Enqueue('g'); $script:pq.Enqueue(''); $script:pq.Enqueue('./build.ps1 -Task Test'); $script:pq.Enqueue('y')
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vtask'
+            $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'vtask')) 'task-audit.jsonl'
+            (Get-Content -LiteralPath $audit -Raw) | Should -Match '"verifyEnabled":true'
+        }
+    }
     It 'verify with an unknown argument does not run verify' {
         InModuleScope PowerGenAI {
             $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
