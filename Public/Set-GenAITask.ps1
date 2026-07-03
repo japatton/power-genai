@@ -262,14 +262,17 @@ function Invoke-GenAITaskStep {
         already-done steps + this step, asks the model (via Invoke-GenAIBuildCall) for a change-set against
         the task's WorkingDir, shows an advisory critique + a PS-syntax gate + a per-file diff, and on your
         confirm writes the files and marks the step done (y) / skipped (s) / leaves it pending (N). Model or
-        gate failures mark the step failed (retryable). Offers a per-step git commit. Executes NOTHING - the
-        VerifyCommand is never run here.
+        gate failures mark the step failed (retryable). Offers a per-step git commit. Then, ONLY when the
+        approved-execution gates all hold ($POWERGENAI_ENABLE_VERIFY + per-task VerifyEnabled + a per-session
+        confirm), runs the human-fixed VerifyCommand via Invoke-GenAITaskVerify; otherwise nothing is run.
+        AI/model output is only ever written as gated files - never executed.
     .EXAMPLE
         Invoke-GenAITaskStep
     .NOTES
-        PowerShell 7.6+. Lives with Set-GenAITask. Gated writes only; no code execution.
+        PowerShell 7.6+. Lives with Set-GenAITask. Writes are human-gated; the ONLY thing ever executed is the
+        human-fixed VerifyCommand (behind the approved-execution gates), never AI/model output.
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Writes a per-user task record + human-gated file changes; executes no code.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Writes a per-user task record + human-gated file changes; the only execution is the flagged/gated human-fixed VerifyCommand (never AI/model output).')]
     [CmdletBinding()]
     param()
     $active = $script:genAITaskActive
