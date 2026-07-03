@@ -32,11 +32,12 @@ function New-GenAITaskRecord {
         [string]$Model = '',
         [string]$Provider = '',
         [string]$Role = '',
+        [bool]$VerifyEnabled = $false,
         [Parameter(Mandatory = $true)][string]$Now
     )
     @{
         Name = $Name; Goal = $Goal; WorkingDir = $WorkingDir; VerifyCommand = $VerifyCommand
-        Status = 'new'; Model = $Model; Provider = $Provider; Role = $Role
+        Status = 'new'; Model = $Model; Provider = $Provider; Role = $Role; VerifyEnabled = $VerifyEnabled
         Steps = @(); Created = $Now; LastUsed = $Now
     }
 }
