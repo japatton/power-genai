@@ -121,8 +121,8 @@ function Set-GenAITask {
             $rarg = ($rest.Trim()).ToLower()
             if ($rarg -eq 'all') { Invoke-GenAITaskRunAll -Max 0; return }
             if ($rarg -match '^\d+$') {
-                $rn = [int]$rarg
-                if ($rn -lt 1) { Write-Host "`n• Give a step count >= 1, or 'all'.`n" -ForegroundColor Yellow; return }
+                $rn = 0
+                if ((-not [int]::TryParse($rarg, [ref]$rn)) -or $rn -lt 1) { Write-Host "`n• Give a step count between 1 and 2147483647, or 'all'.`n" -ForegroundColor Yellow; return }
                 Invoke-GenAITaskRunAll -Max $rn; return
             }
             if (-not [string]::IsNullOrWhiteSpace($rarg)) { Write-Host ("`n• Unknown /task run argument '" + $rarg + "'. Usage: /task run [all|<n>].`n") -ForegroundColor Yellow; return }

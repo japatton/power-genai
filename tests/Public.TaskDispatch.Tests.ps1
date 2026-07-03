@@ -209,6 +209,56 @@ Describe 'Set-GenAITask (/task)' {
             Should -Invoke Invoke-GenAITaskVerify -Times 0 -Exactly
         }
     }
+    It 'run all routes to the driver with -Max 0' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAITaskRunAll { }
+            Mock Invoke-GenAITaskStep { 'none' }
+            Set-GenAITask -CommandInput 'run all'
+            Should -Invoke Invoke-GenAITaskRunAll -Times 1 -Exactly -ParameterFilter { $Max -eq 0 }
+            Should -Invoke Invoke-GenAITaskStep -Times 0 -Exactly
+        }
+    }
+    It 'run <n> routes to the driver with -Max n' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAITaskRunAll { }
+            Set-GenAITask -CommandInput 'run 3'
+            Should -Invoke Invoke-GenAITaskRunAll -Times 1 -Exactly -ParameterFilter { $Max -eq 3 }
+        }
+    }
+    It 'bare run routes to a single step, not the driver' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAITaskRunAll { }
+            Mock Invoke-GenAITaskStep { 'none' }
+            Set-GenAITask -CommandInput 'run'
+            Should -Invoke Invoke-GenAITaskStep -Times 1 -Exactly
+            Should -Invoke Invoke-GenAITaskRunAll -Times 0 -Exactly
+        }
+    }
+    It 'run 0 is rejected (neither the driver nor a step runs)' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAITaskRunAll { }
+            Mock Invoke-GenAITaskStep { 'none' }
+            Set-GenAITask -CommandInput 'run 0'
+            Should -Invoke Invoke-GenAITaskRunAll -Times 0 -Exactly
+            Should -Invoke Invoke-GenAITaskStep -Times 0 -Exactly
+        }
+    }
+    It 'run with an out-of-range count is rejected, not thrown' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAITaskRunAll { }
+            { Set-GenAITask -CommandInput 'run 99999999999' } | Should -Not -Throw
+            Should -Invoke Invoke-GenAITaskRunAll -Times 0 -Exactly
+        }
+    }
+    It 'run with an unknown argument is rejected' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAITaskRunAll { }
+            Mock Invoke-GenAITaskStep { 'none' }
+            Set-GenAITask -CommandInput 'run bogus'
+            Should -Invoke Invoke-GenAITaskRunAll -Times 0 -Exactly
+            Should -Invoke Invoke-GenAITaskStep -Times 0 -Exactly
+        }
+    }
     It 'registers the /task command' {
         InModuleScope PowerGenAI { $script:GenAISlashCommands.ContainsKey('task') | Should -BeTrue }
     }
