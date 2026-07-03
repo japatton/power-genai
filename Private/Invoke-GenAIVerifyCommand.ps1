@@ -27,7 +27,8 @@ function Invoke-GenAIVerifyCommand {
         [int]$TimeoutSec = 0
     )
     if ($TimeoutSec -le 0) {
-        $TimeoutSec = if ($env:POWERGENAI_VERIFY_TIMEOUT_SEC -match '^\d+$') { [int]$env:POWERGENAI_VERIFY_TIMEOUT_SEC } else { 300 }
+        $envT = 0
+        $TimeoutSec = if ([int]::TryParse([string]$env:POWERGENAI_VERIFY_TIMEOUT_SEC, [ref]$envT) -and $envT -ge 1) { [Math]::Min($envT, 86400) } else { 300 }
     }
     $psi = [System.Diagnostics.ProcessStartInfo]::new('pwsh')
     foreach ($a in @('-NoProfile', '-NonInteractive', '-Command', $Command)) { [void]$psi.ArgumentList.Add($a) }
@@ -48,8 +49,9 @@ function Invoke-GenAIVerifyCommand {
             try { $p.Kill($true) } catch { }
             try { [void]$p.WaitForExit(5000) } catch { }
         }
-        try { $out = $outTask.GetAwaiter().GetResult() } catch { }
-        try { $err = $errTask.GetAwaiter().GetResult() } catch { }
+        try { [void][System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($outTask, $errTask), 5000) } catch { }
+        if ($outTask.IsCompletedSuccessfully) { $out = $outTask.Result }
+        if ($errTask.IsCompletedSuccessfully) { $err = $errTask.Result }
         if (-not $timedOut) { try { $exit = $p.ExitCode } catch { $exit = -1 } }
     } catch {
         return @{ Passed = $false; ExitCode = -1; Output = ('failed to start verify command: ' + $_.Exception.Message); TimedOut = $false }
