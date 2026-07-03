@@ -27,7 +27,7 @@ Describe 'Invoke-GenAITaskVerify' {
     It 'returns true and audits verify-pass when verify passes' {
         InModuleScope PowerGenAI {
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = 'ok'; TimedOut = $false } }
-            Invoke-GenAITaskVerify | Should -BeTrue
+            Invoke-GenAITaskVerify | Should -Be 'pass'
             $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'v1')) 'task-audit.jsonl'
             (Get-Content -LiteralPath $audit -Raw) | Should -Match 'verify-pass'
         }
@@ -39,7 +39,7 @@ Describe 'Invoke-GenAITaskVerify' {
             $script:vq.Enqueue(@{ Passed = $true;  ExitCode = 0; Output = 'ok';   TimedOut = $false })
             Mock Invoke-GenAIVerifyCommand { $script:vq.Dequeue() }
             Mock Invoke-GenAIApplyFromInstruction { @{ Outcome = 'applied'; Written = @('a.ps1') } }
-            Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -BeTrue
+            Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -Be 'pass'
             Should -Invoke Invoke-GenAIApplyFromInstruction -Times 1
         }
     }
@@ -48,7 +48,7 @@ Describe 'Invoke-GenAITaskVerify' {
             $env:POWERGENAI_VERIFY_MAX_ROUNDS = '2'
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $false; ExitCode = 1; Output = 'still failing'; TimedOut = $false } }
             Mock Invoke-GenAIApplyFromInstruction { @{ Outcome = 'applied'; Written = @('a.ps1') } }
-            Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -BeFalse
+            Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -Be 'fail'
             $t2 = Import-GenAITask -Name 'v1' -Root $script:taskRoot
             $t2.Steps[0].Status | Should -Be 'failed'
             $t2.Steps[0].Result | Should -Match 'still failing'
@@ -60,7 +60,7 @@ Describe 'Invoke-GenAITaskVerify' {
         InModuleScope PowerGenAI {
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $false; ExitCode = 1; Output = 'fail'; TimedOut = $false } }
             Mock Invoke-GenAIApplyFromInstruction { @{ Outcome = 'decline' } }
-            Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -BeFalse
+            Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -Be 'fail'
             Should -Invoke Invoke-GenAIVerifyCommand -Times 1 -Exactly
         }
     }
@@ -70,7 +70,7 @@ Describe 'Invoke-GenAITaskVerify' {
             $t.WorkingDir = Join-Path $TestDrive ('gone-' + [Guid]::NewGuid().ToString('N'))
             $script:genAITaskActive = $t
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
-            Invoke-GenAITaskVerify | Should -BeFalse
+            Invoke-GenAITaskVerify | Should -Be 'blocked'
             Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
         }
     }
@@ -78,7 +78,7 @@ Describe 'Invoke-GenAITaskVerify' {
         InModuleScope PowerGenAI {
             $t = Import-GenAITask -Name 'v1' -Root $script:taskRoot; $t.VerifyEnabled = $false; $script:genAITaskActive = $t
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
-            Invoke-GenAITaskVerify | Should -BeFalse
+            Invoke-GenAITaskVerify | Should -Be 'blocked'
             Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
         }
     }
@@ -87,7 +87,7 @@ Describe 'Invoke-GenAITaskVerify' {
             $script:genAIVerifyConfirmed = $false
             Mock Read-GenAIPrompt { 'no' }
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
-            Invoke-GenAITaskVerify | Should -BeFalse
+            Invoke-GenAITaskVerify | Should -Be 'declined'
             Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
         }
     }

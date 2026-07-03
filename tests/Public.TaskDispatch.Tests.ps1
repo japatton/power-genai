@@ -221,8 +221,10 @@ Describe 'Set-GenAITask (/task)' {
     It 'run <n> routes to the driver with -Max n' {
         InModuleScope PowerGenAI {
             Mock Invoke-GenAITaskRunAll { }
+            Mock Invoke-GenAITaskStep { 'none' }
             Set-GenAITask -CommandInput 'run 3'
             Should -Invoke Invoke-GenAITaskRunAll -Times 1 -Exactly -ParameterFilter { $Max -eq 3 }
+            Should -Invoke Invoke-GenAITaskStep -Times 0 -Exactly
         }
     }
     It 'bare run routes to a single step, not the driver' {

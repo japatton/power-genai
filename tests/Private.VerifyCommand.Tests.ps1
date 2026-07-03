@@ -26,4 +26,14 @@ Describe 'Invoke-GenAIVerifyCommand (spawns real child pwsh)' {
             $r.TimedOut | Should -BeTrue; $r.Passed | Should -BeFalse
         }
     }
+    It 'tolerates a garbage POWERGENAI_VERIFY_TIMEOUT_SEC (no throw; uses the default)' {
+        InModuleScope PowerGenAI {
+            $saved = $env:POWERGENAI_VERIFY_TIMEOUT_SEC
+            try {
+                $env:POWERGENAI_VERIFY_TIMEOUT_SEC = '99999999999'
+                $r = Invoke-GenAIVerifyCommand -Command 'exit 0' -WorkingDir $TestDrive
+                $r.Passed | Should -BeTrue
+            } finally { $env:POWERGENAI_VERIFY_TIMEOUT_SEC = $saved }
+        }
+    }
 }
