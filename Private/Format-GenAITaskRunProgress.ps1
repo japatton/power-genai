@@ -4,7 +4,7 @@ function Format-GenAITaskRunProgress {
         Builds the /task run all per-step header and the run summary line (pure).
     .DESCRIPTION
         Pure string builder. Kind 'step' -> "• [n/total] Step n: <desc>". Kind 'summary' -> a line keyed by
-        StopReason (complete / max / failed / declined / none), with a "/task run all to resume" hint when
+        StopReason (complete / max / failed / declined / paused / none), with a "/task run all to resume" hint when
         steps remain. No IO, no state.
     .NOTES
         PowerShell 7.6+. Private (not exported). Pure.

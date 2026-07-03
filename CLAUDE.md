@@ -210,7 +210,9 @@ pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0; Invoke-Peste
 - **Never hit the network or the real host.** Mock `Invoke-RestMethod` (for the gateway wrapper) or
   `Invoke-GenAIRestCall` (for anything above it). `tests/_helpers/TestHelpers.psm1` provides
   `Import-PowerGenAIForTest` and `New-GatewayResponse`.
-- Intentionally untested: `Convert-PDFtoMD` (Word COM), `Invoke-LatencyTest` (ICMP).
+- Intentionally untested: `Convert-PDFtoMD` (Word COM), `Invoke-LatencyTest` (ICMP). `Invoke-GenAIVerifyCommand`'s
+  direct tests deliberately spawn a hermetic child `pwsh` (e.g. `exit 0`) — a bounded, intentional exception to
+  "never hit the real host", since the isolated verify sink can't be verified any other way.
 - TUI native/render/lifecycle layers are CI-untested (real console required); the TUI brain is
   pure and fully unit-tested with fake events.
 

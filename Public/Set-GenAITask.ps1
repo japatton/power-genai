@@ -275,7 +275,7 @@ function Invoke-GenAITaskStep {
         confirm writes the files and marks the step done (y) / skipped (s) / leaves it pending (N). Then, ONLY
         when the approved-execution gates all hold, runs the human-fixed VerifyCommand via Invoke-GenAITaskVerify;
         otherwise nothing is run. AI/model output is only ever written as gated files - never executed.
-        RETURNS a [string] outcome: 'applied' / 'skipped' / 'declined' / 'failed' / 'none' (for the run driver).
+        RETURNS a [string] outcome: 'applied' / 'skipped' / 'declined' / 'failed' / 'paused' / 'none' (for the run driver).
     .PARAMETER Quiet
         Suppresses the pre-diff step header and the "Next: /task run" hints (used by /task run all).
     .EXAMPLE
