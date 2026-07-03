@@ -73,7 +73,7 @@
     $script:GenAITuiModalCommands = @()   # modal machinery retained (dormant) for future shell-out-only commands
     # Commands that run UNCAPTURED in the TUI so their progressive output streams live via
     # Write-GenAIOutput and their inline Read-GenAIPrompt prompts render in place.
-    $script:genAIInteractiveCommands = @('buildfeature')
+    $script:genAIInteractiveCommands = @('buildfeature', 'task')
     $script:genAIVimEnabled = (Test-GenAITruthy -Value $env:POWERGENAI_VIMODE)   # /vimode toggles it
 
     # Session state - initialized BEFORE the TUI loop so the TUI (which reads genAIInputHistory /
