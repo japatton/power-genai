@@ -41,8 +41,9 @@
             $saved = $env:POWERGENAI_VERIFY_TIMEOUT_SEC
             try {
                 $env:POWERGENAI_VERIFY_TIMEOUT_SEC = '99999999999'
-                $r = $null
-                { $r = Invoke-GenAIVerifyCommand -Command 'exit 0' -WorkingDir $TestDrive } | Should -Not -Throw
+                # assign directly (not inside a { } | Should -Not -Throw scriptblock, whose child scope
+                # would not leak $r); a pre-fix OverflowException on this line fails the test implicitly.
+                $r = Invoke-GenAIVerifyCommand -Command 'exit 0' -WorkingDir $TestDrive
                 $r.Passed | Should -BeTrue
             } finally { $env:POWERGENAI_VERIFY_TIMEOUT_SEC = $saved }
         }
