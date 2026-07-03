@@ -29,26 +29,26 @@ function Set-GenAITask {
     switch ($sub) {
         { $_ -in @('', 'list') } {
             $list = @(Get-GenAITaskList)
-            if ($list.Count -eq 0) { Write-Host "`n• No tasks yet. /task new <name> creates one.`n" -ForegroundColor Yellow; return }
-            Write-Host "`nTasks:" -ForegroundColor Cyan
+            if ($list.Count -eq 0) { Write-GenAIOutput -Text "`n• No tasks yet. /task new <name> creates one.`n" -Color 'Yellow'; return }
+            Write-GenAIOutput -Text "`nTasks:" -Color 'Cyan'
             foreach ($t in $list) {
                 $mark = if ([string]$t.Name -eq $activeName) { '* ' } else { '  ' }
                 $goal = [string]$t.Goal; if ($goal.Length -gt 50) { $goal = $goal.Substring(0, 47) + '...' }
-                Write-Host ("  " + $mark + ('[' + [string]$t.Status + '] ').PadRight(12) + [string]$t.Name + "   " + $goal) -ForegroundColor Gray
+                Write-GenAIOutput -Text ("  " + $mark + ('[' + [string]$t.Status + '] ').PadRight(12) + [string]$t.Name + "   " + $goal) -Color 'Gray'
             }
-            Write-Host "  /task new <name> | plan | run | verify | switch <name> | show [name] | pause | resume | done | abandon | rm <name>`n" -ForegroundColor DarkGray
+            Write-GenAIOutput -Text "  /task new <name> | plan | run | verify | switch <name> | show [name] | pause | resume | done | abandon | rm <name>`n" -Color 'DarkGray'
             return
         }
         'new' {
             $name = $rest.Trim('"')
-            if ([string]::IsNullOrWhiteSpace($name)) { Write-Host "`n• Usage: /task new <name>`n" -ForegroundColor Yellow; return }
-            if (Import-GenAITask -Name $name) { Write-Host ("`n• A task named '" + $name + "' already exists. Use /task switch " + $name + ".`n") -ForegroundColor Yellow; return }
+            if ([string]::IsNullOrWhiteSpace($name)) { Write-GenAIOutput -Text "`n• Usage: /task new <name>`n" -Color 'Yellow'; return }
+            if (Import-GenAITask -Name $name) { Write-GenAIOutput -Text ("`n• A task named '" + $name + "' already exists. Use /task switch " + $name + ".`n") -Color 'Yellow'; return }
             $goal = (Read-GenAIPrompt -Prompt 'Goal for this task').Trim()
-            if ([string]::IsNullOrWhiteSpace($goal)) { Write-Host "`n• Cancelled: a goal is required.`n" -ForegroundColor Yellow; return }
+            if ([string]::IsNullOrWhiteSpace($goal)) { Write-GenAIOutput -Text "`n• Cancelled: a goal is required.`n" -Color 'Yellow'; return }
             $dirDefault = if ($script:genAISessionWorkingDir) { [string]$script:genAISessionWorkingDir } else { (Get-Location).Path }
             $dirIn = (Read-GenAIPrompt -Prompt ('Working dir [' + $dirDefault + ']')).Trim().Trim('"')
             $dir = if ([string]::IsNullOrWhiteSpace($dirIn)) { $dirDefault } else { $dirIn }
-            if (-not (Test-Path -LiteralPath $dir -PathType Container)) { Write-Host ("`n• Not a directory: " + $dir + "`n") -ForegroundColor Yellow; return }
+            if (-not (Test-Path -LiteralPath $dir -PathType Container)) { Write-GenAIOutput -Text ("`n• Not a directory: " + $dir + "`n") -Color 'Yellow'; return }
             $verify = (Read-GenAIPrompt -Prompt 'Verify command (optional, blank to skip)').Trim()
             $verifyEnabled = $false
             if (-not [string]::IsNullOrWhiteSpace($verify)) {
@@ -62,37 +62,37 @@ function Set-GenAITask {
             $rec = New-GenAITaskRecord -Name $name -Goal $goal -WorkingDir ((Resolve-Path -LiteralPath $dir).Path) -VerifyCommand $verify -VerifyEnabled $verifyEnabled -Model $model -Provider $prov -Role $role -Now $now
             Switch-GenAITaskTo -Task $rec
             Add-GenAITaskAuditRecord -Name $name -Record @{ time = $now; event = 'created'; user = $env:USERNAME; goal = $goal; workingDir = $rec.WorkingDir; verify = $verify; verifyEnabled = $verifyEnabled }
-            Write-Host ("`n• Created and selected task '" + $name + "' (" + $rec.WorkingDir + ").`n") -ForegroundColor Cyan
+            Write-GenAIOutput -Text ("`n• Created and selected task '" + $name + "' (" + $rec.WorkingDir + ").`n") -Color 'Cyan'
             return
         }
         'switch' {
             $name = $rest.Trim('"')
-            if ([string]::IsNullOrWhiteSpace($name)) { Write-Host "`n• Usage: /task switch <name>`n" -ForegroundColor Yellow; return }
+            if ([string]::IsNullOrWhiteSpace($name)) { Write-GenAIOutput -Text "`n• Usage: /task switch <name>`n" -Color 'Yellow'; return }
             $target = Import-GenAITask -Name $name
-            if (-not $target) { Write-Host ("`n• No task named '" + $name + "'.`n") -ForegroundColor Yellow; return }
+            if (-not $target) { Write-GenAIOutput -Text ("`n• No task named '" + $name + "'.`n") -Color 'Yellow'; return }
             Switch-GenAITaskTo -Task $target
-            Write-Host ("`n• Selected task '" + $target.Name + "'.`n") -ForegroundColor Cyan
+            Write-GenAIOutput -Text ("`n• Selected task '" + $target.Name + "'.`n") -Color 'Cyan'
             return
         }
         'show' {
             $name = if ([string]::IsNullOrWhiteSpace($rest)) { $activeName } else { $rest.Trim('"') }
-            if ([string]::IsNullOrWhiteSpace($name)) { Write-Host "`n• No active task. /task show <name> or /task new <name>.`n" -ForegroundColor Yellow; return }
+            if ([string]::IsNullOrWhiteSpace($name)) { Write-GenAIOutput -Text "`n• No active task. /task show <name> or /task new <name>.`n" -Color 'Yellow'; return }
             $t = Import-GenAITask -Name $name
-            if (-not $t) { Write-Host ("`n• No task named '" + $name + "'.`n") -ForegroundColor Yellow; return }
-            Write-Host ("`nTask: " + [string]$t.Name + "   [" + [string]$t.Status + "]") -ForegroundColor Cyan
-            Write-Host ("  Goal:    " + [string]$t.Goal) -ForegroundColor Gray
-            Write-Host ("  Dir:     " + [string]$t.WorkingDir) -ForegroundColor Gray
-            Write-Host ("  Verify:  " + $(if ([string]$t.VerifyCommand) { [string]$t.VerifyCommand } else { '(none)' })) -ForegroundColor Gray
-            if (@($t.Steps).Count -eq 0) { Write-Host "  Steps:   (none yet)" -ForegroundColor DarkGray }
+            if (-not $t) { Write-GenAIOutput -Text ("`n• No task named '" + $name + "'.`n") -Color 'Yellow'; return }
+            Write-GenAIOutput -Text ("`nTask: " + [string]$t.Name + "   [" + [string]$t.Status + "]") -Color 'Cyan'
+            Write-GenAIOutput -Text ("  Goal:    " + [string]$t.Goal) -Color 'Gray'
+            Write-GenAIOutput -Text ("  Dir:     " + [string]$t.WorkingDir) -Color 'Gray'
+            Write-GenAIOutput -Text ("  Verify:  " + $(if ([string]$t.VerifyCommand) { [string]$t.VerifyCommand } else { '(none)' })) -Color 'Gray'
+            if (@($t.Steps).Count -eq 0) { Write-GenAIOutput -Text "  Steps:   (none yet)" -Color 'DarkGray' }
             else {
-                Write-Host "  Steps:" -ForegroundColor Gray
-                foreach ($s in @($t.Steps)) { Write-Host ("    " + ([string]$s.Index).PadRight(3) + "[" + [string]$s.Status + "] " + [string]$s.Description) -ForegroundColor Gray }
+                Write-GenAIOutput -Text "  Steps:" -Color 'Gray'
+                foreach ($s in @($t.Steps)) { Write-GenAIOutput -Text ("    " + ([string]$s.Index).PadRight(3) + "[" + [string]$s.Status + "] " + [string]$s.Description) -Color 'Gray' }
             }
-            Write-Host ''
+            Write-GenAIOutput -Text ''
             return
         }
         { $_ -in @('pause', 'resume', 'done', 'abandon') } {
-            if (-not $script:genAITaskActive) { Write-Host "`n• No active task.`n" -ForegroundColor Yellow; return }
+            if (-not $script:genAITaskActive) { Write-GenAIOutput -Text "`n• No active task.`n" -Color 'Yellow'; return }
             $newStatus = switch ($sub) { 'pause' { 'paused' } 'resume' { 'active' } 'done' { 'done' } 'abandon' { 'abandoned' } }
             $now = (Get-Date).ToString('o')
             if ($sub -eq 'resume') { Suspend-GenAIOtherActiveTask -ExceptName ([string]$script:genAITaskActive.Name) -Now $now }
@@ -100,20 +100,20 @@ function Set-GenAITask {
             $script:genAITaskActive = $snap
             Save-GenAITask -Task $snap
             Add-GenAITaskAuditRecord -Name ([string]$snap.Name) -Record @{ time = $now; event = $sub; user = $env:USERNAME; status = $newStatus }
-            Write-Host ("`n• Task '" + [string]$snap.Name + "' is now " + $newStatus + ".`n") -ForegroundColor Cyan
+            Write-GenAIOutput -Text ("`n• Task '" + [string]$snap.Name + "' is now " + $newStatus + ".`n") -Color 'Cyan'
             return
         }
         'rm' {
             $name = $rest.Trim('"')
-            if ([string]::IsNullOrWhiteSpace($name)) { Write-Host "`n• Usage: /task rm <name>`n" -ForegroundColor Yellow; return }
+            if ([string]::IsNullOrWhiteSpace($name)) { Write-GenAIOutput -Text "`n• Usage: /task rm <name>`n" -Color 'Yellow'; return }
             $rec = Import-GenAITask -Name $name
-            if (-not $rec) { Write-Host ("`n• No task named '" + $name + "'.`n") -ForegroundColor Yellow; return }
+            if (-not $rec) { Write-GenAIOutput -Text ("`n• No task named '" + $name + "'.`n") -Color 'Yellow'; return }
             $ans = (Read-GenAIPrompt -Prompt ("Remove task '" + $name + "'? (y/N)")).Trim()
-            if ($ans -notmatch '^(y|yes)$') { Write-Host "`n• Cancelled.`n" -ForegroundColor DarkGray; return }
+            if ($ans -notmatch '^(y|yes)$') { Write-GenAIOutput -Text "`n• Cancelled.`n" -Color 'DarkGray'; return }
             $dir = Join-Path (Get-GenAITaskPath) (ConvertTo-GenAITaskSafeName -Name $name)
             if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
             if ($activeName -eq [string]$rec.Name) { $script:genAITaskActive = $null }
-            Write-Host ("`n• Removed task '" + $name + "'.`n") -ForegroundColor Cyan
+            Write-GenAIOutput -Text ("`n• Removed task '" + $name + "'.`n") -Color 'Cyan'
             return
         }
         'plan' { Invoke-GenAITaskPlan; return }
@@ -122,16 +122,16 @@ function Set-GenAITask {
             if ($rarg -eq 'all') { Invoke-GenAITaskRunAll -Max 0; return }
             if ($rarg -match '^\d+$') {
                 $rn = 0
-                if ((-not [int]::TryParse($rarg, [ref]$rn)) -or $rn -lt 1) { Write-Host "`n• Give a step count between 1 and 2147483647, or 'all'.`n" -ForegroundColor Yellow; return }
+                if ((-not [int]::TryParse($rarg, [ref]$rn)) -or $rn -lt 1) { Write-GenAIOutput -Text "`n• Give a step count between 1 and 2147483647, or 'all'.`n" -Color 'Yellow'; return }
                 Invoke-GenAITaskRunAll -Max $rn; return
             }
-            if (-not [string]::IsNullOrWhiteSpace($rarg)) { Write-Host ("`n• Unknown /task run argument '" + $rarg + "'. Usage: /task run [all|<n>].`n") -ForegroundColor Yellow; return }
+            if (-not [string]::IsNullOrWhiteSpace($rarg)) { Write-GenAIOutput -Text ("`n• Unknown /task run argument '" + $rarg + "'. Usage: /task run [all|<n>].`n") -Color 'Yellow'; return }
             [void](Invoke-GenAITaskStep); return
         }
         'verify' {
             $arg = ($rest.Trim()).ToLower()
             if ($arg -in @('enable', 'disable')) {
-                if (-not $script:genAITaskActive) { Write-Host "`n• No active task.`n" -ForegroundColor Yellow; return }
+                if (-not $script:genAITaskActive) { Write-GenAIOutput -Text "`n• No active task.`n" -Color 'Yellow'; return }
                 $now = (Get-Date).ToString('o')
                 $val = ($arg -eq 'enable')
                 $snap = Set-GenAITaskState -Task $script:genAITaskActive -Now $now
@@ -139,13 +139,13 @@ function Set-GenAITask {
                 $script:genAITaskActive = $snap
                 Save-GenAITask -Task $snap
                 Add-GenAITaskAuditRecord -Name ([string]$snap.Name) -Record @{ time = $now; event = $(if ($val) { 'verify-enabled' } else { 'verify-disabled' }); user = $env:USERNAME }
-                Write-Host ("`n• Verify execution " + $(if ($val) { 'ENABLED' } else { 'disabled' }) + " for task '" + [string]$snap.Name + "'" + $(if ($val) { ' (still needs $env:POWERGENAI_ENABLE_VERIFY + a per-session confirm)' } else { '' }) + ".`n") -ForegroundColor $(if ($val) { 'Yellow' } else { 'DarkGray' })
+                Write-GenAIOutput -Text ("`n• Verify execution " + $(if ($val) { 'ENABLED' } else { 'disabled' }) + " for task '" + [string]$snap.Name + "'" + $(if ($val) { ' (still needs $env:POWERGENAI_ENABLE_VERIFY + a per-session confirm)' } else { '' }) + ".`n") -Color $(if ($val) { 'Yellow' } else { 'DarkGray' })
                 return
             }
-            if (-not [string]::IsNullOrWhiteSpace($arg)) { Write-Host ("`n• Unknown /task verify argument '" + $arg + "'. Usage: /task verify [enable|disable]  (bare /task verify runs it).`n") -ForegroundColor Yellow; return }
+            if (-not [string]::IsNullOrWhiteSpace($arg)) { Write-GenAIOutput -Text ("`n• Unknown /task verify argument '" + $arg + "'. Usage: /task verify [enable|disable]  (bare /task verify runs it).`n") -Color 'Yellow'; return }
             [void](Invoke-GenAITaskVerify); return
         }
-        default { Write-Host ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm]`n") -ForegroundColor Yellow; return }
+        default { Write-GenAIOutput -Text ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm]`n") -Color 'Yellow'; return }
     }
 }
 
@@ -199,15 +199,15 @@ function Invoke-GenAITaskPlan {
     [CmdletBinding()]
     param()
     $active = $script:genAITaskActive
-    if (-not $active) { Write-Host "`n• No active task. /task new <name> or /task switch <name> first.`n" -ForegroundColor Yellow; return }
-    if ([string]::IsNullOrWhiteSpace([string]$active.Goal)) { Write-Host "`n• The active task has no goal to plan.`n" -ForegroundColor Yellow; return }
+    if (-not $active) { Write-GenAIOutput -Text "`n• No active task. /task new <name> or /task switch <name> first.`n" -Color 'Yellow'; return }
+    if ([string]::IsNullOrWhiteSpace([string]$active.Goal)) { Write-GenAIOutput -Text "`n• The active task has no goal to plan.`n" -Color 'Yellow'; return }
     if (@($active.Steps).Count -gt 0) {
         $ow = (Read-GenAIPrompt -Prompt ("Task '" + [string]$active.Name + "' already has " + @($active.Steps).Count + " step(s). Replace them? (y/N)")).Trim()
-        if ($ow -notmatch '^(y|yes)$') { Write-Host "`n• Keeping the existing plan.`n" -ForegroundColor DarkGray; return }
+        if ($ow -notmatch '^(y|yes)$') { Write-GenAIOutput -Text "`n• Keeping the existing plan.`n" -Color 'DarkGray'; return }
     }
 
     if (-not (Test-Path -LiteralPath ([string]$active.WorkingDir) -PathType Container)) {
-        Write-Host ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -ForegroundColor Yellow
+        Write-GenAIOutput -Text ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -Color 'Yellow'
         return
     }
 
@@ -228,7 +228,7 @@ function Invoke-GenAITaskPlan {
             $text = Invoke-GenAIBuildCall -Messages $msgs -Model $model -Temperature 0.2 -MaxTokens 4000
         } catch {
             if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
-            Write-Host ("`n• Plan generation failed: " + $_.Exception.Message + "`n") -ForegroundColor Red
+            Write-GenAIOutput -Text ("`n• Plan generation failed: " + $_.Exception.Message + "`n") -Color 'Red'
             $retry = (Read-GenAIPrompt -Prompt 'Try again? (y/N)').Trim()
             if ($retry -match '^(y|yes)$') { $feedback = ''; continue } else { return }
         }
@@ -236,13 +236,13 @@ function Invoke-GenAITaskPlan {
 
         $steps = @(ConvertFrom-GenAITaskPlanResponse -Text ([string]$text))
         if ($steps.Count -eq 0) {
-            Write-Host "`n• The model returned no usable steps.`n" -ForegroundColor Yellow
+            Write-GenAIOutput -Text "`n• The model returned no usable steps.`n" -Color 'Yellow'
             $again = (Read-GenAIPrompt -Prompt 'Regenerate? (y/N)').Trim()
             if ($again -match '^(y|yes)$') { $feedback = ''; continue } else { return }
         }
 
-        Write-Host ("`nProposed plan (" + $steps.Count + " step(s)):") -ForegroundColor Cyan
-        for ($i = 0; $i -lt $steps.Count; $i++) { Write-Host ("  " + ($i + 1).ToString().PadRight(3) + [string]$steps[$i]) -ForegroundColor Gray }
+        Write-GenAIOutput -Text ("`nProposed plan (" + $steps.Count + " step(s)):") -Color 'Cyan'
+        for ($i = 0; $i -lt $steps.Count; $i++) { Write-GenAIOutput -Text ("  " + ($i + 1).ToString().PadRight(3) + [string]$steps[$i]) -Color 'Gray' }
         $ans = (Read-GenAIPrompt -Prompt 'Approve this plan? (y save / r regenerate / N cancel)').Trim().ToLower()
         if ($ans -in @('y', 'yes')) {
             $stepRecs = @()
@@ -252,13 +252,13 @@ function Invoke-GenAITaskPlan {
             $script:genAITaskActive = $snap
             Save-GenAITask -Task $snap
             Add-GenAITaskAuditRecord -Name ([string]$snap.Name) -Record @{ time = $now; event = 'planned'; user = $env:USERNAME; stepCount = $steps.Count }
-            Write-Host ("`n• Saved a " + $steps.Count + "-step plan to task '" + [string]$snap.Name + "'.`n") -ForegroundColor Cyan
+            Write-GenAIOutput -Text ("`n• Saved a " + $steps.Count + "-step plan to task '" + [string]$snap.Name + "'.`n") -Color 'Cyan'
             return
         } elseif ($ans -eq 'r') {
             $feedback = (Read-GenAIPrompt -Prompt 'What should change?').Trim()
             continue
         } else {
-            Write-Host "`n• Cancelled; the plan was not saved.`n" -ForegroundColor DarkGray
+            Write-GenAIOutput -Text "`n• Cancelled; the plan was not saved.`n" -Color 'DarkGray'
             return
         }
     }
@@ -288,14 +288,14 @@ function Invoke-GenAITaskStep {
     [CmdletBinding()]
     param([switch]$Quiet)
     $active = $script:genAITaskActive
-    if (-not $active) { Write-Host "`n• No active task. /task new <name> or /task switch <name> first.`n" -ForegroundColor Yellow; return 'none' }
-    if (@($active.Steps).Count -eq 0) { Write-Host "`n• The active task has no steps yet. Run /task plan first.`n" -ForegroundColor Yellow; return 'none' }
+    if (-not $active) { Write-GenAIOutput -Text "`n• No active task. /task new <name> or /task switch <name> first.`n" -Color 'Yellow'; return 'none' }
+    if (@($active.Steps).Count -eq 0) { Write-GenAIOutput -Text "`n• The active task has no steps yet. Run /task plan first.`n" -Color 'Yellow'; return 'none' }
     if (-not (Test-Path -LiteralPath ([string]$active.WorkingDir) -PathType Container)) {
-        Write-Host ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -ForegroundColor Yellow
+        Write-GenAIOutput -Text ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -Color 'Yellow'
         return 'none'
     }
     $step = Get-GenAINextTaskStep -Task $active
-    if (-not $step) { Write-Host "`n• All steps are done or skipped - nothing to run.`n" -ForegroundColor Cyan; return 'none' }
+    if (-not $step) { Write-GenAIOutput -Text "`n• All steps are done or skipped - nothing to run.`n" -Color 'Cyan'; return 'none' }
 
     $stepIdx = [int]$step.Index
     $stepNum = $stepIdx + 1
@@ -326,19 +326,19 @@ function Invoke-GenAITaskStep {
     } catch {
         if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = $_.Exception.Message }
-        Write-Host ("`n• Step " + $stepNum + " generation failed: " + $_.Exception.Message + "  (marked failed; /task run to retry)`n") -ForegroundColor Red
+        Write-GenAIOutput -Text ("`n• Step " + $stepNum + " generation failed: " + $_.Exception.Message + "  (marked failed; /task run to retry)`n") -Color 'Red'
         return 'failed'
     }
     if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
 
     if ($changes.Count -eq 0) {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = 'no changes produced' }
-        Write-Host ("`n• Step " + $stepNum + ": the model produced no file changes (marked failed; /task run to retry).`n") -ForegroundColor Yellow
+        Write-GenAIOutput -Text ("`n• Step " + $stepNum + ": the model produced no file changes (marked failed; /task run to retry).`n") -Color 'Yellow'
         return 'failed'
     }
 
     $crit = Get-GenAIApplyCritique -Changes $changes
-    if ($crit) { Write-Host "`nCritique:" -ForegroundColor Cyan; Write-Host $crit -ForegroundColor Gray }
+    if ($crit) { Write-GenAIOutput -Text "`nCritique:" -Color 'Cyan'; Write-GenAIOutput -Text $crit -Color 'Gray' }
 
     $gateFail = [System.Collections.Generic.List[string]]::new()
     foreach ($c in $changes) {
@@ -347,24 +347,24 @@ function Invoke-GenAITaskStep {
     }
     if ($gateFail.Count -gt 0) {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = 'ps-syntax-gate' }
-        Write-Host "`n• Aborted - PowerShell syntax errors (step marked failed; /task run to retry):" -ForegroundColor Red
-        foreach ($e in $gateFail) { Write-Host ('  ' + $e) -ForegroundColor Red }
+        Write-GenAIOutput -Text "`n• Aborted - PowerShell syntax errors (step marked failed; /task run to retry):" -Color 'Red'
+        foreach ($e in $gateFail) { Write-GenAIOutput -Text ('  ' + $e) -Color 'Red' }
         return 'failed'
     }
 
-    if (-not $Quiet) { Write-Host ("`nStep " + $stepNum + ' of ' + $total + ': ' + [string]$step.Description) -ForegroundColor Cyan }
+    if (-not $Quiet) { Write-GenAIOutput -Text ("`nStep " + $stepNum + ' of ' + $total + ': ' + [string]$step.Description) -Color 'Cyan' }
     foreach ($c in $changes) {
         $abs = Join-Path $work ($c.Path -replace '/', '\')
         $oldLines = if (Test-Path -LiteralPath $abs) { ([System.IO.File]::ReadAllText($abs) -replace "`r`n", "`n") -split "`n" } else { @() }
         $newLines = if ([string]::IsNullOrEmpty([string]$c.Content)) { @() } else { ([string]$c.Content -replace "`r`n", "`n") -split "`n" }
-        Write-Host ("`n--- " + $c.Path) -ForegroundColor Cyan
+        Write-GenAIOutput -Text ("`n--- " + $c.Path) -Color 'Cyan'
         foreach ($ln in (Format-GenAIGitDiffLine -DiffText ((Get-GenAIGitDiffLine -OldLines $oldLines -NewLines $newLines) -join "`n"))) {
-            Write-Host $ln.Text -ForegroundColor $ln.Color
+            Write-GenAIOutput -Text $ln.Text -Color $ln.Color
         }
     }
 
     $isRepo = (Test-GenAIGitRepo -RepoPath $work).IsRepo
-    if (-not $isRepo) { Write-Host "`n• Note: the working dir is not a git repo - applying has no automatic undo." -ForegroundColor DarkYellow }
+    if (-not $isRepo) { Write-GenAIOutput -Text "`n• Note: the working dir is not a git repo - applying has no automatic undo." -Color 'DarkYellow' }
 
     $ans = (Read-GenAIPrompt -Prompt ('Apply ' + $changes.Count + ' file change(s) for step ' + $stepNum + '? (y apply / s skip / N stop)')).Trim().ToLower()
     if ($ans -in @('y', 'yes')) {
@@ -372,7 +372,7 @@ function Invoke-GenAITaskStep {
         try {
             $written = @(Write-GenAIApplyChangeSet -WorkingDir $work -Changes $changes)
             Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'done' -Result ('applied: ' + (@($written) -join ', ')) -AuditEvent 'step-applied' -AuditExtra @{ paths = @($written) }
-            Write-Host ("`n• Applied step " + $stepNum + ' (' + $written.Count + ' file(s)).') -ForegroundColor Green
+            Write-GenAIOutput -Text ("`n• Applied step " + $stepNum + ' (' + $written.Count + ' file(s)).') -Color 'Green'
             if ($isRepo) {
                 $c2 = (Read-GenAIPrompt -Prompt 'Commit now? (y / N / type a message)').Trim()
                 if ($c2 -notmatch '^(n|no|)$') {
@@ -380,7 +380,7 @@ function Invoke-GenAITaskStep {
                     $name = if ($env:USERNAME) { $env:USERNAME } else { 'PowerGenAI' }
                     [void](Add-GenAIGitFile -RepoPath $work -Path $written)
                     $id = New-GenAIGitCommit -RepoPath $work -Message $msg -Name $name -Email "$name@localhost"
-                    Write-Host ("`n• Committed " + $id.Substring(0, 7) + ': ' + $msg) -ForegroundColor Green
+                    Write-GenAIOutput -Text ("`n• Committed " + $id.Substring(0, 7) + ': ' + $msg) -Color 'Green'
                 }
             }
             if ((Test-GenAIVerifyGate -Task $script:genAITaskActive).Allowed) {
@@ -389,20 +389,20 @@ function Invoke-GenAITaskStep {
                     'declined' { $outcome = 'paused' }
                 }
             }
-            if (-not $Quiet) { Write-Host "`n• Next: /task run  (or /task show to review).`n" -ForegroundColor DarkGray }
+            if (-not $Quiet) { Write-GenAIOutput -Text "`n• Next: /task run  (or /task show to review).`n" -Color 'DarkGray' }
         } catch {
             Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'step-error'; user = $env:USERNAME; step = $stepIdx; error = $_.Exception.Message }
-            Write-Host ("`n• Step " + $stepNum + " errored during apply/commit: " + $_.Exception.Message + "  (/task show to review; /task run to retry)`n") -ForegroundColor Red
+            Write-GenAIOutput -Text ("`n• Step " + $stepNum + " errored during apply/commit: " + $_.Exception.Message + "  (/task show to review; /task run to retry)`n") -Color 'Red'
             $outcome = 'failed'
         }
         return $outcome
     } elseif ($ans -eq 's') {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'skipped' -AuditEvent 'step-skipped'
-        Write-Host ("`n• Skipped step " + $stepNum + "." + $(if (-not $Quiet) { ' Next: /task run.' } else { '' }) + "`n") -ForegroundColor Yellow
+        Write-GenAIOutput -Text ("`n• Skipped step " + $stepNum + "." + $(if (-not $Quiet) { ' Next: /task run.' } else { '' }) + "`n") -Color 'Yellow'
         return 'skipped'
     } else {
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'step-declined'; user = $env:USERNAME; step = $stepIdx }
-        Write-Host ("`n• Stopped; step " + $stepNum + " left pending. /task run to retry.`n") -ForegroundColor DarkGray
+        Write-GenAIOutput -Text ("`n• Stopped; step " + $stepNum + " left pending. /task run to retry.`n") -Color 'DarkGray'
         return 'declined'
     }
 }
@@ -475,7 +475,7 @@ function Invoke-GenAITaskVerify {
     [CmdletBinding()]
     param([hashtable]$Step)
     $active = $script:genAITaskActive
-    if (-not $active) { Write-Host "`n• No active task.`n" -ForegroundColor Yellow; return 'noactive' }
+    if (-not $active) { Write-GenAIOutput -Text "`n• No active task.`n" -Color 'Yellow'; return 'noactive' }
 
     $gate = Test-GenAIVerifyGate -Task $active
     if (-not $gate.Allowed) {
@@ -485,20 +485,20 @@ function Invoke-GenAITaskVerify {
             'nocmd' { 'this task has no verify command' }
             default { 'verify is not available' }
         }
-        Write-Host ("`n• Cannot run verify: " + $why + ".`n") -ForegroundColor Yellow
+        Write-GenAIOutput -Text ("`n• Cannot run verify: " + $why + ".`n") -Color 'Yellow'
         return 'blocked'
     }
 
     if (-not (Test-Path -LiteralPath ([string]$active.WorkingDir) -PathType Container)) {
-        Write-Host ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -ForegroundColor Yellow
+        Write-GenAIOutput -Text ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -Color 'Yellow'
         return 'blocked'
     }
 
     if (-not $script:genAIVerifyConfirmed) {
-        Write-Host ("`n⚠ Execution is enabled for task '" + [string]$active.Name + "'.") -ForegroundColor Yellow
-        Write-Host ('  Verify command: ' + [string]$active.VerifyCommand) -ForegroundColor Gray
+        Write-GenAIOutput -Text ("`n⚠ Execution is enabled for task '" + [string]$active.Name + "'.") -Color 'Yellow'
+        Write-GenAIOutput -Text ('  Verify command: ' + [string]$active.VerifyCommand) -Color 'Gray'
         $c = (Read-GenAIPrompt -Prompt ("This RUNS a real command in " + [string]$active.WorkingDir + ". Type 'run' to confirm")).Trim()
-        if ($c -ne 'run') { Write-Host "`n• Verify not confirmed; nothing was run.`n" -ForegroundColor DarkGray; return 'declined' }
+        if ($c -ne 'run') { Write-GenAIOutput -Text "`n• Verify not confirmed; nothing was run.`n" -Color 'DarkGray'; return 'declined' }
         $script:genAIVerifyConfirmed = $true
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-confirmed'; user = $env:USERNAME }
     }
@@ -511,14 +511,14 @@ function Invoke-GenAITaskVerify {
     $redacted = [string](Protect-GenAISensitiveText -Text ([string]$res.Output))
     Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-run'; user = $env:USERNAME; command = [string]$active.VerifyCommand; exitCode = [int]$res.ExitCode; passed = [bool]$res.Passed; timedOut = [bool]$res.TimedOut }
     $tail = ((($redacted -split "`n") | Select-Object -Last 30) -join "`n")
-    if ($tail.Trim()) { Write-Host "`n--- verify output (tail) ---" -ForegroundColor DarkGray; Write-Host $tail -ForegroundColor Gray }
+    if ($tail.Trim()) { Write-GenAIOutput -Text "`n--- verify output (tail) ---" -Color 'DarkGray'; Write-GenAIOutput -Text $tail -Color 'Gray' }
 
     if ($res.Passed) {
-        Write-Host "`n• Verify PASSED.`n" -ForegroundColor Green
+        Write-GenAIOutput -Text "`n• Verify PASSED.`n" -Color 'Green'
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-pass'; user = $env:USERNAME }
         return 'pass'
     }
-    Write-Host ("`n• Verify FAILED (exit " + [int]$res.ExitCode + $(if ($res.TimedOut) { ', timed out' } else { '' }) + ").") -ForegroundColor Red
+    Write-GenAIOutput -Text ("`n• Verify FAILED (exit " + [int]$res.ExitCode + $(if ($res.TimedOut) { ', timed out' } else { '' }) + ").") -Color 'Red'
 
     $round = 0
     while ($round -lt $max) {
@@ -528,21 +528,21 @@ function Invoke-GenAITaskVerify {
         if ($out.Length -gt 8000) { $out = $out.Substring($out.Length - 8000) }
         $stepDesc = if ($Step) { [string]$Step.Description } else { 'the most recent change' }
         $instruction = Build-GenAIVerifyFixInstruction -Goal ([string]$active.Goal) -StepDescription $stepDesc -VerifyCommand ([string]$active.VerifyCommand) -VerifyOutput $out
-        Write-Host ("`n• Drafting a fix (round " + $round + ' of ' + $max + ')...') -ForegroundColor Cyan
+        Write-GenAIOutput -Text ("`n• Drafting a fix (round " + $round + ' of ' + $max + ')...') -Color 'Cyan'
         $r = Invoke-GenAIApplyFromInstruction -Instruction $instruction -WorkingDir $work -Model $model -PromptLabel ('Apply fix (round ' + $round + '/' + $max + ') -')
         if ([string]$r.Outcome -ne 'applied') {
-            Write-Host ("`n• Fix not applied (" + [string]$r.Outcome + "); stopping the verify loop.`n") -ForegroundColor DarkGray
+            Write-GenAIOutput -Text ("`n• Fix not applied (" + [string]$r.Outcome + "); stopping the verify loop.`n") -Color 'DarkGray'
             break
         }
         $res = Invoke-GenAIVerifyCommand -Command ([string]$active.VerifyCommand) -WorkingDir $work
         $redacted = [string](Protect-GenAISensitiveText -Text ([string]$res.Output))
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-run'; user = $env:USERNAME; command = [string]$active.VerifyCommand; exitCode = [int]$res.ExitCode; passed = [bool]$res.Passed; timedOut = [bool]$res.TimedOut }
         if ($res.Passed) {
-            Write-Host "`n• Verify PASSED after the fix.`n" -ForegroundColor Green
+            Write-GenAIOutput -Text "`n• Verify PASSED after the fix.`n" -Color 'Green'
             Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-pass'; user = $env:USERNAME }
             return 'pass'
         }
-        Write-Host ("`n• Verify still FAILED (exit " + [int]$res.ExitCode + ").") -ForegroundColor Red
+        Write-GenAIOutput -Text ("`n• Verify still FAILED (exit " + [int]$res.ExitCode + ").") -Color 'Red'
     }
 
     $resultTail = ((($redacted -split "`n") | Select-Object -Last 30) -join "`n")
@@ -552,7 +552,7 @@ function Invoke-GenAITaskVerify {
     } else {
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-exhausted'; user = $env:USERNAME; exitCode = [int]$res.ExitCode }
     }
-    Write-Host ("`n• Verify did not pass. The step is marked failed - review, then /task run to retry.`n") -ForegroundColor Yellow
+    Write-GenAIOutput -Text ("`n• Verify did not pass. The step is marked failed - review, then /task run to retry.`n") -Color 'Yellow'
     return 'fail'
 }
 
@@ -574,10 +574,10 @@ function Invoke-GenAITaskRunAll {
     [CmdletBinding()]
     param([int]$Max = 0)
     $active = $script:genAITaskActive
-    if (-not $active) { Write-Host "`n• No active task. /task new <name> or /task switch <name> first.`n" -ForegroundColor Yellow; return }
-    if (@($active.Steps).Count -eq 0) { Write-Host "`n• The active task has no steps yet. Run /task plan first.`n" -ForegroundColor Yellow; return }
+    if (-not $active) { Write-GenAIOutput -Text "`n• No active task. /task new <name> or /task switch <name> first.`n" -Color 'Yellow'; return }
+    if (@($active.Steps).Count -eq 0) { Write-GenAIOutput -Text "`n• The active task has no steps yet. Run /task plan first.`n" -Color 'Yellow'; return }
     if (-not (Test-Path -LiteralPath ([string]$active.WorkingDir) -PathType Container)) {
-        Write-Host ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -ForegroundColor Yellow
+        Write-GenAIOutput -Text ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -Color 'Yellow'
         return
     }
     $total = @($active.Steps).Count
@@ -587,14 +587,14 @@ function Invoke-GenAITaskRunAll {
         if (-not $next) { $stopReason = 'complete'; break }
         if ($Max -gt 0 -and $done -ge $Max) { $stopReason = 'max'; break }
         $stopStep = [int]$next.Index + 1
-        Write-Host ("`n" + (Format-GenAITaskRunProgress -Kind 'step' -StepNumber $stopStep -Total $total -Description ([string]$next.Description))) -ForegroundColor Cyan
+        Write-GenAIOutput -Text ("`n" + (Format-GenAITaskRunProgress -Kind 'step' -StepNumber $stopStep -Total $total -Description ([string]$next.Description))) -Color 'Cyan'
         $outcome = [string](Invoke-GenAITaskStep -Quiet)
         if ($outcome -in @('applied', 'skipped')) { $done++; continue }
         $stopReason = $outcome
         break
     }
     $color = if ($stopReason -eq 'complete') { 'Green' } else { 'Yellow' }
-    Write-Host ("`n" + (Format-GenAITaskRunProgress -Kind 'summary' -Done $done -StopReason $stopReason -StopStep $stopStep) + "`n") -ForegroundColor $color
+    Write-GenAIOutput -Text ("`n" + (Format-GenAITaskRunProgress -Kind 'summary' -Done $done -StopReason $stopReason -StopStep $stopStep) + "`n") -Color $color
 }
 
 Register-GenAISlashCommand -Name 'task' -Description 'Manage orchestrator tasks (/task list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm)' -Type 'Action' -Action {

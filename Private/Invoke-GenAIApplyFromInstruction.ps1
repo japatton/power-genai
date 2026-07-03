@@ -34,7 +34,7 @@ function Invoke-GenAIApplyFromInstruction {
     if ($changes.Count -eq 0) { return @{ Outcome = 'nochanges' } }
 
     $crit = Get-GenAIApplyCritique -Changes $changes
-    if ($crit) { Write-Host "`nCritique:" -ForegroundColor Cyan; Write-Host $crit -ForegroundColor Gray }
+    if ($crit) { Write-GenAIOutput -Text "`nCritique:" -Color 'Cyan'; Write-GenAIOutput -Text $crit -Color 'Gray' }
 
     $gateFail = [System.Collections.Generic.List[string]]::new()
     foreach ($c in $changes) {
@@ -47,12 +47,12 @@ function Invoke-GenAIApplyFromInstruction {
         $abs = Join-Path $WorkingDir ($c.Path -replace '/', '\')
         $oldLines = if (Test-Path -LiteralPath $abs) { ([System.IO.File]::ReadAllText($abs) -replace "`r`n", "`n") -split "`n" } else { @() }
         $newLines = if ([string]::IsNullOrEmpty([string]$c.Content)) { @() } else { ([string]$c.Content -replace "`r`n", "`n") -split "`n" }
-        Write-Host ("`n--- " + $c.Path) -ForegroundColor Cyan
+        Write-GenAIOutput -Text ("`n--- " + $c.Path) -Color 'Cyan'
         foreach ($ln in (Format-GenAIGitDiffLine -DiffText ((Get-GenAIGitDiffLine -OldLines $oldLines -NewLines $newLines) -join "`n"))) {
-            Write-Host $ln.Text -ForegroundColor $ln.Color
+            Write-GenAIOutput -Text $ln.Text -Color $ln.Color
         }
     }
-    if (-not (Test-GenAIGitRepo -RepoPath $WorkingDir).IsRepo) { Write-Host "`n• Note: the working dir is not a git repo - applying has no automatic undo." -ForegroundColor DarkYellow }
+    if (-not (Test-GenAIGitRepo -RepoPath $WorkingDir).IsRepo) { Write-GenAIOutput -Text "`n• Note: the working dir is not a git repo - applying has no automatic undo." -Color 'DarkYellow' }
 
     $ans = (Read-GenAIPrompt -Prompt ($PromptLabel + ' ' + $changes.Count + ' file change(s)? (y apply / s skip / N stop)')).Trim().ToLower()
     if ($ans -in @('y', 'yes')) {
