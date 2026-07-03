@@ -189,6 +189,16 @@ Describe 'Set-GenAITask (/task)' {
             Should -Invoke Invoke-GenAITaskVerify -Times 1
         }
     }
+    It 'verify with an unknown argument does not run verify' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vtask'
+            Mock Invoke-GenAITaskVerify { $true }
+            Set-GenAITask -CommandInput 'verify enalbe'
+            Should -Invoke Invoke-GenAITaskVerify -Times 0 -Exactly
+        }
+    }
     It 'registers the /task command' {
         InModuleScope PowerGenAI { $script:GenAISlashCommands.ContainsKey('task') | Should -BeTrue }
     }

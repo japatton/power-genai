@@ -49,7 +49,9 @@ Describe 'Invoke-GenAITaskVerify' {
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $false; ExitCode = 1; Output = 'still failing'; TimedOut = $false } }
             Mock Invoke-GenAIApplyFromInstruction { @{ Outcome = 'applied'; Written = @('a.ps1') } }
             Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -BeFalse
-            (Import-GenAITask -Name 'v1' -Root $script:taskRoot).Steps[0].Status | Should -Be 'failed'
+            $t2 = Import-GenAITask -Name 'v1' -Root $script:taskRoot
+            $t2.Steps[0].Status | Should -Be 'failed'
+            $t2.Steps[0].Result | Should -Match 'still failing'
             $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'v1')) 'task-audit.jsonl'
             (Get-Content -LiteralPath $audit -Raw) | Should -Match 'verify-exhausted'
         }
@@ -59,7 +61,17 @@ Describe 'Invoke-GenAITaskVerify' {
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $false; ExitCode = 1; Output = 'fail'; TimedOut = $false } }
             Mock Invoke-GenAIApplyFromInstruction { @{ Outcome = 'decline' } }
             Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -BeFalse
-            Should -Invoke Invoke-GenAIVerifyCommand -Times 1
+            Should -Invoke Invoke-GenAIVerifyCommand -Times 1 -Exactly
+        }
+    }
+    It 'does not run when the working dir no longer exists' {
+        InModuleScope PowerGenAI {
+            $t = Import-GenAITask -Name 'v1' -Root $script:taskRoot
+            $t.WorkingDir = Join-Path $TestDrive ('gone-' + [Guid]::NewGuid().ToString('N'))
+            $script:genAITaskActive = $t
+            Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
+            Invoke-GenAITaskVerify | Should -BeFalse
+            Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
         }
     }
     It 'does not run when the gate is closed (task not enabled)' {

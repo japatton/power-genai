@@ -61,7 +61,7 @@ function Set-GenAITask {
             $prov = [string]$(if ($script:genAIProvider) { $script:genAIProvider.Name })
             $rec = New-GenAITaskRecord -Name $name -Goal $goal -WorkingDir ((Resolve-Path -LiteralPath $dir).Path) -VerifyCommand $verify -VerifyEnabled $verifyEnabled -Model $model -Provider $prov -Role $role -Now $now
             Switch-GenAITaskTo -Task $rec
-            Add-GenAITaskAuditRecord -Name $name -Record @{ time = $now; event = 'created'; user = $env:USERNAME; goal = $goal; workingDir = $rec.WorkingDir; verify = $verify }
+            Add-GenAITaskAuditRecord -Name $name -Record @{ time = $now; event = 'created'; user = $env:USERNAME; goal = $goal; workingDir = $rec.WorkingDir; verify = $verify; verifyEnabled = $verifyEnabled }
             Write-Host ("`n• Created and selected task '" + $name + "' (" + $rec.WorkingDir + ").`n") -ForegroundColor Cyan
             return
         }
@@ -132,6 +132,7 @@ function Set-GenAITask {
                 Write-Host ("`n• Verify execution " + $(if ($val) { 'ENABLED' } else { 'disabled' }) + " for task '" + [string]$snap.Name + "'" + $(if ($val) { ' (still needs $env:POWERGENAI_ENABLE_VERIFY + a per-session confirm)' } else { '' }) + ".`n") -ForegroundColor $(if ($val) { 'Yellow' } else { 'DarkGray' })
                 return
             }
+            if (-not [string]::IsNullOrWhiteSpace($arg)) { Write-Host ("`n• Unknown /task verify argument '" + $arg + "'. Usage: /task verify [enable|disable]  (bare /task verify runs it).`n") -ForegroundColor Yellow; return }
             [void](Invoke-GenAITaskVerify); return
         }
         default { Write-Host ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm]`n") -ForegroundColor Yellow; return }
@@ -470,6 +471,11 @@ function Invoke-GenAITaskVerify {
         return $false
     }
 
+    if (-not (Test-Path -LiteralPath ([string]$active.WorkingDir) -PathType Container)) {
+        Write-Host ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -ForegroundColor Yellow
+        return $false
+    }
+
     if (-not $script:genAIVerifyConfirmed) {
         Write-Host ("`n⚠ Execution is enabled for task '" + [string]$active.Name + "'.") -ForegroundColor Yellow
         Write-Host ('  Verify command: ' + [string]$active.VerifyCommand) -ForegroundColor Gray
@@ -521,8 +527,10 @@ function Invoke-GenAITaskVerify {
         Write-Host ("`n• Verify still FAILED (exit " + [int]$res.ExitCode + ").") -ForegroundColor Red
     }
 
+    $resultTail = ((($redacted -split "`n") | Select-Object -Last 30) -join "`n")
+    if ($resultTail.Length -gt 2000) { $resultTail = $resultTail.Substring($resultTail.Length - 2000) }
     if ($Step) {
-        Set-GenAITaskStepOutcome -Active $script:genAITaskActive -Index ([int]$Step.Index) -Status 'failed' -Result ('verify failing: exit ' + [int]$res.ExitCode) -AuditEvent 'verify-exhausted' -AuditExtra @{ exitCode = [int]$res.ExitCode }
+        Set-GenAITaskStepOutcome -Active $script:genAITaskActive -Index ([int]$Step.Index) -Status 'failed' -Result ('verify failing (exit ' + [int]$res.ExitCode + '): ' + $resultTail) -AuditEvent 'verify-exhausted' -AuditExtra @{ exitCode = [int]$res.ExitCode }
     } else {
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-exhausted'; user = $env:USERNAME; exitCode = [int]$res.ExitCode }
     }
