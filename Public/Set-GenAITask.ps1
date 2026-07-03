@@ -3,11 +3,13 @@ function Set-GenAITask {
     .SYNOPSIS
         Creates and manages orchestrator tasks (the /task command).
     .DESCRIPTION
-        Subcommands: (none)/list, new <name>, plan, run, show [name], switch <name>, pause, resume, done,
-        abandon, rm <name>. Tasks persist under %APPDATA%\PowerGenAI\Tasks and bind a goal + working dir +
-        verify command. The active task is $script:genAITaskActive. /task plan and /task run call the model
-        (to propose steps, and to draft each step's changes); nothing here executes code - generated changes
-        are written only on your confirm, and the verify command is stored, never run.
+        Subcommands: (none)/list, new <name>, plan, run, verify [enable|disable], show [name], switch <name>,
+        pause, resume, done, abandon, rm <name>. Tasks persist under %APPDATA%\PowerGenAI\Tasks and bind a
+        goal + working dir + verify command. The active task is $script:genAITaskActive. /task plan and
+        /task run call the model (to propose steps, and to draft each step's changes); generated changes are
+        written only on your confirm and are never executed. The ONLY execution is /task verify (also run
+        automatically after a step apply when enabled): it runs the human-fixed VerifyCommand, behind
+        $env:POWERGENAI_ENABLE_VERIFY + per-task /task verify enable + a per-session typed confirm.
     .PARAMETER CommandInput
         The subcommand and its arguments.
     .EXAMPLE
@@ -34,7 +36,7 @@ function Set-GenAITask {
                 $goal = [string]$t.Goal; if ($goal.Length -gt 50) { $goal = $goal.Substring(0, 47) + '...' }
                 Write-Host ("  " + $mark + ('[' + [string]$t.Status + '] ').PadRight(12) + [string]$t.Name + "   " + $goal) -ForegroundColor Gray
             }
-            Write-Host "  /task new <name> | plan | run | switch <name> | show [name] | pause | resume | done | abandon | rm <name>`n" -ForegroundColor DarkGray
+            Write-Host "  /task new <name> | plan | run | verify | switch <name> | show [name] | pause | resume | done | abandon | rm <name>`n" -ForegroundColor DarkGray
             return
         }
         'new' {
@@ -48,13 +50,18 @@ function Set-GenAITask {
             $dir = if ([string]::IsNullOrWhiteSpace($dirIn)) { $dirDefault } else { $dirIn }
             if (-not (Test-Path -LiteralPath $dir -PathType Container)) { Write-Host ("`n• Not a directory: " + $dir + "`n") -ForegroundColor Yellow; return }
             $verify = (Read-GenAIPrompt -Prompt 'Verify command (optional, blank to skip)').Trim()
+            $verifyEnabled = $false
+            if (-not [string]::IsNullOrWhiteSpace($verify)) {
+                $ve = (Read-GenAIPrompt -Prompt 'Allow running this verify command later (approved-execution, still gated)? (y/N)').Trim()
+                $verifyEnabled = ($ve -match '^(y|yes)$')
+            }
             $now = (Get-Date).ToString('o')
             $model = if ($script:genAIActiveModel) { [string]$script:genAIActiveModel } else { (Get-GenAIDefaultModel) }
             $role = [string]$(if ($script:genAIActiveRole) { $script:genAIActiveRole.Name })
             $prov = [string]$(if ($script:genAIProvider) { $script:genAIProvider.Name })
-            $rec = New-GenAITaskRecord -Name $name -Goal $goal -WorkingDir ((Resolve-Path -LiteralPath $dir).Path) -VerifyCommand $verify -Model $model -Provider $prov -Role $role -Now $now
+            $rec = New-GenAITaskRecord -Name $name -Goal $goal -WorkingDir ((Resolve-Path -LiteralPath $dir).Path) -VerifyCommand $verify -VerifyEnabled $verifyEnabled -Model $model -Provider $prov -Role $role -Now $now
             Switch-GenAITaskTo -Task $rec
-            Add-GenAITaskAuditRecord -Name $name -Record @{ time = $now; event = 'created'; user = $env:USERNAME; goal = $goal; workingDir = $rec.WorkingDir; verify = $verify }
+            Add-GenAITaskAuditRecord -Name $name -Record @{ time = $now; event = 'created'; user = $env:USERNAME; goal = $goal; workingDir = $rec.WorkingDir; verify = $verify; verifyEnabled = $verifyEnabled }
             Write-Host ("`n• Created and selected task '" + $name + "' (" + $rec.WorkingDir + ").`n") -ForegroundColor Cyan
             return
         }
@@ -111,7 +118,24 @@ function Set-GenAITask {
         }
         'plan' { Invoke-GenAITaskPlan; return }
         'run' { Invoke-GenAITaskStep; return }
-        default { Write-Host ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|plan|run|switch|show|pause|resume|done|abandon|rm]`n") -ForegroundColor Yellow; return }
+        'verify' {
+            $arg = ($rest.Trim()).ToLower()
+            if ($arg -in @('enable', 'disable')) {
+                if (-not $script:genAITaskActive) { Write-Host "`n• No active task.`n" -ForegroundColor Yellow; return }
+                $now = (Get-Date).ToString('o')
+                $val = ($arg -eq 'enable')
+                $snap = Set-GenAITaskState -Task $script:genAITaskActive -Now $now
+                $snap.VerifyEnabled = $val
+                $script:genAITaskActive = $snap
+                Save-GenAITask -Task $snap
+                Add-GenAITaskAuditRecord -Name ([string]$snap.Name) -Record @{ time = $now; event = $(if ($val) { 'verify-enabled' } else { 'verify-disabled' }); user = $env:USERNAME }
+                Write-Host ("`n• Verify execution " + $(if ($val) { 'ENABLED' } else { 'disabled' }) + " for task '" + [string]$snap.Name + "'" + $(if ($val) { ' (still needs $env:POWERGENAI_ENABLE_VERIFY + a per-session confirm)' } else { '' }) + ".`n") -ForegroundColor $(if ($val) { 'Yellow' } else { 'DarkGray' })
+                return
+            }
+            if (-not [string]::IsNullOrWhiteSpace($arg)) { Write-Host ("`n• Unknown /task verify argument '" + $arg + "'. Usage: /task verify [enable|disable]  (bare /task verify runs it).`n") -ForegroundColor Yellow; return }
+            [void](Invoke-GenAITaskVerify); return
+        }
+        default { Write-Host ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm]`n") -ForegroundColor Yellow; return }
     }
 }
 
@@ -239,14 +263,17 @@ function Invoke-GenAITaskStep {
         already-done steps + this step, asks the model (via Invoke-GenAIBuildCall) for a change-set against
         the task's WorkingDir, shows an advisory critique + a PS-syntax gate + a per-file diff, and on your
         confirm writes the files and marks the step done (y) / skipped (s) / leaves it pending (N). Model or
-        gate failures mark the step failed (retryable). Offers a per-step git commit. Executes NOTHING - the
-        VerifyCommand is never run here.
+        gate failures mark the step failed (retryable). Offers a per-step git commit. Then, ONLY when the
+        approved-execution gates all hold ($POWERGENAI_ENABLE_VERIFY + per-task VerifyEnabled + a per-session
+        confirm), runs the human-fixed VerifyCommand via Invoke-GenAITaskVerify; otherwise nothing is run.
+        AI/model output is only ever written as gated files - never executed.
     .EXAMPLE
         Invoke-GenAITaskStep
     .NOTES
-        PowerShell 7.6+. Lives with Set-GenAITask. Gated writes only; no code execution.
+        PowerShell 7.6+. Lives with Set-GenAITask. Writes are human-gated; the ONLY thing ever executed is the
+        human-fixed VerifyCommand (behind the approved-execution gates), never AI/model output.
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Writes a per-user task record + human-gated file changes; executes no code.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Writes a per-user task record + human-gated file changes; the only execution is the flagged/gated human-fixed VerifyCommand (never AI/model output).')]
     [CmdletBinding()]
     param()
     $active = $script:genAITaskActive
@@ -345,6 +372,7 @@ function Invoke-GenAITaskStep {
                     Write-Host ("`n• Committed " + $id.Substring(0, 7) + ': ' + $msg) -ForegroundColor Green
                 }
             }
+            if ((Test-GenAIVerifyGate -Task $script:genAITaskActive).Allowed) { [void](Invoke-GenAITaskVerify -Step $step) }
             Write-Host "`n• Next: /task run  (or /task show to review).`n" -ForegroundColor DarkGray
         } catch {
             Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'step-error'; user = $env:USERNAME; step = $stepIdx; error = $_.Exception.Message }
@@ -408,7 +436,109 @@ function Set-GenAITaskStepOutcome {
     Add-GenAITaskAuditRecord -Name ([string]$snap.Name) -Record $record
 }
 
-Register-GenAISlashCommand -Name 'task' -Description 'Manage orchestrator tasks (/task list|new|plan|run|switch|show|pause|resume|done|abandon|rm)' -Type 'Action' -Action {
+function Invoke-GenAITaskVerify {
+    <#
+    .SYNOPSIS
+        Runs the active task's human-fixed VerifyCommand and, on failure, drives a capped gated fix loop.
+    .DESCRIPTION
+        The APPROVED-EXECUTION action. Only runs when Test-GenAIVerifyGate allows (env flag + per-task
+        VerifyEnabled + non-empty command) AND a per-session typed 'run' confirmation is given. Runs the
+        command via Invoke-GenAIVerifyCommand (isolated child pwsh); on PASS audits verify-pass and returns
+        $true. On FAIL, up to POWERGENAI_VERIFY_MAX_ROUNDS (default 3) rounds: build a fix instruction from
+        the redacted+truncated output -> Invoke-GenAIApplyFromInstruction (gated write) -> re-verify. Stops
+        on pass, cap, or a non-applied round; on stop/exhaust marks -Step failed (if given). The AI never
+        authors or runs a command; the VerifyCommand is the only thing executed.
+    .PARAMETER Step
+        The step just applied (from /task run); marked failed on exhaustion/stop. Omitted for standalone /task verify.
+    .NOTES
+        PowerShell 7.6+. Lives with Set-GenAITask. Executes ONLY the human-fixed VerifyCommand.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Runs the human-fixed verify command (flagged/gated/audited) and persists task state; no AI/model output is executed.')]
+    [CmdletBinding()]
+    param([hashtable]$Step)
+    $active = $script:genAITaskActive
+    if (-not $active) { Write-Host "`n• No active task.`n" -ForegroundColor Yellow; return $false }
+
+    $gate = Test-GenAIVerifyGate -Task $active
+    if (-not $gate.Allowed) {
+        $why = switch ($gate.Reason) {
+            'env'   { 'verify execution is OFF ($env:POWERGENAI_ENABLE_VERIFY is not set)' }
+            'task'  { "this task is not verify-enabled (use /task verify enable)" }
+            'nocmd' { 'this task has no verify command' }
+            default { 'verify is not available' }
+        }
+        Write-Host ("`n• Cannot run verify: " + $why + ".`n") -ForegroundColor Yellow
+        return $false
+    }
+
+    if (-not (Test-Path -LiteralPath ([string]$active.WorkingDir) -PathType Container)) {
+        Write-Host ("`n• The task's working dir no longer exists: " + [string]$active.WorkingDir + "`n") -ForegroundColor Yellow
+        return $false
+    }
+
+    if (-not $script:genAIVerifyConfirmed) {
+        Write-Host ("`n⚠ Execution is enabled for task '" + [string]$active.Name + "'.") -ForegroundColor Yellow
+        Write-Host ('  Verify command: ' + [string]$active.VerifyCommand) -ForegroundColor Gray
+        $c = (Read-GenAIPrompt -Prompt ("This RUNS a real command in " + [string]$active.WorkingDir + ". Type 'run' to confirm")).Trim()
+        if ($c -ne 'run') { Write-Host "`n• Verify not confirmed; nothing was run.`n" -ForegroundColor DarkGray; return $false }
+        $script:genAIVerifyConfirmed = $true
+        Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-confirmed'; user = $env:USERNAME }
+    }
+
+    $max = if ($env:POWERGENAI_VERIFY_MAX_ROUNDS -match '^\d+$') { [int]$env:POWERGENAI_VERIFY_MAX_ROUNDS } else { 3 }
+    $model = if ([string]$active.Model) { [string]$active.Model } elseif ($script:genAIActiveModel) { [string]$script:genAIActiveModel } else { (Get-GenAIDefaultModel) }
+    $work = [string]$active.WorkingDir
+
+    $res = Invoke-GenAIVerifyCommand -Command ([string]$active.VerifyCommand) -WorkingDir $work
+    $redacted = [string](Protect-GenAISensitiveText -Text ([string]$res.Output))
+    Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-run'; user = $env:USERNAME; command = [string]$active.VerifyCommand; exitCode = [int]$res.ExitCode; passed = [bool]$res.Passed; timedOut = [bool]$res.TimedOut }
+    $tail = ((($redacted -split "`n") | Select-Object -Last 30) -join "`n")
+    if ($tail.Trim()) { Write-Host "`n--- verify output (tail) ---" -ForegroundColor DarkGray; Write-Host $tail -ForegroundColor Gray }
+
+    if ($res.Passed) {
+        Write-Host "`n• Verify PASSED.`n" -ForegroundColor Green
+        Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-pass'; user = $env:USERNAME }
+        return $true
+    }
+    Write-Host ("`n• Verify FAILED (exit " + [int]$res.ExitCode + $(if ($res.TimedOut) { ', timed out' } else { '' }) + ").") -ForegroundColor Red
+
+    $round = 0
+    while ($round -lt $max) {
+        $round++
+        $out = $redacted
+        $lines = $out -split "`n"; if ($lines.Count -gt 200) { $out = (($lines[-200..-1]) -join "`n") }
+        if ($out.Length -gt 8000) { $out = $out.Substring($out.Length - 8000) }
+        $stepDesc = if ($Step) { [string]$Step.Description } else { 'the most recent change' }
+        $instruction = Build-GenAIVerifyFixInstruction -Goal ([string]$active.Goal) -StepDescription $stepDesc -VerifyCommand ([string]$active.VerifyCommand) -VerifyOutput $out
+        Write-Host ("`n• Drafting a fix (round " + $round + ' of ' + $max + ')...') -ForegroundColor Cyan
+        $r = Invoke-GenAIApplyFromInstruction -Instruction $instruction -WorkingDir $work -Model $model -PromptLabel ('Apply fix (round ' + $round + '/' + $max + ') -')
+        if ([string]$r.Outcome -ne 'applied') {
+            Write-Host ("`n• Fix not applied (" + [string]$r.Outcome + "); stopping the verify loop.`n") -ForegroundColor DarkGray
+            break
+        }
+        $res = Invoke-GenAIVerifyCommand -Command ([string]$active.VerifyCommand) -WorkingDir $work
+        $redacted = [string](Protect-GenAISensitiveText -Text ([string]$res.Output))
+        Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-run'; user = $env:USERNAME; command = [string]$active.VerifyCommand; exitCode = [int]$res.ExitCode; passed = [bool]$res.Passed; timedOut = [bool]$res.TimedOut }
+        if ($res.Passed) {
+            Write-Host "`n• Verify PASSED after the fix.`n" -ForegroundColor Green
+            Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-pass'; user = $env:USERNAME }
+            return $true
+        }
+        Write-Host ("`n• Verify still FAILED (exit " + [int]$res.ExitCode + ").") -ForegroundColor Red
+    }
+
+    $resultTail = ((($redacted -split "`n") | Select-Object -Last 30) -join "`n")
+    if ($resultTail.Length -gt 2000) { $resultTail = $resultTail.Substring($resultTail.Length - 2000) }
+    if ($Step) {
+        Set-GenAITaskStepOutcome -Active $script:genAITaskActive -Index ([int]$Step.Index) -Status 'failed' -Result ('verify failing (exit ' + [int]$res.ExitCode + '): ' + $resultTail) -AuditEvent 'verify-exhausted' -AuditExtra @{ exitCode = [int]$res.ExitCode }
+    } else {
+        Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-exhausted'; user = $env:USERNAME; exitCode = [int]$res.ExitCode }
+    }
+    Write-Host ("`n• Verify did not pass. The step is marked failed - review, then /task run to retry.`n") -ForegroundColor Yellow
+    return $false
+}
+
+Register-GenAISlashCommand -Name 'task' -Description 'Manage orchestrator tasks (/task list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm)' -Type 'Action' -Action {
     param($CommandInput)
     Set-GenAITask -CommandInput $CommandInput
 }

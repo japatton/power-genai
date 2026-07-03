@@ -1,0 +1,94 @@
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
+    Import-PowerGenAIForTest
+}
+Describe 'Invoke-GenAITaskVerify' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:taskRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAITaskPath { $script:taskRoot }
+            Mock Write-Host { }
+            $script:genAIActiveModel = 'test-model'
+            $script:genAITuiState = $null
+            $script:genAIVerifyConfirmed = $true            # skip the session confirm unless a test overrides
+            $script:savedFlag = $env:POWERGENAI_ENABLE_VERIFY
+            $script:savedMax = $env:POWERGENAI_VERIFY_MAX_ROUNDS
+            $env:POWERGENAI_ENABLE_VERIFY = '1'
+            $rec = New-GenAITaskRecord -Name 'v1' -Goal 'g' -WorkingDir $TestDrive -VerifyCommand './build.ps1 -Task Test' -VerifyEnabled $true -Now '2026-07-02T09:00:00'
+            $rec.Status = 'active'
+            $rec.Steps = @(@{ Index = 0; Description = 'first'; Status = 'done'; Result = '' })
+            Save-GenAITask -Root $script:taskRoot -Task $rec
+            $script:genAITaskActive = $rec
+            Mock Protect-GenAISensitiveText { param($Text) $Text }
+        }
+    }
+    AfterEach { InModuleScope PowerGenAI { $env:POWERGENAI_ENABLE_VERIFY = $script:savedFlag; $env:POWERGENAI_VERIFY_MAX_ROUNDS = $script:savedMax } }
+
+    It 'returns true and audits verify-pass when verify passes' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = 'ok'; TimedOut = $false } }
+            Invoke-GenAITaskVerify | Should -BeTrue
+            $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'v1')) 'task-audit.jsonl'
+            (Get-Content -LiteralPath $audit -Raw) | Should -Match 'verify-pass'
+        }
+    }
+    It 'fixes then passes: applies a fix and re-verifies to green' {
+        InModuleScope PowerGenAI {
+            $script:vq = [System.Collections.Queue]::new()
+            $script:vq.Enqueue(@{ Passed = $false; ExitCode = 1; Output = 'fail'; TimedOut = $false })
+            $script:vq.Enqueue(@{ Passed = $true;  ExitCode = 0; Output = 'ok';   TimedOut = $false })
+            Mock Invoke-GenAIVerifyCommand { $script:vq.Dequeue() }
+            Mock Invoke-GenAIApplyFromInstruction { @{ Outcome = 'applied'; Written = @('a.ps1') } }
+            Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -BeTrue
+            Should -Invoke Invoke-GenAIApplyFromInstruction -Times 1
+        }
+    }
+    It 'exhausts the cap: marks the step failed and audits verify-exhausted' {
+        InModuleScope PowerGenAI {
+            $env:POWERGENAI_VERIFY_MAX_ROUNDS = '2'
+            Mock Invoke-GenAIVerifyCommand { @{ Passed = $false; ExitCode = 1; Output = 'still failing'; TimedOut = $false } }
+            Mock Invoke-GenAIApplyFromInstruction { @{ Outcome = 'applied'; Written = @('a.ps1') } }
+            Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -BeFalse
+            $t2 = Import-GenAITask -Name 'v1' -Root $script:taskRoot
+            $t2.Steps[0].Status | Should -Be 'failed'
+            $t2.Steps[0].Result | Should -Match 'still failing'
+            $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'v1')) 'task-audit.jsonl'
+            (Get-Content -LiteralPath $audit -Raw) | Should -Match 'verify-exhausted'
+        }
+    }
+    It 'stops the loop when you decline a fix' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIVerifyCommand { @{ Passed = $false; ExitCode = 1; Output = 'fail'; TimedOut = $false } }
+            Mock Invoke-GenAIApplyFromInstruction { @{ Outcome = 'decline' } }
+            Invoke-GenAITaskVerify -Step @{ Index = 0; Description = 'first'; Status = 'done'; Result = '' } | Should -BeFalse
+            Should -Invoke Invoke-GenAIVerifyCommand -Times 1 -Exactly
+        }
+    }
+    It 'does not run when the working dir no longer exists' {
+        InModuleScope PowerGenAI {
+            $t = Import-GenAITask -Name 'v1' -Root $script:taskRoot
+            $t.WorkingDir = Join-Path $TestDrive ('gone-' + [Guid]::NewGuid().ToString('N'))
+            $script:genAITaskActive = $t
+            Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
+            Invoke-GenAITaskVerify | Should -BeFalse
+            Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
+        }
+    }
+    It 'does not run when the gate is closed (task not enabled)' {
+        InModuleScope PowerGenAI {
+            $t = Import-GenAITask -Name 'v1' -Root $script:taskRoot; $t.VerifyEnabled = $false; $script:genAITaskActive = $t
+            Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
+            Invoke-GenAITaskVerify | Should -BeFalse
+            Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
+        }
+    }
+    It 'does not run when the session confirm is declined' {
+        InModuleScope PowerGenAI {
+            $script:genAIVerifyConfirmed = $false
+            Mock Read-GenAIPrompt { 'no' }
+            Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
+            Invoke-GenAITaskVerify | Should -BeFalse
+            Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
+        }
+    }
+}

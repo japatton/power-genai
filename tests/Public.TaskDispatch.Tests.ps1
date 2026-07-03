@@ -19,6 +19,7 @@ Describe 'Set-GenAITask (/task)' {
             $script:pq.Enqueue('build a /foo command')   # goal
             $script:pq.Enqueue('')                        # working dir -> default
             $script:pq.Enqueue('./build.ps1 -Task Test')  # verify command
+            $script:pq.Enqueue('')                        # allow running verify later? -> decline (default)
             Mock Read-GenAIPrompt { $script:pq.Dequeue() }
 
             Set-GenAITask -CommandInput 'new mytask'
@@ -157,6 +158,55 @@ Describe 'Set-GenAITask (/task)' {
         InModuleScope PowerGenAI {
             Set-GenAITask -CommandInput 'switch missing'
             $script:genAITaskActive | Should -BeNullOrEmpty
+        }
+    }
+    It 'verify enable sets the task VerifyEnabled flag and persists it' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vtask'
+            Set-GenAITask -CommandInput 'verify enable'
+            (Import-GenAITask -Name 'vtask' -Root $script:taskRoot).VerifyEnabled | Should -BeTrue
+        }
+    }
+    It 'verify disable clears the flag' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vtask'
+            Set-GenAITask -CommandInput 'verify enable'
+            Set-GenAITask -CommandInput 'verify disable'
+            (Import-GenAITask -Name 'vtask' -Root $script:taskRoot).VerifyEnabled | Should -BeFalse
+        }
+    }
+    It 'bare verify delegates to Invoke-GenAITaskVerify' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vtask'
+            Mock Invoke-GenAITaskVerify { $true }
+            Set-GenAITask -CommandInput 'verify'
+            Should -Invoke Invoke-GenAITaskVerify -Times 1
+        }
+    }
+    It 'new records verifyEnabled in the created audit when verify is enabled' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new()
+            $script:pq.Enqueue('g'); $script:pq.Enqueue(''); $script:pq.Enqueue('./build.ps1 -Task Test'); $script:pq.Enqueue('y')
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vtask'
+            $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'vtask')) 'task-audit.jsonl'
+            (Get-Content -LiteralPath $audit -Raw) | Should -Match '"verifyEnabled":true'
+        }
+    }
+    It 'verify with an unknown argument does not run verify' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vtask'
+            Mock Invoke-GenAITaskVerify { $true }
+            Set-GenAITask -CommandInput 'verify enalbe'
+            Should -Invoke Invoke-GenAITaskVerify -Times 0 -Exactly
         }
     }
     It 'registers the /task command' {

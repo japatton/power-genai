@@ -53,6 +53,12 @@
         }
     }
 
+    # Approved-execution visibility: when the box-level verify flag is on, say so at startup
+    # (the per-task /task verify enable opt-in + a per-session typed confirm are still required).
+    if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_ENABLE_VERIFY) -and $env:POWERGENAI_ENABLE_VERIFY -notin @('0','false','no','off')) {
+        Write-Host "`n[!] verify execution ENABLED (POWERGENAI_ENABLE_VERIFY) - per-task opt-in + a per-session confirm are still required." -ForegroundColor Yellow
+    }
+
     # Standing project instructions (POWERGENAI.md): global %APPDATA% file + the cwd file.
     $projCtx = Import-GenAIProjectContext
     $script:genAIProjectContext = $projCtx.Context

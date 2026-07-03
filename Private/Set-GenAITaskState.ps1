@@ -32,6 +32,7 @@ function Set-GenAITaskState {
         Name = [string]$Task.Name; Goal = [string]$Task.Goal; WorkingDir = [string]$Task.WorkingDir
         VerifyCommand = [string]$Task.VerifyCommand; Status = $newStatus
         Model = [string]$Task.Model; Provider = [string]$Task.Provider; Role = [string]$Task.Role
+        VerifyEnabled = [bool]$Task.VerifyEnabled
         Steps = $newSteps; Created = [string]$Task.Created; LastUsed = $Now
     }
 }

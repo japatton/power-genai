@@ -32,6 +32,7 @@ function Import-GenAITask {
         Name = [string]$obj.Name; Goal = [string]$obj.Goal; WorkingDir = [string]$obj.WorkingDir
         VerifyCommand = [string]$obj.VerifyCommand; Status = [string]$obj.Status
         Model = [string]$obj.Model; Provider = [string]$obj.Provider; Role = [string]$obj.Role
+        VerifyEnabled = [bool]$obj.VerifyEnabled
         Steps = $steps; Created = [string]$obj.Created; LastUsed = [string]$obj.LastUsed
     }
 }
