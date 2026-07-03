@@ -125,6 +125,11 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   re-verify). `/task run` runs verify automatically after a step apply when enabled. The AI never
   authors or runs the command; only `$task.VerifyCommand` is ever executed. Ships to IL5 with the
   flag unset.
+  `/task run all` (or `/task run <n>`) is **guided autopilot** (sub-project 5): it auto-advances through
+  pending steps — gating **every** apply and the verify confirm exactly as one-step `/task run` — printing
+  per-step progress, and **stops at the first snag** (a `failed` step or a declined diff); re-running resumes
+  from the durable step store. It auto-advances but **auto-approves nothing** (writes stay human-gated) and
+  adds no new execution. Completes the orchestrator roadmap (**sub-project 5 of 5**).
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a
