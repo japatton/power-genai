@@ -19,6 +19,7 @@ Describe 'Set-GenAITask (/task)' {
             $script:pq.Enqueue('build a /foo command')   # goal
             $script:pq.Enqueue('')                        # working dir -> default
             $script:pq.Enqueue('./build.ps1 -Task Test')  # verify command
+            $script:pq.Enqueue('')                        # allow running verify later? -> decline (default)
             Mock Read-GenAIPrompt { $script:pq.Dequeue() }
 
             Set-GenAITask -CommandInput 'new mytask'
@@ -157,6 +158,35 @@ Describe 'Set-GenAITask (/task)' {
         InModuleScope PowerGenAI {
             Set-GenAITask -CommandInput 'switch missing'
             $script:genAITaskActive | Should -BeNullOrEmpty
+        }
+    }
+    It 'verify enable sets the task VerifyEnabled flag and persists it' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vtask'
+            Set-GenAITask -CommandInput 'verify enable'
+            (Import-GenAITask -Name 'vtask' -Root $script:taskRoot).VerifyEnabled | Should -BeTrue
+        }
+    }
+    It 'verify disable clears the flag' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vtask'
+            Set-GenAITask -CommandInput 'verify enable'
+            Set-GenAITask -CommandInput 'verify disable'
+            (Import-GenAITask -Name 'vtask' -Root $script:taskRoot).VerifyEnabled | Should -BeFalse
+        }
+    }
+    It 'bare verify delegates to Invoke-GenAITaskVerify' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vtask'
+            Mock Invoke-GenAITaskVerify { $true }
+            Set-GenAITask -CommandInput 'verify'
+            Should -Invoke Invoke-GenAITaskVerify -Times 1
         }
     }
     It 'registers the /task command' {

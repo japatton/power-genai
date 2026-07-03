@@ -117,6 +117,14 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   human-gated write → mark the step `done`/`skipped`/`pending`/`failed` → optional per-step commit), then
   stops — **executing nothing** (the `VerifyCommand` stays inert until sub-project 4; orchestrator
   **sub-project 3**).
+  `/task verify` (sub-project 4, **approved auto-verify**) RUNS the human-fixed `VerifyCommand` in an
+  isolated child pwsh — the first executing capability — behind three gates (`$POWERGENAI_ENABLE_VERIFY`
+  off-by-default + per-task `VerifyEnabled` via `/task verify enable` + a per-session typed `run`
+  confirm), fully audited; on failure it drives a capped (default 3, `$POWERGENAI_VERIFY_MAX_ROUNDS`)
+  gated auto-iterate loop (AI drafts a code fix from the redacted failure output → your `y` →
+  re-verify). `/task run` runs verify automatically after a step apply when enabled. The AI never
+  authors or runs the command; only `$task.VerifyCommand` is ever executed. Ships to IL5 with the
+  flag unset.
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a
