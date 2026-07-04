@@ -1,10 +1,19 @@
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
+    $script:origClaudeModelEnv = $env:POWERGENAI_CLAUDE_MODEL
+}
+AfterAll {
+    if ($null -eq $script:origClaudeModelEnv) {
+        Remove-Item Env:\POWERGENAI_CLAUDE_MODEL -ErrorAction SilentlyContinue
+    } else {
+        $env:POWERGENAI_CLAUDE_MODEL = $script:origClaudeModelEnv
+    }
 }
 
 Describe 'Invoke-GenAIClaudeTurn' {
     BeforeEach {
+        Remove-Item Env:\POWERGENAI_CLAUDE_MODEL -ErrorAction SilentlyContinue
         InModuleScope PowerGenAI {
             $script:genAIClaudeSessionId = $null
             $script:genAIChatHistory = @()
@@ -85,13 +94,13 @@ Describe 'Invoke-GenAIClaudeTurn' {
             { Invoke-GenAIClaudeTurn -UserInput 'q' } | Should -Throw '*overloaded*'
         }
     }
-    It 'does not pass --model for a non-claude model id' {
+    It 'defaults --model to sonnet for a non-claude model id' {
         InModuleScope PowerGenAI {
             $script:genAIActiveModel = 'gemini-3.1-pro-preview'
             Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 0; StdOut = $script:okJson } }
             [void](Invoke-GenAIClaudeTurn -UserInput 'q')
             Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly -ParameterFilter {
-                -not ($ArgumentList -contains '--model')
+                ($ArgumentList -contains '--model') -and ($ArgumentList -contains 'sonnet')
             }
         }
     }

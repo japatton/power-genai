@@ -1,16 +1,26 @@
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
+    $script:origClaudeModelEnv = $env:POWERGENAI_CLAUDE_MODEL
+}
+AfterAll {
+    if ($null -eq $script:origClaudeModelEnv) {
+        Remove-Item Env:\POWERGENAI_CLAUDE_MODEL -ErrorAction SilentlyContinue
+    } else {
+        $env:POWERGENAI_CLAUDE_MODEL = $script:origClaudeModelEnv
+    }
 }
 
 Describe 'Invoke-GenAIBuildCall' {
     BeforeEach {
+        Remove-Item Env:\POWERGENAI_CLAUDE_MODEL -ErrorAction SilentlyContinue
         InModuleScope PowerGenAI {
             $script:genAIProvider = $null
             $script:genAIActiveModel = $null
         }
     }
     AfterEach {
+        Remove-Item Env:\POWERGENAI_CLAUDE_MODEL -ErrorAction SilentlyContinue
         InModuleScope PowerGenAI {
             $script:genAIProvider = $null
             $script:genAIActiveModel = $null
@@ -119,14 +129,16 @@ Describe 'Invoke-GenAIBuildCall' {
         }
     }
 
-    It 'cli path omits --model when neither the active nor passed model is claude-family' {
+    It 'cli path defaults --model to sonnet when neither the active nor passed model is claude-family' {
         InModuleScope PowerGenAI {
             $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
             $script:genAIActiveModel = 'gemini-3.1-pro-preview'
             $msgs = @( @{ role = 'user'; content = 'build something' } )
             $okJson = @{ type = 'result'; is_error = $false; result = 'GEN' } | ConvertTo-Json -Depth 3
             Mock Invoke-GenAIClaudeCliProcess {
-                ($ArgumentList -contains '--model') | Should -BeFalse
+                $i = [array]::IndexOf([object[]]$ArgumentList, '--model')
+                $i | Should -BeGreaterThan -1
+                $ArgumentList[$i + 1] | Should -Be 'sonnet'
                 @{ ExitCode = 0; StdOut = $okJson }
             }
             $result = Invoke-GenAIBuildCall -Messages $msgs -Model 'gemini-3.1-pro-preview'
