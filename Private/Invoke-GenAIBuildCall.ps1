@@ -8,10 +8,10 @@ function Invoke-GenAIBuildCall {
         are written to a temp file and passed via --system-prompt-file (replacing the CLI's
         default agentic system prompt); non-system messages are flattened with [role] tags via
         stdin; --max-turns 1 enforces a single response; pure-chat safety flags plus
-        --no-session-persistence always present. The claude --model is the active /model selection
-        ($script:genAIActiveModel) when it is a claude-family id, else the passed -Model when
-        claude-family, else omitted (the CLI's own default) - so the non-claude gateway constant never
-        silently pins the call to the CLI's default model. temperature/max_tokens are not CLI-settable
+        --no-session-persistence always present. The claude --model is always set explicitly via
+        Resolve-GenAIClaudeModel (active /model selection, else the passed -Model, else
+        $env:POWERGENAI_CLAUDE_MODEL, else 'sonnet') so the non-claude gateway constant never lets the
+        call ride the CLI's own (possibly rate-limited) default model. temperature/max_tokens are not CLI-settable
         and are ignored on the cli path. Returns the assistant text; a non-zero exit throws with the
         CLI-reported detail parsed from stdout. Never touches the chat session.
     .PARAMETER Messages
@@ -37,15 +37,10 @@ function Invoke-GenAIBuildCall {
 
     if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
         $cliArgs = @('-p', '--output-format', 'json', '--tools', '', '--disallowedTools', 'mcp__*', '--safe-mode', '--no-session-persistence', '--max-turns', '1')
-        # Prefer the session's active /model selection when it is a claude-family id: callers pass the
-        # gateway constant (e.g. gemini-3.1-pro-preview), which the claude CLI can't use, so without this
-        # the CLI would silently fall back to its own configured default model. If neither is claude-family,
-        # omit --model and let the CLI pick (unchanged fallback).
-        $claudeModelPattern = '^(sonnet|opus|haiku|fable|claude-)'
-        $cliModel = if ([string]$script:genAIActiveModel -match $claudeModelPattern) { [string]$script:genAIActiveModel }
-                    elseif ([string]$Model -match $claudeModelPattern) { [string]$Model }
-                    else { $null }
-        if ($cliModel) { $cliArgs += @('--model', $cliModel) }
+        # Always pass an explicit --model so the call never rides the CLI's own (possibly rate-limited)
+        # default: the active /model selection wins, else the passed model, else the env/sonnet default.
+        # Callers pass the non-claude gateway constant (e.g. gemini-3.1-pro-preview); it is skipped.
+        $cliArgs += @('--model', (Resolve-GenAIClaudeModel -Candidate @($script:genAIActiveModel, $Model)))
 
         $systemParts = [System.Collections.Generic.List[string]]::new()
         $parts = [System.Collections.Generic.List[string]]::new()

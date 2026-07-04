@@ -25,9 +25,9 @@ function Invoke-GenAIClaudeTurn {
 
     $outputArgs = if ($OnChunk) { @('--output-format', 'stream-json', '--verbose', '--include-partial-messages') } else { @('--output-format', 'json') }
     $baseArgs = @('-p') + $outputArgs + @('--tools', '', '--disallowedTools', 'mcp__*', '--safe-mode')
-    if ($script:genAIActiveModel -match '^(sonnet|opus|haiku|fable|claude-)') {
-        $baseArgs += @('--model', [string]$script:genAIActiveModel)
-    }
+    # Always pass an explicit --model so chat never rides the CLI's own (possibly rate-limited) default;
+    # the active /model selection wins, else the env/sonnet default (Resolve-GenAIClaudeModel).
+    $baseArgs += @('--model', (Resolve-GenAIClaudeModel -Candidate @($script:genAIActiveModel)))
 
     $sysText = Get-GenAISystemPrompt
 
