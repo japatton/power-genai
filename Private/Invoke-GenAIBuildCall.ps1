@@ -8,9 +8,12 @@ function Invoke-GenAIBuildCall {
         are written to a temp file and passed via --system-prompt-file (replacing the CLI's
         default agentic system prompt); non-system messages are flattened with [role] tags via
         stdin; --max-turns 1 enforces a single response; pure-chat safety flags plus
-        --no-session-persistence always present. temperature/max_tokens are not CLI-settable
-        and are ignored on the cli path. Returns the assistant text; throws on failure. Never
-        touches the chat session.
+        --no-session-persistence always present. The claude --model is the active /model selection
+        ($script:genAIActiveModel) when it is a claude-family id, else the passed -Model when
+        claude-family, else omitted (the CLI's own default) - so the non-claude gateway constant never
+        silently pins the call to the CLI's default model. temperature/max_tokens are not CLI-settable
+        and are ignored on the cli path. Returns the assistant text; a non-zero exit throws with the
+        CLI-reported detail parsed from stdout. Never touches the chat session.
     .PARAMETER Messages
         OpenAI-style messages array.
     .PARAMETER Model
@@ -34,7 +37,15 @@ function Invoke-GenAIBuildCall {
 
     if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
         $cliArgs = @('-p', '--output-format', 'json', '--tools', '', '--disallowedTools', 'mcp__*', '--safe-mode', '--no-session-persistence', '--max-turns', '1')
-        if ($Model -match '^(sonnet|opus|haiku|fable|claude-)') { $cliArgs += @('--model', $Model) }
+        # Prefer the session's active /model selection when it is a claude-family id: callers pass the
+        # gateway constant (e.g. gemini-3.1-pro-preview), which the claude CLI can't use, so without this
+        # the CLI would silently fall back to its own configured default model. If neither is claude-family,
+        # omit --model and let the CLI pick (unchanged fallback).
+        $claudeModelPattern = '^(sonnet|opus|haiku|fable|claude-)'
+        $cliModel = if ([string]$script:genAIActiveModel -match $claudeModelPattern) { [string]$script:genAIActiveModel }
+                    elseif ([string]$Model -match $claudeModelPattern) { [string]$Model }
+                    else { $null }
+        if ($cliModel) { $cliArgs += @('--model', $cliModel) }
 
         $systemParts = [System.Collections.Generic.List[string]]::new()
         $parts = [System.Collections.Generic.List[string]]::new()
@@ -53,7 +64,14 @@ function Invoke-GenAIBuildCall {
         } finally {
             if ($sysFile) { Remove-Item -Path $sysFile -Force -ErrorAction SilentlyContinue }
         }
-        if ($r.ExitCode -ne 0) { throw "claude CLI failed (exit $($r.ExitCode))." }
+        if ($r.ExitCode -ne 0) {
+            # The CLI prints its result JSON (with the human error message) to stdout even on a non-zero
+            # exit - e.g. a 429 usage limit. Surface that detail instead of a bare exit code.
+            $detail = $null
+            try { $detail = [string](([string]$r.StdOut | ConvertFrom-Json -ErrorAction Stop).result) } catch { $detail = $null }
+            if ([string]::IsNullOrWhiteSpace($detail)) { $detail = "exit $($r.ExitCode)" }
+            throw "claude CLI failed: $detail"
+        }
         $parsed = $r.StdOut | ConvertFrom-Json
         if ($parsed.is_error) { throw "claude CLI error: $($parsed.result)" }
         return [string]$parsed.result
