@@ -7,11 +7,13 @@ Describe 'Invoke-GenAIBuildCall' {
     BeforeEach {
         InModuleScope PowerGenAI {
             $script:genAIProvider = $null
+            $script:genAIActiveModel = $null
         }
     }
     AfterEach {
         InModuleScope PowerGenAI {
             $script:genAIProvider = $null
+            $script:genAIActiveModel = $null
         }
     }
 
@@ -95,6 +97,51 @@ Describe 'Invoke-GenAIBuildCall' {
             $msgs = @( @{ role = 'user'; content = 'build something' } )
             Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 1; StdOut = '' } }
             { Invoke-GenAIBuildCall -Messages $msgs -Model 'claude-sonnet' } | Should -Throw '*CLI failed*'
+        }
+    }
+
+    It 'cli path forwards the active /model selection over the non-claude gateway constant' {
+        InModuleScope PowerGenAI {
+            $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            $script:genAIActiveModel = 'opus'
+            $msgs = @( @{ role = 'user'; content = 'build something' } )
+            $okJson = @{ type = 'result'; is_error = $false; result = 'GEN' } | ConvertTo-Json -Depth 3
+            Mock Invoke-GenAIClaudeCliProcess {
+                $i = [array]::IndexOf([object[]]$ArgumentList, '--model')
+                $i | Should -BeGreaterThan -1
+                $ArgumentList[$i + 1] | Should -Be 'opus'
+                @{ ExitCode = 0; StdOut = $okJson }
+            }
+            # Passed model is the non-claude gateway constant; the active /model selection must win.
+            $result = Invoke-GenAIBuildCall -Messages $msgs -Model 'gemini-3.1-pro-preview'
+            $result | Should -Be 'GEN'
+            Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly
+        }
+    }
+
+    It 'cli path omits --model when neither the active nor passed model is claude-family' {
+        InModuleScope PowerGenAI {
+            $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            $script:genAIActiveModel = 'gemini-3.1-pro-preview'
+            $msgs = @( @{ role = 'user'; content = 'build something' } )
+            $okJson = @{ type = 'result'; is_error = $false; result = 'GEN' } | ConvertTo-Json -Depth 3
+            Mock Invoke-GenAIClaudeCliProcess {
+                ($ArgumentList -contains '--model') | Should -BeFalse
+                @{ ExitCode = 0; StdOut = $okJson }
+            }
+            $result = Invoke-GenAIBuildCall -Messages $msgs -Model 'gemini-3.1-pro-preview'
+            $result | Should -Be 'GEN'
+            Should -Invoke Invoke-GenAIClaudeCliProcess -Times 1 -Exactly
+        }
+    }
+
+    It 'cli non-zero exit surfaces the CLI-reported error detail from stdout' {
+        InModuleScope PowerGenAI {
+            $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            $msgs = @( @{ role = 'user'; content = 'build something' } )
+            $errJson = @{ type = 'result'; is_error = $true; result = "You've reached your Fable 5 limit." } | ConvertTo-Json -Depth 3
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 1; StdOut = $errJson } }
+            { Invoke-GenAIBuildCall -Messages $msgs -Model 'claude-sonnet' } | Should -Throw '*Fable 5 limit*'
         }
     }
 }
