@@ -104,7 +104,7 @@ Describe 'Invoke-GenAIClaudeTurn' {
     It 'a non-zero exit with no parseable stdout still throws with the exit code' {
         InModuleScope PowerGenAI {
             Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 2; StdOut = '' } }
-            { Invoke-GenAIClaudeTurn -UserInput 'q' } | Should -Throw '*failed*'
+            { Invoke-GenAIClaudeTurn -UserInput 'q' } | Should -Throw '*failed: exit 2*'
         }
     }
     It 'defaults --model to sonnet for a non-claude model id' {
