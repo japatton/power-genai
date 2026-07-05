@@ -20,11 +20,10 @@ function Resolve-GenAIClaudeModel {
     [CmdletBinding()]
     param([string[]]$Candidate)
 
-    $claudeModelPattern = '^(sonnet|opus|haiku|fable|claude-)'
     foreach ($c in @($Candidate)) {
-        if ([string]$c -match $claudeModelPattern) { return [string]$c }
+        if (Test-GenAIClaudeModel -Id $c) { return [string]$c }
     }
     $envModel = [string]$env:POWERGENAI_CLAUDE_MODEL
-    if ($envModel -match $claudeModelPattern) { return $envModel }
+    if (Test-GenAIClaudeModel -Id $envModel) { return $envModel }
     return 'sonnet'
 }

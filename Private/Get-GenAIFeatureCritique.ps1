@@ -38,7 +38,7 @@ Reply with EXACTLY one JSON object, no other text:
     try {
         $critiqueModel = $Model
         if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
-            $critiqueModel = if ($env:GENAI_FAST_MODEL -match '^(sonnet|opus|haiku|fable|claude-)') { $env:GENAI_FAST_MODEL } else { 'haiku' }
+            $critiqueModel = if (Test-GenAIClaudeModel -Id $env:GENAI_FAST_MODEL) { $env:GENAI_FAST_MODEL } else { 'haiku' }
         }
         $msgs = @(
             @{ role = 'system'; content = $system },
