@@ -94,6 +94,19 @@ Describe 'Invoke-GenAIClaudeTurn' {
             { Invoke-GenAIClaudeTurn -UserInput 'q' } | Should -Throw '*overloaded*'
         }
     }
+    It 'a non-zero exit surfaces the CLI-reported error detail from stdout' {
+        InModuleScope PowerGenAI {
+            $errJson = @{ type = 'result'; is_error = $true; result = "You've reached your Fable 5 limit." } | ConvertTo-Json
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 1; StdOut = $errJson } }
+            { Invoke-GenAIClaudeTurn -UserInput 'q' } | Should -Throw '*Fable 5 limit*'
+        }
+    }
+    It 'a non-zero exit with no parseable stdout still throws with the exit code' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIClaudeCliProcess { @{ ExitCode = 2; StdOut = '' } }
+            { Invoke-GenAIClaudeTurn -UserInput 'q' } | Should -Throw '*failed: exit 2*'
+        }
+    }
     It 'defaults --model to sonnet for a non-claude model id' {
         InModuleScope PowerGenAI {
             $script:genAIActiveModel = 'gemini-3.1-pro-preview'

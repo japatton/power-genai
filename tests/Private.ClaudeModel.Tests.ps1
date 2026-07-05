@@ -60,3 +60,23 @@ Describe 'Resolve-GenAIClaudeModel' {
         }
     }
 }
+
+Describe 'Test-GenAIClaudeModel' {
+    It 'is true for the claude-family aliases' {
+        InModuleScope PowerGenAI {
+            foreach ($m in @('sonnet', 'opus', 'haiku', 'fable')) { Test-GenAIClaudeModel -Id $m | Should -BeTrue }
+        }
+    }
+    It 'is true for an explicit claude-* id' {
+        InModuleScope PowerGenAI { Test-GenAIClaudeModel -Id 'claude-opus-4-8' | Should -BeTrue }
+    }
+    It 'is false for a non-claude gateway id' {
+        InModuleScope PowerGenAI { Test-GenAIClaudeModel -Id 'gemini-3.1-pro-preview' | Should -BeFalse }
+    }
+    It 'is false for null or blank' {
+        InModuleScope PowerGenAI {
+            Test-GenAIClaudeModel -Id ''   | Should -BeFalse
+            Test-GenAIClaudeModel -Id $null | Should -BeFalse
+        }
+    }
+}

@@ -6,7 +6,8 @@ function Invoke-GenAIClaudeTurn {
         Session-threaded: the first turn sends the flattened prior history plus the new input
         and stores the returned session_id; later turns send only the new input with
         --resume <id> (cache-cheap). A failed resume (exit code != 0) resets the session and
-        retries ONCE with full history. Safety flags ALWAYS present: --tools "" (no built-in
+        retries ONCE with full history; a remaining non-zero exit throws with the CLI's own error
+        detail parsed from stdout (e.g. a 429 usage-limit message), not a bare exit code. Safety flags ALWAYS present: --tools "" (no built-in
         tools), --disallowedTools mcp__* (no MCP), --safe-mode (no CLAUDE.md/hooks/skills
         leakage from the host machine). Pure text chat - the CLI cannot touch files or run
         commands. Usage maps into the OpenAI shape in $script:genAILastUsage.
@@ -63,8 +64,11 @@ function Invoke-GenAIClaudeTurn {
         }
         $r = Invoke-GenAIClaudeCliProcess -ArgumentList $ArgList -StdinText $Stdin
         $sid = $null; $resultText = ''; $usage = $null; $isErr = $false
-        if ($r.ExitCode -eq 0) {
-            $parsed = $r.StdOut | ConvertFrom-Json
+        # Parse stdout even on a non-zero exit: the CLI prints its result JSON (carrying the human
+        # error message) there on failure too - e.g. a 429 usage limit - so the caller can surface it.
+        $parsed = $null
+        try { $parsed = $r.StdOut | ConvertFrom-Json -ErrorAction Stop } catch { $parsed = $null }
+        if ($parsed) {
             $isErr = [bool]$parsed.is_error
             if ($parsed.session_id) { $sid = [string]$parsed.session_id }
             $resultText = [string]$parsed.result
@@ -92,7 +96,10 @@ function Invoke-GenAIClaudeTurn {
         finally { if ($fa.SysFile) { Remove-Item -Path $fa.SysFile -Force -ErrorAction SilentlyContinue } }
     }
 
-    if ($res.ExitCode -ne 0) { throw "claude CLI failed (exit $($res.ExitCode))." }
+    if ($res.ExitCode -ne 0) {
+        $detail = if (-not [string]::IsNullOrWhiteSpace([string]$res.Result)) { [string]$res.Result } else { "exit $($res.ExitCode)" }
+        throw "claude CLI failed: $detail"
+    }
     if ($res.IsError) { throw "claude CLI error: $($res.Result)" }
     if ($res.SessionId) { $script:genAIClaudeSessionId = [string]$res.SessionId }
     if ($res.Usage) { $script:genAILastUsage = $res.Usage }
