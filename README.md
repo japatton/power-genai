@@ -7,8 +7,9 @@ self-hosted **OpenWebUI**, and the **Claude Code CLI**.
 
 You get streaming chat with colorized markdown, mouse-driven scrollback and selection, slash
 commands with Tab-completion, persona roles, per-directory standing instructions, file
-attachments, a host-triage toolkit, prompt-pack skills, and an AI-assisted **`/buildfeature`**
-command that writes new commands for you under a human confirm gate.
+attachments, a host-triage toolkit, prompt-pack skills, a pure-PowerShell **git** engine with
+AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and an AI-assisted
+**`/buildfeature`** command that writes new commands for you under a human confirm gate.
 
 > The name is intentionally vendor-neutral: genai.mil onboards models from multiple vendors,
 > so the tooling is branded **PowerGenAI** rather than to any single model family.
@@ -45,6 +46,15 @@ command that writes new commands for you under a human confirm gate.
   parameter resolution, schema checks) plus a fast-model critique review it; **you** approve
   before anything is saved, and every run is audit-logged. Generated code is never executed
   by the pipeline.
+- **Git, checkpoints & AI-apply** — a pure-PowerShell git engine (no `git.exe`) over the session's
+  working directory: **`/git`** (init/status/log/diff/add/commit/branch/checkout, with AI-drafted
+  commit messages), **`/checkpoint`** (conversation + workspace snapshots), and **`/apply`** — the
+  model drafts a code change, you review a per-file diff, and on your confirm it auto-checkpoints
+  then writes. Generated code is never executed.
+- **`/task` — the orchestrator** — a durable, resumable dev-agent workflow: describe a goal, let the
+  model **plan** it into ordered steps, then **run** each step through the gated `/apply` pipeline,
+  with an opt-in **verify** loop that runs your own (human-authored) test command in isolation. Every
+  write stays behind a confirm; ships to IL5 with execution off by default.
 
 ---
 
@@ -98,10 +108,17 @@ command that writes new commands for you under a human confirm gate.
 | `POWERGENAI_PROVIDER` | Startup provider: `stark` (default), `ollama`, `openwebui`, `claude` |
 | `POWERGENAI_OLLAMA_URL` | Ollama base URL (default `http://localhost:11434`) |
 | `POWERGENAI_OPENWEBUI_URL` / `POWERGENAI_OPENWEBUI_KEY` | OpenWebUI base URL + API key (both required for that provider) |
+| `POWERGENAI_CLAUDE_MODEL` | Default model for the `claude` provider when no claude-family `/model` is set (otherwise `sonnet`) |
 | `POWERGENAI_NOCOLOR` | Plain-text mode (also disables the TUI) |
 | `POWERGENAI_NOANIM` | Disable the spinner and shimmer animations |
 | `POWERGENAI_NOSIXEL` | Disable the sixel mascot (use if your terminal prints garbage at launch) |
 | `POWERGENAI_THEME` | Startup color theme: `default`, `mono`, `high-contrast`, `nord`, `solarized-dark`, or a user theme name |
+| `POWERGENAI_VIMODE` | Start with vim keybindings enabled (same as `/vimode on`) |
+| `POWERGENAI_NO_PICKER` | Skip the launch session picker and resume the most-recent session |
+| `POWERGENAI_FORCE_TUI` | Force the full alt-screen TUI (the default resolves to a safe no-alt-screen mode on pwsh 7.6.x) |
+| `POWERGENAI_ENABLE_VERIFY` | Master switch for `/task verify` command execution — **off** by default (kept unset on IL5) |
+| `POWERGENAI_VERIFY_MAX_ROUNDS` | Cap on the `/task verify` auto-iterate loop (default 3) |
+| `POWERGENAI_VERIFY_TIMEOUT_SEC` | Timeout for a verify command run, in seconds (default 300) |
 
 **Default model:** lives in exactly one place — `Private\Get-GenAIDefaultModel.ps1`. Switch
 models per-session with `/model <id>`.
@@ -139,6 +156,7 @@ Ctrl+C with nothing selected clears the input line.
 | `/usage`, `/cost` | Show the session token ledger (`/cost` adds a pricing note) |
 | `/doctor` | Offline environment health check |
 | `/init` | Scaffold a `POWERGENAI.md` standing-instructions file in the current directory |
+| `/vimode [on\|off]` | Toggle vim keybindings (Normal/Insert/Visual) for the input line |
 
 **Models & providers**
 
@@ -155,6 +173,7 @@ Ctrl+C with nothing selected clears the input line.
 | `/export [path\|clip]` | Write a Markdown transcript (or copy it) |
 | `/retry` | Regenerate the last reply |
 | `/rewind [n]` | Undo the last n conversation exchanges (default 1) |
+| `/compact [focus]` | Summarize older turns into a recap and keep the recent ones (optional focus hint) |
 
 > Persistence lives in **sessions** — see the `/session …` row under **Session & UI** and the
 > **Sessions / workspaces** section below.
@@ -180,6 +199,7 @@ Ctrl+C with nothing selected clears the input line.
 | `/review <file>` / `/research <topic>` | File review / structured research prompt |
 | `/ping <host>` | Latency / packet-loss check |
 | `/analyze-pdfs <folder>` / `/getfilecontent <folder>` | PDF text extraction / folder aggregation |
+| `/screenshot [path\|clip]` | Capture the primary screen to a PNG (or copy it to the clipboard) |
 | `/run <command>`, `!<command>` | Run native PowerShell locally |
 
 **Extending**
@@ -190,6 +210,23 @@ Ctrl+C with nothing selected clears the input line.
 | `/code-review`, `/commit-msg`, `/readme` | Built-in skills (git/repo-aware prompts) |
 | `/buildfeature <description>` | Have the model build a new command (human-gated) |
 | `/reload` | Hot-reload all features without restarting |
+
+**Git, checkpoints & code changes** *(a pure-PowerShell git engine — no `git.exe` — over the active session's working directory; see **Git, checkpoints & AI-apply** below)*
+
+| Command | What it does |
+|---|---|
+| `/git [status\|log\|diff\|add\|commit\|branch\|checkout\|init]` | Git for the session repo; a bare `/git commit` drafts an AI commit message from the staged diff |
+| `/checkpoint [save\|list\|restore <id>\|rm <id>]` | Save/restore conversation + workspace snapshots — your undo net |
+| `/apply <instruction>` | Have the model draft a code change (reference files with `@path`), review the diff, and write it on confirm — auto-checkpoints first; never executes the code |
+
+**Tasks — the orchestrator** *(a durable, resumable dev-agent workflow; see **Tasks — the orchestrator** below)*
+
+| Command | What it does |
+|---|---|
+| `/task [list\|new\|show\|switch\|pause\|resume\|done\|abandon\|rm]` | Create and manage tasks (goal + working dir + steps + status; one active at a time) |
+| `/task plan` | Ask the model to decompose the active task's goal into an ordered step list you approve |
+| `/task run [all\|<n>]` | Apply the next actionable step — or autopilot through the steps — via the gated `/apply` pipeline |
+| `/task verify [enable\|disable]` | Run the task's human-authored verify command in isolation (opt-in, gated, off by default) |
 
 ### Headless / scripting
 
@@ -294,13 +331,67 @@ through a static pipeline before you ever see a save prompt:
 
 ---
 
+## Git, checkpoints & AI-apply
+
+PowerGenAI carries its **own git implementation in pure PowerShell** — it reads and writes `.git`
+objects (loose and packfiles) directly, so version control works with **no `git.exe`** on the box.
+Everything below operates on the **active session's working directory**.
+
+- **`/git`** — the cockpit: `/git init`, `status`, `log [n]`, `diff [path]`, `add <path…>|.`,
+  `commit -m "msg"`, `branch [new <name>|rm <name>]`, `checkout <branch|commit>`. A bare
+  **`/git commit`** (no `-m`) drafts a commit message from the staged diff for you to accept, edit,
+  or cancel. The TUI header shows the current branch and a dirty marker; the session sidebar shows a
+  dirty dot.
+- **`/checkpoint`** — lightweight snapshots of your **conversation + workspace**: `save [label]`,
+  `list`, `restore <id>` (add `-Files` or `-Chat` to restore just one; a workspace restore is
+  additive), `rm <id>`. This is your undo net — `/apply` takes one automatically before it writes.
+- **`/apply <instruction>`** — the model drafts a code change and you gate the write:
+  1. It gathers context (files you reference with `@path`, plus the repo tree) and asks the model
+     for a complete-file change-set.
+  2. You see an advisory **critique**, PowerShell files are **syntax-gated** (a parse error aborts
+     the whole apply), and each file is shown as a **diff**.
+  3. On your **`y/N`** confirm it **auto-checkpoints** (printing the undo id), writes the files, and
+     audit-logs the attempt; if the working directory is a repo it then offers to commit.
+  4. **Generated code is never executed** — `/apply` only writes files.
+
+## Tasks — the orchestrator
+
+A **task** is a durable, resumable unit of dev work — a goal, a working directory, an ordered list
+of steps, an optional verify command, and a status — persisted at
+`%APPDATA%\PowerGenAI\Tasks\<safe-name>\task.json` (with an append-only audit log). At most one task
+is **active** at a time. The lifecycle:
+
+- **`/task new <name>`**, **`/task list`**, **`/task show`**, **`/task switch <name>`**,
+  **`/task pause`/`resume`**, **`/task done`/`abandon`**, **`/task rm`** — create and manage tasks.
+- **`/task plan`** — the model decomposes the active task's goal (plus the repo tree) into an
+  ordered step list you approve, regenerate, or cancel. It **generates the plan; it executes
+  nothing**.
+- **`/task run`** — applies the next actionable step through the same gated **`/apply`** pipeline
+  (generate → critique → syntax-gate → diff → your confirm → write → mark the step done), then
+  stops. **`/task run all`** (or `/task run <n>`) is **guided autopilot**: it auto-advances through
+  the steps, **gating every write** exactly like one-step `/task run`, and stops at the first snag.
+- **`/task verify`** — runs the task's **human-authored** verify command in an isolated child
+  `pwsh` — the only thing the orchestrator ever executes. It sits behind three gates
+  (`POWERGENAI_ENABLE_VERIFY` off by default, a per-task `verify enable`, and a typed `run` confirm),
+  is fully audited, and on failure can drive a capped, gated auto-iterate loop (the model drafts a
+  fix from the redacted failure output → your `y` → re-verify).
+
+**Governance:** the model never authors or runs the verify command — only your stored command is
+ever executed, and every file write stays human-gated. PowerGenAI ships to IL5 with
+`POWERGENAI_ENABLE_VERIFY` unset, so the orchestrator plans and edits (both gated) but executes
+nothing.
+
+---
+
 ## Security notes (IL5)
 
 - **One provider layer.** Every AI call goes through provider-resolved choke points; the
   default is the internal gateway, and no endpoint constants exist outside the provider
   registry. The non-default providers are for development off-network.
-- **Human-in-the-loop codegen.** `/buildfeature` never writes without your confirmation,
-  never executes what it generated, and audit-logs every run.
+- **Human-in-the-loop codegen.** `/buildfeature`, `/apply`, and `/task` never write without your
+  confirmation, never execute what the model generated, and audit-log every run. The **only**
+  execution capability — `/task verify` — runs a **human-authored** command in isolation and is off
+  by default (`POWERGENAI_ENABLE_VERIFY` unset on IL5).
 - **Native execution is human-only.** `/run` and `!` execute **only text you typed**. Model
   output is never wired into them.
 - **Triage is read-only.** The `/triage-*` collectors gather and redact before anything is

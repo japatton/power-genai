@@ -216,6 +216,16 @@ pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0; Invoke-Peste
 - TUI native/render/lifecycle layers are CI-untested (real console required); the TUI brain is
   pure and fully unit-tested with fake events.
 
+## Keep the README current
+
+`README.md`'s command reference and config table are user-facing and MUST track the code. When you
+add, rename, or remove a slash command (`Register-GenAISlashCommand`) or a user-facing env var,
+update `README.md` in the **same change** — including the Highlights list and the two feature
+sections (Git/checkpoints/`/apply`, Tasks) when it's a headline feature.
+`tests/Docs.ReadmeCoverage.Tests.ps1` fails CI if a command registered under `Public\` has no README
+entry (env vars are convention, not enforced). `README.md` is dev-only (not in the IL5 deploy
+subset), so a docs-only change needs no redeploy.
+
 ## Deploy boundary (IL5)
 
 Only these ship to an IL5 box: `PowerGenAI.psd1`, `PowerGenAI.psm1`, `Public\`, `Private\`, `Skills\`
