@@ -56,6 +56,11 @@
 
     Add-GenAITuiLine -State $state -Text 'Welcome. Type a message, /help for commands.' -Color 'notice-dim'
 
+    if (Test-GenAIFirstRun) {
+        Write-GenAIHelpRows -Rows (Format-GenAIWelcomeText -Categories (Get-GenAIHelpCategories))
+        Set-GenAIWelcomeMarker
+    }
+
     if (-not (Enter-GenAITui)) {
         $script:genAITuiState = $null
         return $false
@@ -174,12 +179,7 @@
                             if ($cmdName -eq 'help') {
                                 Add-GenAITuiLine -State $state -Text 'Commands (Tab completes):' -Color 'notice-warn'
                                 Add-GenAITuiLine -State $state -Text '  /help ?   /exit /quit   !<cmd> native' -Color 'text'
-                                foreach ($key in ($script:GenAISlashCommands.Keys | Sort-Object)) {
-                                    $info = $script:GenAISlashCommands[$key]
-                                    if ($info.Deprecated) { continue }
-                                    $tag = if ($info.Type -eq 'Prompt') { '[AI]' } else { '[cmd]' }
-                                    Add-GenAITuiLine -State $state -Text ('  /' + $key.PadRight(16) + ' ' + $info.Description + ' ' + $tag) -Color 'text'
-                                }
+                                Write-GenAIHelpRows -Rows (Format-GenAIHelpText -Categories (Get-GenAIHelpCategories) -Registry $script:GenAISlashCommands)
                             }
                             elseif ($script:GenAISlashCommands.ContainsKey($cmdName)) {
                                 $cmdInfo = $script:GenAISlashCommands[$cmdName]
