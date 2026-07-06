@@ -40,8 +40,13 @@ function Get-GenAITuiFrame {
     $padContent = { param([string]$t) if ($t.Length -gt $contentW) { $t.Substring(0, $contentW) } else { $t.PadRight($contentW) } }
     $sideRows = @()
     if ($split) {
-        $sp = $State.SessionPanel
-        $sideRows = @(Format-GenAISessionSidebar -Items $sp.Items -Selected ([int]$sp.Selected) -Focused ([bool]$sp.Focused) -Width $panelW -Height $viewH)
+        if ([string]$State.SidebarMode -eq 'task') {
+            $task = if ($State.TaskPanel) { $State.TaskPanel.Task } else { $null }
+            $sideRows = @(Format-GenAITaskSidebar -Task $task -Width $panelW -Height $viewH)
+        } else {
+            $sp = $State.SessionPanel
+            $sideRows = @(Format-GenAISessionSidebar -Items $sp.Items -Selected ([int]$sp.Selected) -Focused ([bool]$sp.Focused) -Width $panelW -Height $viewH)
+        }
     }
     $sepColored = & $colorRow ([string][char]0x2502) 'separator'
     $composeRow = { param([int]$v, [string]$contentColored)

@@ -84,3 +84,26 @@ Describe 'Format-GenAITaskSidebar' {
         }
     }
 }
+
+Describe 'Get-GenAITuiFrame task-panel dispatch' {
+    It 'renders the task panel in the sidebar column when SidebarMode is task' {
+        InModuleScope PowerGenAI {
+            $state = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new()
+                ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+                Width = 90; Height = 24
+                NewWhileScrolled = 0; Status = ''; InputPrompt = '> '
+                Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0 }
+                SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28
+                    Items = @(@{ Name = 'work'; Pinned = $false; Active = $true }) }
+                SidebarMode = 'task'
+                TaskPanel = @{ Task = @{ Name = 'zzmarker'; Status = 'active'; Done = 0; Total = 1; Steps = @(@{ Num = 1; Desc = 'only'; Status = 'active' }) } }
+            }
+            $frame = Get-GenAITuiFrame -State $state
+            ($frame.Rows -join "`n") | Should -Match 'zzmarker'
+            ($frame.Rows -join "`n") | Should -Match 'TASK'
+        }
+    }
+}
