@@ -261,6 +261,25 @@ Describe 'Set-GenAITask (/task)' {
             Should -Invoke Invoke-GenAITaskStep -Times 0 -Exactly
         }
     }
+    It '/task show prints 1-based step numbers' {
+        InModuleScope PowerGenAI {
+            $script:genAITaskActive = @{
+                Name = 'demo'; Goal = 'g'; WorkingDir = '.'; Status = 'active'; VerifyCommand = ''
+                Steps = @(
+                    @{ Index = 0; Description = 'first';  Status = 'pending' }
+                    @{ Index = 1; Description = 'second'; Status = 'pending' }
+                )
+            }
+            # /task show resolves the task by name via Import-GenAITask (a disk read); return the in-memory active task.
+            Mock Import-GenAITask { $script:genAITaskActive }
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'show'
+            ($script:shown -join "`n") | Should -Match '1\s+\[pending\] first'
+            ($script:shown -join "`n") | Should -Match '2\s+\[pending\] second'
+            ($script:shown -join "`n") | Should -Not -Match '0\s+\[pending\] first'
+        }
+    }
     It 'registers the /task command' {
         InModuleScope PowerGenAI { $script:GenAISlashCommands.ContainsKey('task') | Should -BeTrue }
     }
