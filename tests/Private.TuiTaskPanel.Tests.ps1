@@ -107,3 +107,16 @@ Describe 'Get-GenAITuiFrame task-panel dispatch' {
         }
     }
 }
+
+Describe 'Test-GenAITaskRunArg' {
+    It 'is true for run / run all / run 3' {
+        InModuleScope PowerGenAI {
+            foreach ($a in @('run', 'run all', 'run 3', '  run  ')) { Test-GenAITaskRunArg -Arg $a | Should -BeTrue }
+        }
+    }
+    It 'is false for other subcommands and blanks' {
+        InModuleScope PowerGenAI {
+            foreach ($a in @('', 'plan', 'show', 'runner', 'list')) { Test-GenAITaskRunArg -Arg $a | Should -BeFalse }
+        }
+    }
+}

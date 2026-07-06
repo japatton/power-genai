@@ -27,6 +27,7 @@ function Write-GenAIOutput {
     $lines = ($Text -replace "`r`n", "`n") -split "`n"
     if ($script:genAITuiActive -and $script:genAITuiState) {
         foreach ($ln in $lines) { Add-GenAITuiLine -State $script:genAITuiState -Text $ln -Color $Color }
+        if ([string]$script:genAITuiState.SidebarMode -eq 'task') { $script:genAITuiState.TaskPanel.Task = Get-GenAITuiTaskSnapshot }
         $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame (Get-GenAITuiFrame -State $script:genAITuiState)
         Show-GenAITuiLogo
     } else {
