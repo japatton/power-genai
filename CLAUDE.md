@@ -129,7 +129,8 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   pending steps — gating **every** apply and the verify confirm exactly as one-step `/task run` — printing
   per-step progress, and **stops at the first snag** (a `failed` step or a declined diff); re-running resumes
   from the durable step store. It auto-advances but **auto-approves nothing** (writes stay human-gated) and
-  adds no new execution. Completes the orchestrator roadmap (**sub-project 5 of 5**).
+  adds no new execution. Completes the orchestrator roadmap (**sub-project 5 of 5**). Step numbering
+  is **1-based** across the TUI task panel, `/task show`, and `/task run`.
 - Host-triage bundle (Prompt-type, read-only collect -> AI; optional focus hint; secrets redacted):
   `/triage-processes`, `/triage-services`, `/triage-connections`, `/triage-persistence`,
   `/triage-tasks`, `/triage-events`, `/sysinfo`. Utility: `/vet-command` (explain + risk-assess a
@@ -167,7 +168,9 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   input row reusing `Step-GenAILineEditor` and `/copy`. A column-split **session sidebar**
   (`Format-GenAISessionSidebar` + `Get-GenAITuiSessionItems`; Ctrl+S focus, `/session panel` toggle;
   `Get-GenAITuiContentWidth` reserves the chat column, auto-hidden <50 cols) lists sessions beside
-  the chat. Engine: pure state machine
+  the chat; a **task panel** shares that column (`Ctrl+T` task / `Ctrl+S` sessions, live during
+  `/task run`; `/task panel` toggles), via `Format-GenAITaskSidebar` + `Get-GenAITuiTaskSnapshot` +
+  a `$State.SidebarMode` dispatch. Engine: pure state machine
   (`Convert-GenAITuiEvent` -> `Update-GenAITuiState` -> `Get-GenAITuiFrame` ->
   `Get-GenAITuiRowDiff`) over thin CI-untested native/render layers
   (`Initialize-GenAITuiInput` embedded C#, `Invoke-GenAITuiRender`, `Enter/Exit-GenAITui`,

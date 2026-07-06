@@ -223,7 +223,7 @@ Ctrl+C with nothing selected clears the input line.
 
 | Command | What it does |
 |---|---|
-| `/task [list\|new\|show\|switch\|pause\|resume\|done\|abandon\|rm]` | Create and manage tasks (goal + working dir + steps + status; one active at a time) |
+| `/task [list\|new\|show\|switch\|pause\|resume\|done\|abandon\|rm\|panel]` | Create and manage tasks (goal + working dir + steps + status; one active at a time); `panel` toggles the TUI task sidebar |
 | `/task plan` | Ask the model to decompose the active task's goal into an ordered step list you approve |
 | `/task run [all\|<n>]` | Apply the next actionable step — or autopilot through the steps — via the gated `/apply` pipeline |
 | `/task verify [enable\|disable]` | Run the task's human-authored verify command in isolation (opt-in, gated, off by default) |
@@ -375,6 +375,9 @@ is **active** at a time. The lifecycle:
   (`POWERGENAI_ENABLE_VERIFY` off by default, a per-task `verify enable`, and a typed `run` confirm),
   is fully audited, and on failure can drive a capped, gated auto-iterate loop (the model drafts a
   fix from the redacted failure output → your `y` → re-verify).
+- **In the TUI, a live task panel** shares the sidebar column. **Ctrl+T** shows the active task's
+  steps and statuses, **Ctrl+S** returns to the session list, and **`/task panel`** toggles the
+  panel; it updates live as `/task run` advances.
 
 **Governance:** the model never authors or runs the verify command — only your stored command is
 ever executed, and every file write stays human-gated. PowerGenAI ships to IL5 with
