@@ -61,6 +61,13 @@
         return $false
     }
 
+    # First-run overview: only after the TUI is confirmed up, so a failed Enter-GenAITui (headless
+    # fallback) neither shows a partial intro nor permanently suppresses it via the marker.
+    if (Test-GenAIFirstRun) {
+        Write-GenAIHelpRows -Rows (Format-GenAIWelcomeText -Categories (Get-GenAIHelpCategories))
+        Set-GenAIWelcomeMarker
+    }
+
     $script:genAITuiPrevRows = @()
     $dirty = $true
     $emitLogo = { Show-GenAITuiLogo }
@@ -174,12 +181,7 @@
                             if ($cmdName -eq 'help') {
                                 Add-GenAITuiLine -State $state -Text 'Commands (Tab completes):' -Color 'notice-warn'
                                 Add-GenAITuiLine -State $state -Text '  /help ?   /exit /quit   !<cmd> native' -Color 'text'
-                                foreach ($key in ($script:GenAISlashCommands.Keys | Sort-Object)) {
-                                    $info = $script:GenAISlashCommands[$key]
-                                    if ($info.Deprecated) { continue }
-                                    $tag = if ($info.Type -eq 'Prompt') { '[AI]' } else { '[cmd]' }
-                                    Add-GenAITuiLine -State $state -Text ('  /' + $key.PadRight(16) + ' ' + $info.Description + ' ' + $tag) -Color 'text'
-                                }
+                                Write-GenAIHelpRows -Rows (Format-GenAIHelpText -Categories (Get-GenAIHelpCategories) -Registry $script:GenAISlashCommands)
                             }
                             elseif ($script:GenAISlashCommands.ContainsKey($cmdName)) {
                                 $cmdInfo = $script:GenAISlashCommands[$cmdName]

@@ -140,7 +140,11 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   ledger via the `Add-GenAISessionUsage` accumulator + `Get-GenAIUsage`), `/doctor` (offline env
   health check), `/rewind [n]` (undo recent exchanges),
   `/init` (scaffold a `POWERGENAI.md`), and `/context` with no arg (context-window meter via
-  `Get-GenAIContextMeter`). Headless: `Start-GenAIChat -Prompt <text> -OutputFormat text|markdown|json`
+  `Get-GenAIContextMeter`). `/help` is grouped by capability (`Get-GenAIHelpCategories` taxonomy
+  rendered by `Format-GenAIHelpText`; a `Docs.HelpCoverage` guard keeps every Public command
+  categorized), and `/welcome` (plus a once-per-box first-run `.welcomed` overview,
+  `POWERGENAI_NO_WELCOME` opt-out) shows a condensed capability intro via `Format-GenAIWelcomeText`.
+  Headless: `Start-GenAIChat -Prompt <text> -OutputFormat text|markdown|json`
   runs one turn through `Invoke-GenAIHeadlessChat` (no banner/TUI/REPL).
 - Editor affordances in the TUI line: `/` opens the slash-command dropdown and `@` opens a
   filesystem path dropdown (`Get-GenAITuiCompletionState` chooses command vs `Get-GenAITuiPathComplete`;
