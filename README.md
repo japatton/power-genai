@@ -115,6 +115,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 | `POWERGENAI_THEME` | Startup color theme: `default`, `mono`, `high-contrast`, `nord`, `solarized-dark`, or a user theme name |
 | `POWERGENAI_VIMODE` | Start with vim keybindings enabled (same as `/vimode on`) |
 | `POWERGENAI_NO_PICKER` | Skip the launch session picker and resume the most-recent session |
+| `POWERGENAI_NO_WELCOME` | Skip the first-run capability overview |
 | `POWERGENAI_FORCE_TUI` | Force the full alt-screen TUI (the default resolves to a safe no-alt-screen mode on pwsh 7.6.x) |
 | `POWERGENAI_ENABLE_VERIFY` | Master switch for `/task verify` command execution — **off** by default (kept unset on IL5) |
 | `POWERGENAI_VERIFY_MAX_ROUNDS` | Cap on the `/task verify` auto-iterate loop (default 3) |
@@ -145,7 +146,8 @@ Ctrl+C with nothing selected clears the input line.
 
 | Command | What it does |
 |---|---|
-| `/help`, `?` | List all commands |
+| `/help`, `?` | List all commands, grouped by capability |
+| `/welcome` | Show the capability overview (first-run intro) |
 | `/exit`, `/quit` | End the session |
 | `/session [list\|new\|switch\|rename\|rm\|pin]` | List, create, or switch sessions/workspaces (see **Sessions / workspaces**) |
 | `/clear` | Wipe the conversation history |
