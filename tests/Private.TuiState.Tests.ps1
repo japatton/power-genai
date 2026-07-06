@@ -198,4 +198,23 @@ Describe 'Update-GenAITuiState session panel' {
             (Update-GenAITuiState -State $script:sp -Action @{ Type='SessionBlur' }).State.SessionPanel.Focused | Should -BeFalse
         }
     }
+    It 'ToggleTaskPanel shows the column in task mode and clears session focus' {
+        InModuleScope PowerGenAI {
+            $script:sp.SidebarMode = 'sessions'
+            $script:sp.SessionPanel.Visible = $false
+            $script:sp.SessionPanel.Focused = $true
+            $r = Update-GenAITuiState -State $script:sp -Action @{ Type = 'ToggleTaskPanel' }
+            $r.State.SidebarMode | Should -Be 'task'
+            $r.State.SessionPanel.Visible | Should -BeTrue
+            $r.State.SessionPanel.Focused | Should -BeFalse
+        }
+    }
+    It 'SessionPanelFocus returns the column to sessions mode' {
+        InModuleScope PowerGenAI {
+            $script:sp.SidebarMode = 'task'
+            $r = Update-GenAITuiState -State $script:sp -Action @{ Type = 'SessionPanelFocus' }
+            $r.State.SidebarMode | Should -Be 'sessions'
+            $r.State.SessionPanel.Focused | Should -BeTrue
+        }
+    }
 }

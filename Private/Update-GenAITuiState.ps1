@@ -228,6 +228,7 @@ function Update-GenAITuiState {
         }
         'SessionPanelFocus' {
             if ($State.SessionPanel -and [bool]$State.SessionPanel.Visible) {
+                $State.SidebarMode = 'sessions'
                 $State.SessionPanel.Focused = $true
                 $items = @($State.SessionPanel.Items)
                 $sel = 0
@@ -237,6 +238,13 @@ function Update-GenAITuiState {
         }
         'SessionBlur' {
             if ($State.SessionPanel) { $State.SessionPanel.Focused = $false }
+        }
+        'ToggleTaskPanel' {
+            if ($State.SessionPanel) {
+                $State.SessionPanel.Visible = $true
+                $State.SessionPanel.Focused = $false
+            }
+            $State.SidebarMode = 'task'
         }
         'SessionMove' {
             if ($State.SessionPanel -and [bool]$State.SessionPanel.Focused) {

@@ -142,4 +142,18 @@ Describe 'Convert-GenAITuiEvent session panel' {
             $a.Type | Should -Be 'SelectStart'; $a.Col | Should -Be 10
         }
     }
+    It 'maps Ctrl+T to ToggleTaskPanel from any state, even while the panel is focused' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                SessionPanel = @{ Visible = $true; Focused = $false } }
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=84; Char=[char]0; Ctrl=$true } -State $st).Type | Should -Be 'ToggleTaskPanel'
+            # Placed before the focused-session nav block, so it fires even while the panel owns nav keys.
+            $st.SessionPanel.Focused = $true
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=84; Char=[char]0; Ctrl=$true } -State $st).Type | Should -Be 'ToggleTaskPanel'
+            # Plain T (no Ctrl) stays an editor key.
+            $st.SessionPanel.Focused = $false
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=84; Char='t'; Ctrl=$false } -State $st).Type | Should -Be 'EditorKey'
+        }
+    }
 }
