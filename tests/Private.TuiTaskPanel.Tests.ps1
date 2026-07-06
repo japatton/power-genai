@@ -34,6 +34,66 @@ Describe 'Get-GenAITuiTaskSnapshot' {
             $snap.Steps[1].Status | Should -Be 'active'
         }
     }
+    It 'derives the running step: task active + all pending -> Steps[0] active, Steps[1] pending' {
+        InModuleScope PowerGenAI {
+            $script:genAITaskActive = @{
+                Name = 't'; Status = 'active'
+                Steps = @(
+                    @{ Index = 0; Description = 's0'; Status = 'pending' }
+                    @{ Index = 1; Description = 's1'; Status = 'pending' }
+                )
+            }
+            $snap = Get-GenAITuiTaskSnapshot
+            $snap.Steps[0].Status | Should -Be 'active'
+            $snap.Steps[1].Status | Should -Be 'pending'
+        }
+    }
+    It 'derives the first PENDING step as active (skipping done) and keeps the real Done count' {
+        InModuleScope PowerGenAI {
+            $script:genAITaskActive = @{
+                Name = 't'; Status = 'active'
+                Steps = @(
+                    @{ Index = 0; Description = 's0'; Status = 'done' }
+                    @{ Index = 1; Description = 's1'; Status = 'pending' }
+                    @{ Index = 2; Description = 's2'; Status = 'pending' }
+                )
+            }
+            $snap = Get-GenAITuiTaskSnapshot
+            $snap.Steps[0].Status | Should -Be 'done'
+            $snap.Steps[1].Status | Should -Be 'active'
+            $snap.Steps[2].Status | Should -Be 'pending'
+            $snap.Done | Should -Be 1
+        }
+    }
+    It 'does not mask a failed next step as active' {
+        InModuleScope PowerGenAI {
+            $script:genAITaskActive = @{
+                Name = 't'; Status = 'active'
+                Steps = @(
+                    @{ Index = 0; Description = 's0'; Status = 'done' }
+                    @{ Index = 1; Description = 's1'; Status = 'failed' }
+                    @{ Index = 2; Description = 's2'; Status = 'pending' }
+                )
+            }
+            $snap = Get-GenAITuiTaskSnapshot
+            @($snap.Steps | Where-Object { $_.Status -eq 'active' }).Count | Should -Be 0
+            $snap.Steps[1].Status | Should -Be 'failed'
+        }
+    }
+    It 'derives no active step when the task itself is not active (paused)' {
+        InModuleScope PowerGenAI {
+            $script:genAITaskActive = @{
+                Name = 't'; Status = 'paused'
+                Steps = @(
+                    @{ Index = 0; Description = 's0'; Status = 'pending' }
+                    @{ Index = 1; Description = 's1'; Status = 'pending' }
+                )
+            }
+            $snap = Get-GenAITuiTaskSnapshot
+            @($snap.Steps | Where-Object { $_.Status -eq 'active' }).Count | Should -Be 0
+            $snap.Steps[0].Status | Should -Be 'pending'
+        }
+    }
 }
 
 Describe 'Format-GenAITaskSidebar' {

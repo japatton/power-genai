@@ -17,9 +17,27 @@ function Get-GenAITuiTaskSnapshot {
 
     $t = $script:genAITaskActive
     if (-not $t) { return $null }
+
+    # The step /task run acts on next (first not done/skipped, by Index) renders as 'active' in the panel
+    # while the task is running. The store never marks a *step* 'active', so derive it here (display-only).
+    # Only a genuinely pending next step is highlighted; a failed next step keeps its 'failed' status.
+    $activeIndex = $null
+    if ([string]$t.Status -eq 'active') {
+        foreach ($s in @($t.Steps)) {
+            if ([string]$s.Status -notin @('done', 'skipped')) {
+                if ($null -eq $activeIndex -or [int]$s.Index -lt [int]$activeIndex) { $activeIndex = [int]$s.Index }
+            }
+        }
+        if ($null -ne $activeIndex) {
+            $nextStep = @($t.Steps | Where-Object { [int]$_.Index -eq [int]$activeIndex })[0]
+            if ($nextStep -and [string]$nextStep.Status -ne 'pending') { $activeIndex = $null }
+        }
+    }
+
     $steps = [System.Collections.Generic.List[hashtable]]::new()
     foreach ($s in @($t.Steps)) {
-        $steps.Add(@{ Num = [int]$s.Index + 1; Desc = [string]$s.Description; Status = [string]$s.Status })
+        $st = if ($null -ne $activeIndex -and [int]$s.Index -eq [int]$activeIndex) { 'active' } else { [string]$s.Status }
+        $steps.Add(@{ Num = [int]$s.Index + 1; Desc = [string]$s.Description; Status = $st })
     }
     $done = @($t.Steps | Where-Object { [string]$_.Status -in @('done', 'skipped') }).Count
     return @{

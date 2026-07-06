@@ -41,13 +41,18 @@ function Set-GenAITask {
         }
         'panel' {
             if ($script:genAITuiState -and $script:genAITuiState.SessionPanel) {
-                $script:genAITuiState.SessionPanel.Visible = -not [bool]$script:genAITuiState.SessionPanel.Visible
-                if ($script:genAITuiState.SessionPanel.Visible) {
+                $vis = [bool]$script:genAITuiState.SessionPanel.Visible
+                $inTask = ([string]$script:genAITuiState.SidebarMode -eq 'task')
+                if ($vis -and $inTask) {
+                    $script:genAITuiState.SessionPanel.Visible = $false
+                    $word = 'hidden'
+                } else {
+                    $script:genAITuiState.SessionPanel.Visible = $true
                     $script:genAITuiState.SidebarMode = 'task'
                     $script:genAITuiState.SessionPanel.Focused = $false
+                    $word = 'shown (task mode)'
                 }
                 $script:genAITuiForceRepaint = $true
-                $word = if ($script:genAITuiState.SessionPanel.Visible) { 'shown (task mode)' } else { 'hidden' }
                 Write-GenAIOutput -Text ("`n• Task panel " + $word + ".`n") -Color 'Cyan'
             } else {
                 Write-GenAIOutput -Text "`n• The task panel is only available in the TUI.`n" -Color 'Yellow'
