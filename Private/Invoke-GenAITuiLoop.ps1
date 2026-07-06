@@ -36,6 +36,8 @@
         Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
         ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
         SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28; Items = @(Get-GenAITuiSessionItems) }
+        SidebarMode = 'sessions'
+        TaskPanel = @{ Task = (Get-GenAITuiTaskSnapshot) }
         Header = @{ Version = '2.0.0'; Model = $Model; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null; BatteryText = ''; BatteryRole = ''; Clock = '' }
         ColorMap = (Get-GenAIThemeColorMap -Theme $(if ($script:genAIActiveTheme) { $script:genAIActiveTheme } else { Resolve-GenAITheme -Name 'default' }) -TrueColor:$([bool](Get-GenAITerminalCapability).TrueColor))
     }
@@ -88,6 +90,7 @@
                 Update-GenAITuiHeader -State $state
                 $hh = Get-GenAITuiHeaderHeight
                 $headerBefore = if ($script:genAITuiPrevRows.Count -ge $hh) { $script:genAITuiPrevRows[0..($hh-1)] -join [char]1 } else { '' }
+                if ([string]$state.SidebarMode -eq 'task') { $state.TaskPanel.Task = Get-GenAITuiTaskSnapshot }
                 $frame = Get-GenAITuiFrame -State $state
                 $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame $frame
                 if (($frame.Rows[0..($hh-1)] -join [char]1) -ne $headerBefore) { & $emitLogo }
@@ -183,6 +186,9 @@
                                 if (@($script:genAIInteractiveCommands) -contains $cmdName) {
                                     # Uncaptured: the command renders itself live via Write-GenAIOutput
                                     # and prompts inline via Read-GenAIPrompt. No *>&1 buffering.
+                                    if ($cmdName -eq 'task' -and (Test-GenAITaskRunArg -Arg $cmdArgs)) {
+                                        $state.SidebarMode = 'task'; $state.SessionPanel.Visible = $true
+                                    }
                                     try { & $cmdInfo.Action $cmdArgs }
                                     catch { Write-GenAIOutput -Text ("Command failed: " + $_) -Color 'Red' }
                                     $script:genAITuiForceRepaint = $true
@@ -231,6 +237,10 @@
                                 # A /session mutation can change the registry; refresh the sidebar snapshot.
                                 if ($cmdName -eq 'session') {
                                     $state.SessionPanel.Items = @(Get-GenAITuiSessionItems)
+                                    $script:genAITuiForceRepaint = $true
+                                }
+                                if ($cmdName -eq 'task') {
+                                    if ([string]$state.SidebarMode -eq 'task') { $state.TaskPanel.Task = Get-GenAITuiTaskSnapshot }
                                     $script:genAITuiForceRepaint = $true
                                 }
                             }

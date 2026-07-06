@@ -4,7 +4,7 @@ function Set-GenAITask {
         Creates and manages orchestrator tasks (the /task command).
     .DESCRIPTION
         Subcommands: (none)/list, new <name>, plan, run [all|<n>], verify [enable|disable], show [name], switch <name>,
-        pause, resume, done, abandon, rm <name>. Tasks persist under %APPDATA%\PowerGenAI\Tasks and bind a
+        pause, resume, done, abandon, rm <name>, panel. Tasks persist under %APPDATA%\PowerGenAI\Tasks and bind a
         goal + working dir + verify command. The active task is $script:genAITaskActive. /task plan and
         /task run call the model (to propose steps, and to draft each step's changes); generated changes are
         written only on your confirm and are never executed. The ONLY execution is /task verify (also run
@@ -36,7 +36,27 @@ function Set-GenAITask {
                 $goal = [string]$t.Goal; if ($goal.Length -gt 50) { $goal = $goal.Substring(0, 47) + '...' }
                 Write-GenAIOutput -Text ("  " + $mark + ('[' + [string]$t.Status + '] ').PadRight(12) + [string]$t.Name + "   " + $goal) -Color 'Gray'
             }
-            Write-GenAIOutput -Text "  /task new <name> | plan | run | verify | switch <name> | show [name] | pause | resume | done | abandon | rm <name>`n" -Color 'DarkGray'
+            Write-GenAIOutput -Text "  /task new <name> | plan | run | verify | switch <name> | show [name] | pause | resume | done | abandon | rm <name> | panel`n" -Color 'DarkGray'
+            return
+        }
+        'panel' {
+            if ($script:genAITuiState -and $script:genAITuiState.SessionPanel) {
+                $vis = [bool]$script:genAITuiState.SessionPanel.Visible
+                $inTask = ([string]$script:genAITuiState.SidebarMode -eq 'task')
+                if ($vis -and $inTask) {
+                    $script:genAITuiState.SessionPanel.Visible = $false
+                    $word = 'hidden'
+                } else {
+                    $script:genAITuiState.SessionPanel.Visible = $true
+                    $script:genAITuiState.SidebarMode = 'task'
+                    $script:genAITuiState.SessionPanel.Focused = $false
+                    $word = 'shown (task mode)'
+                }
+                $script:genAITuiForceRepaint = $true
+                Write-GenAIOutput -Text ("`n• Task panel " + $word + ".`n") -Color 'Cyan'
+            } else {
+                Write-GenAIOutput -Text "`n• The task panel is only available in the TUI.`n" -Color 'Yellow'
+            }
             return
         }
         'new' {
@@ -86,7 +106,7 @@ function Set-GenAITask {
             if (@($t.Steps).Count -eq 0) { Write-GenAIOutput -Text "  Steps:   (none yet)" -Color 'DarkGray' }
             else {
                 Write-GenAIOutput -Text "  Steps:" -Color 'Gray'
-                foreach ($s in @($t.Steps)) { Write-GenAIOutput -Text ("    " + ([string]$s.Index).PadRight(3) + "[" + [string]$s.Status + "] " + [string]$s.Description) -Color 'Gray' }
+                foreach ($s in @($t.Steps)) { Write-GenAIOutput -Text ("    " + ([string]([int]$s.Index + 1)).PadRight(3) + "[" + [string]$s.Status + "] " + [string]$s.Description) -Color 'Gray' }
             }
             Write-GenAIOutput -Text ''
             return
@@ -145,7 +165,7 @@ function Set-GenAITask {
             if (-not [string]::IsNullOrWhiteSpace($arg)) { Write-GenAIOutput -Text ("`n• Unknown /task verify argument '" + $arg + "'. Usage: /task verify [enable|disable]  (bare /task verify runs it).`n") -Color 'Yellow'; return }
             [void](Invoke-GenAITaskVerify); return
         }
-        default { Write-GenAIOutput -Text ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm]`n") -Color 'Yellow'; return }
+        default { Write-GenAIOutput -Text ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm|panel]`n") -Color 'Yellow'; return }
     }
 }
 
@@ -597,7 +617,7 @@ function Invoke-GenAITaskRunAll {
     Write-GenAIOutput -Text ("`n" + (Format-GenAITaskRunProgress -Kind 'summary' -Done $done -StopReason $stopReason -StopStep $stopStep) + "`n") -Color $color
 }
 
-Register-GenAISlashCommand -Name 'task' -Description 'Manage orchestrator tasks (/task list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm)' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name 'task' -Description 'Manage orchestrator tasks (/task list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm|panel)' -Type 'Action' -Action {
     param($CommandInput)
     Set-GenAITask -CommandInput $CommandInput
 }

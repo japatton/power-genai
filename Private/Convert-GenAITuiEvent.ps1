@@ -66,6 +66,10 @@ function Convert-GenAITuiEvent {
             $vk = [int]$RawEvent.VirtualKey
             $ctrl = [bool]$RawEvent.Ctrl
 
+            # Ctrl+T flips the sidebar to the task view. Placed before the focused-session nav block
+            # (which swallows keys), so it fires from any state.
+            if ($ctrl -and $vk -eq 84) { return @{ Type = 'ToggleTaskPanel' } }   # Ctrl+T -> task view
+
             # Session switcher panel: when focused, it owns nav keys (and swallows the rest); when
             # only visible, Ctrl+S grabs focus. Guarded so a state without SessionPanel is unaffected.
             $sp = $State.SessionPanel
