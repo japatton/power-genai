@@ -44,3 +44,20 @@ Describe 'Format-GenAIHelpText' {
         }
     }
 }
+Describe 'Format-GenAIWelcomeText' {
+    It 'emits a welcome header, one line per category (Title + Blurb), and a try-this footer (no per-command dump)' {
+        InModuleScope PowerGenAI {
+            $cats = @(
+                @{ Title = 'CHAT & REPLIES'; Blurb = 'stream, retry'; Commands = @('stream','retry') }
+                @{ Title = 'TASKS';          Blurb = 'plan run verify'; Commands = @('task') }
+            )
+            $rows = @(Format-GenAIWelcomeText -Categories $cats)
+            $joined = ($rows.Text -join "`n")
+            $joined | Should -Match 'Welcome to PowerGenAI'
+            $joined | Should -Match 'CHAT & REPLIES .* stream, retry'
+            $joined | Should -Match 'TASKS .* plan run verify'
+            $joined | Should -Match '/help for the full list'      # try-this footer
+            $joined | Should -Not -Match '/stream'                  # not a per-command dump
+        }
+    }
+}
