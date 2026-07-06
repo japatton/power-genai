@@ -19,3 +19,28 @@ Describe 'Get-GenAIHelpCategories' {
         }
     }
 }
+Describe 'Format-GenAIHelpText' {
+    It 'groups registry commands under category headings, skips Deprecated, tags AI vs cmd, and buckets unknowns into Other' {
+        InModuleScope PowerGenAI {
+            $cats = @(
+                @{ Title = 'GROUP A'; Blurb = 'a'; Commands = @('alpha','gone') }
+                @{ Title = 'GROUP B'; Blurb = 'b'; Commands = @('beta') }
+            )
+            $reg = @{
+                alpha = @{ Description = 'the alpha'; Type = 'Action'; Deprecated = $false }
+                beta  = @{ Description = 'the beta';  Type = 'Prompt'; Deprecated = $false }
+                gone  = @{ Description = 'x';          Type = 'Action'; Deprecated = $true }
+                stray = @{ Description = 'uncategorized'; Type = 'Action'; Deprecated = $false }
+            }
+            $rows = @(Format-GenAIHelpText -Categories $cats -Registry $reg)
+            $joined = ($rows.Text -join "`n")
+            $joined | Should -Match 'GROUP A'
+            $joined | Should -Match '/alpha .* the alpha .*\[cmd\]'
+            $joined | Should -Match '/beta .* the beta .*\[AI\]'
+            $joined | Should -Not -Match '/gone'            # Deprecated skipped
+            $joined | Should -Match 'OTHER'                  # stray bucketed
+            $joined | Should -Match '/stray .* uncategorized'
+            ($rows | Where-Object { $_.Text -match 'GROUP A' }).Color | Should -Be 'header-title'
+        }
+    }
+}
