@@ -56,14 +56,16 @@
 
     Add-GenAITuiLine -State $state -Text 'Welcome. Type a message, /help for commands.' -Color 'notice-dim'
 
-    if (Test-GenAIFirstRun) {
-        Write-GenAIHelpRows -Rows (Format-GenAIWelcomeText -Categories (Get-GenAIHelpCategories))
-        Set-GenAIWelcomeMarker
-    }
-
     if (-not (Enter-GenAITui)) {
         $script:genAITuiState = $null
         return $false
+    }
+
+    # First-run overview: only after the TUI is confirmed up, so a failed Enter-GenAITui (headless
+    # fallback) neither shows a partial intro nor permanently suppresses it via the marker.
+    if (Test-GenAIFirstRun) {
+        Write-GenAIHelpRows -Rows (Format-GenAIWelcomeText -Categories (Get-GenAIHelpCategories))
+        Set-GenAIWelcomeMarker
     }
 
     $script:genAITuiPrevRows = @()
