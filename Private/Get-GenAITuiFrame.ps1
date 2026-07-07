@@ -3,12 +3,14 @@ function Get-GenAITuiFrame {
     .SYNOPSIS
         Composes the full TUI frame (header, viewport, status, input) as padded ANSI rows.
     .DESCRIPTION
-        Pure. Returns @{ Rows = [string[]]; CursorCol = [int] } with EXACTLY State.Height rows,
-        each padded to State.Width visible characters (padding instead of erase keeps the row
-        diff pure). Layout: rows 1-3 header, 4..H-2 viewport (windowed by ScrollOffset over the
-        wrap map, selection spans in inverse video), H-1 status (LIVE/TOP/percent + [N new] +
-        transient status), H input ('> ' + h-scrolled editor buffer; CursorCol is the 1-based
-        column where the writer parks the cursor).
+        Pure. Returns @{ Rows = [string[]]; CursorCol = [int]; CursorRow = [int] } with EXACTLY
+        State.Height rows, each padded to State.Width visible characters (padding instead of erase
+        keeps the row diff pure). Layout: header rows, viewport (windowed by ScrollOffset over the
+        wrap map, selection spans in inverse video), then the bottom region positioned by
+        Get-GenAITuiBottomLayout: a status row, then either the classic single-row input (unboxed,
+        byte-for-byte today's shape) or a rounded input box (grows 1..5 interior rows with the
+        wrapped input) plus a footer strip (boxed, on wide/tall terminals). CursorCol/CursorRow are
+        the 1-based column/row where the writer parks the cursor.
     .PARAMETER State
         The TUI state hashtable.
     .EXAMPLE
@@ -22,7 +24,8 @@ function Get-GenAITuiFrame {
     $e = [char]27
     $W = [Math]::Max(20, [int]$State.Width)
     $H = [Math]::Max(8, [int]$State.Height)
-    $viewH = $H - (Get-GenAITuiHeaderHeight) - 2
+    $bottom = Get-GenAITuiBottomLayout -State $State
+    $viewH = [int]$bottom.ViewH
 
     $colorMap = if ($State.ColorMap) { $State.ColorMap } else { Get-GenAIThemeColorMap -Theme (Resolve-GenAITheme -Name 'default') -TrueColor:$false }
     $panelBg = [string]$colorMap['panel-bg']
@@ -126,7 +129,7 @@ function Get-GenAITuiFrame {
         $rows.Add((& $composeRow $v (& $colorRow $plain ([string]$row.Color))))
     }
 
-    # --- Status row (H-1) ---
+    # --- Status row (position from the bottom layout) ---
     $scrollTxt = 'LIVE'
     if ($offset -gt 0) {
         $scrollTxt = if ($startIdx -eq 0) { 'TOP' } else { [string][int](100 * $startIdx / [Math]::Max(1, $vis.Count - $viewH)) + '%' }
@@ -135,36 +138,69 @@ function Get-GenAITuiFrame {
     $extra = ''; if (-not [string]::IsNullOrWhiteSpace([string]$State.Status)) { $extra = '  ' + $State.Status }
     $rows.Add((& $colorRow (& $padRow ('  ' + $scrollTxt + $newTxt + $extra)) 'status'))
 
-    # --- Input row (H) ---
-    # Reverse-incremental-search mode repurposes the input row: (reverse-i-search)`query`: match
-    if ($State.ReverseSearch -and $State.ReverseSearch.Active) {
-        $q = [string]$State.ReverseSearch.Query
-        $match = [string]$State.ReverseSearch.Match
-        $rsLabel = "(reverse-i-search)``" + $q + "``: "
-        $rsText = $rsLabel + $match
-        $rows.Add((& $colorRow (& $padRow $rsText) 'Yellow'))
-        $rsCursor = [Math]::Min($W, $rsLabel.Length + 1)
-        return @{ Rows = $rows.ToArray(); CursorCol = $rsCursor }
-    }
-    $promptLabel = [string]$State.InputPrompt
-    if ([string]::IsNullOrEmpty($promptLabel)) { $promptLabel = '> ' }
-    $maxLabel = $W - 10
-    if ($promptLabel.Length -gt $maxLabel) { $promptLabel = $promptLabel.Substring(0, $maxLabel - 3) + '...' }
-    $vimMode = [string]$State.Input.VimMode
-    if ($vimMode -eq 'Normal') { $promptLabel = '[N] ' + $promptLabel }
-    elseif ($vimMode -eq 'Visual') { $promptLabel = '[V] ' + $promptLabel }
-    $buf = [string]$State.Input.Buffer
-    $cur = [int]$State.Input.Cursor
-    $avail = $W - $promptLabel.Length
-    $viewStart = [Math]::Max(0, $cur - $avail + 1)
-    $viewLen = [Math]::Min($buf.Length - $viewStart, $avail)
-    $view = if ($viewLen -gt 0) { $buf.Substring($viewStart, $viewLen) } else { '' }
-    $rows.Add((& $colorRow (& $padRow ($promptLabel + $view)) 'input'))
-    $cursorCol = $promptLabel.Length + ($cur - $viewStart) + 1   # 1-based screen column
+    # --- Input area ---
+    # The prompt label comes from the ONE shared composer (Get-GenAITuiPromptLabel) - the same call
+    # Get-GenAITuiBottomLayout makes - so the wrapped-row geometry here can never disagree with the
+    # layout's InteriorRows. Composed lazily: reverse-search paths never use it.
 
-    # --- Autocomplete dropdown (overlaid directly above the input row) ---
+    $cursorRow = $H          # default: classic input row at the bottom
+    $cursorCol = 1
+
+    if (-not $bottom.Boxed) {
+        # Classic single-row input (byte-for-byte today's behavior).
+        if ($State.ReverseSearch -and $State.ReverseSearch.Active) {
+            $q = [string]$State.ReverseSearch.Query
+            $match = [string]$State.ReverseSearch.Match
+            $rsLabel = "(reverse-i-search)``" + $q + "``: "
+            $rsText = $rsLabel + $match
+            $rows.Add((& $colorRow (& $padRow $rsText) 'Yellow'))
+            return @{ Rows = $rows.ToArray(); CursorCol = [Math]::Min($W, $rsLabel.Length + 1); CursorRow = $H }
+        }
+        $promptLabel = Get-GenAITuiPromptLabel -State $State -Width $W
+        $buf = [string]$State.Input.Buffer
+        $cur = [int]$State.Input.Cursor
+        $avail = $W - $promptLabel.Length
+        $viewStart = [Math]::Max(0, $cur - $avail + 1)
+        $viewLen = [Math]::Min($buf.Length - $viewStart, $avail)
+        $view = if ($viewLen -gt 0) { $buf.Substring($viewStart, $viewLen) } else { '' }
+        $rows.Add((& $colorRow (& $padRow ($promptLabel + $view)) 'input'))
+        $cursorCol = $promptLabel.Length + ($cur - $viewStart) + 1
+        $cursorRow = $H
+    } else {
+        # Rounded input box (grows with wrapped input) + footer.
+        $innerW = [Math]::Max(1, $W - 4)
+        $bh = [char]0x2500
+        $topLine = [string][char]0x256D + ([string]$bh * ($W - 2)) + [string][char]0x256E
+        $botLine = [string][char]0x2570 + ([string]$bh * ($W - 2)) + [string][char]0x256F
+        $rows.Add((& $colorRow $topLine 'separator'))
+        if ($State.ReverseSearch -and $State.ReverseSearch.Active) {
+            $q = [string]$State.ReverseSearch.Query
+            $match = [string]$State.ReverseSearch.Match
+            $rsLabel = "(reverse-i-search)``" + $q + "``: "
+            $inner = $rsLabel + $match
+            if ($inner.Length -gt $innerW) { $inner = $inner.Substring(0, $innerW) }
+            $rows.Add((& $colorRow ([string][char]0x2502 + ' ' + $inner.PadRight($innerW) + ' ' + [string][char]0x2502) 'input'))
+            $cursorRow = [int]$bottom.BoxTopIdx + 1
+            $cursorCol = [Math]::Min($W - 2, $rsLabel.Length + 3)
+        } else {
+            $promptLabel = Get-GenAITuiPromptLabel -State $State -Width $W
+            $il = Get-GenAITuiInputLayout -Prompt $promptLabel -Buffer ([string]$State.Input.Buffer) -Cursor ([int]$State.Input.Cursor) -Width $W
+            foreach ($ir in @($il.Rows)) {
+                $rows.Add((& $colorRow ([string][char]0x2502 + ' ' + ([string]$ir).PadRight($innerW) + ' ' + [string][char]0x2502) 'input'))
+            }
+            $cursorRow = [int]$bottom.BoxTopIdx + 1 + [int]$il.CursorRow
+            $cursorCol = 3 + [int]$il.CursorCol
+        }
+        $rows.Add((& $colorRow $botLine 'separator'))
+        $fd = $State.FooterData
+        if (-not $fd) { $fd = @{} }
+        $footer = Format-GenAIFooter -Session ([string]$fd.Session) -Model ([string]$fd.Model) -Provider ([string]$fd.Provider) -GitSpan ([string]$fd.GitSpan) -TaskDone ([int]$fd.TaskDone) -TaskTotal ([int]$fd.TaskTotal) -Width $W
+        $rows.Add((& $colorRow (& $padRow $footer) 'notice-dim'))
+    }
+
+    # --- Autocomplete dropdown (overlaid directly above the input area) ---
     # Overwrites the bottom viewport/status rows in place so the frame stays exactly H rows and
-    # the input row + CursorCol are untouched. Candidate rows are windowed to keep Selected visible.
+    # the input area + cursor are untouched. Candidate rows are windowed to keep Selected visible.
     if ($State.Autocomplete -and $State.Autocomplete.Visible -and @($State.Autocomplete.Candidates).Count -gt 0) {
         $cands = @($State.Autocomplete.Candidates)
         $sel = [int]$State.Autocomplete.Selected
@@ -181,6 +217,9 @@ function Get-GenAITuiFrame {
         foreach ($c in $shown) { $nameW = [Math]::Max($nameW, ('/' + [string]$c.Name).Length) }
         $nameW = [Math]::Min($nameW, [Math]::Max(4, $W - 12))
 
+        # 0-based index of the row just above the input area: classic = H-2 (above the input row);
+        # boxed = BoxTopIdx-2 (above the box top).
+        $anchorEnd = if ($bottom.Boxed) { [int]$bottom.BoxTopIdx - 2 } else { $H - 2 }
         for ($j = 0; $j -lt $k; $j++) {
             $c = $shown[$j]
             $absIdx = $winStart + $j
@@ -190,14 +229,16 @@ function Get-GenAITuiFrame {
             if ($j -eq ($k - 1) -and $cands.Count -gt $k) { $more = '  (+' + ($cands.Count - $k) + ' more)' }
             $text = '  ' + $label.PadRight($nameW) + '  ' + [string]$c.Description + $more
             $plain = & $padRow $text
-            $rowIdx = ($H - 1 - $k) + $j   # 0-based; input row is H-1, so popup ends at H-2
-            if ($absIdx -eq $sel) {
-                $rows[$rowIdx] = "$e[7m" + $plain + "$e[0m"      # selected: inverse video
-            } else {
-                $rows[$rowIdx] = & $colorRow $plain 'Cyan'
+            $rowIdx = ($anchorEnd - $k) + $j + 1
+            if ($rowIdx -ge 0 -and $rowIdx -lt $rows.Count) {
+                if ($absIdx -eq $sel) {
+                    $rows[$rowIdx] = "$e[7m" + $plain + "$e[0m"
+                } else {
+                    $rows[$rowIdx] = & $colorRow $plain 'Cyan'
+                }
             }
         }
     }
 
-    return @{ Rows = $rows.ToArray(); CursorCol = $cursorCol }
+    return @{ Rows = $rows.ToArray(); CursorCol = $cursorCol; CursorRow = $cursorRow }
 }

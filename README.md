@@ -140,6 +140,12 @@ Typing **`/`** opens a live command dropdown, and typing **`@`** opens a file-pa
 select text and **Ctrl+C** to copy it (Shift+drag for the terminal's native selection);
 Ctrl+C with nothing selected clears the input line.
 
+The input line is a rounded box that grows to wrap your text across up to five rows, and a
+footer strip beneath it shows the active session · model · git branch · task at a glance.
+Replies open with a `●` bullet, and while the model is thinking the status line shows live
+verbs and the elapsed seconds. (On a small terminal — height < 15 or width < 40 — the box and
+footer collapse back to the classic single-row input.)
+
 ### Command reference
 
 **Session & UI**

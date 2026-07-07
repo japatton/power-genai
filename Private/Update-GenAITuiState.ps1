@@ -29,7 +29,7 @@ function Update-GenAITuiState {
 
     $effects = [System.Collections.Generic.List[hashtable]]::new()
     $W = Get-GenAITuiContentWidth -State $State
-    $viewH = [Math]::Max(8, [int]$State.Height) - (Get-GenAITuiHeaderHeight) - 2
+    $viewH = [int](Get-GenAITuiBottomLayout -State $State).ViewH
 
     $getVis = { @((Get-GenAITuiVisualLines -State $State -Width $W).ToArray()) }
     $clampOffset = { param($vis)
@@ -271,7 +271,7 @@ function Update-GenAITuiState {
             $State.Width = [int]$Action.Width
             $State.Height = [int]$Action.Height
             $W = Get-GenAITuiContentWidth -State $State
-            $viewH = [Math]::Max(8, [int]$State.Height) - (Get-GenAITuiHeaderHeight) - 2
+            $viewH = [int](Get-GenAITuiBottomLayout -State $State).ViewH
             & $clampOffset (& $getVis)
         }
     }

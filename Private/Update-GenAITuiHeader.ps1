@@ -7,7 +7,8 @@ function Update-GenAITuiHeader {
         immediately. JsonMode maps the cached probe tri-state ($null -> '?', $true -> 'on',
         $false -> 'off') and NEVER triggers a probe. Tokens and LastTurnSeconds are loop-owned
         and not touched here. Also refreshes BatteryText/BatteryRole from a 30s-throttled
-        Get-GenAIBatteryStatus probe (no-op-safe when no battery).
+        Get-GenAIBatteryStatus probe (no-op-safe when no battery), and populates State.FooterData
+        (session/model/provider/git/task) for the boxed input area's footer strip.
     .PARAMETER State
         The TUI state hashtable (mutates State.Header).
     .EXAMPLE
@@ -54,6 +55,17 @@ function Update-GenAITuiHeader {
     }
     $State.Header.GitText = [string]$script:genAIGitProbe.Span.Text
     $State.Header.GitRole = [string]$script:genAIGitProbe.Span.Role
+
+    # Footer strip data (rendered under the boxed input area by Get-GenAITuiFrame).
+    $task = Get-GenAITuiTaskSnapshot
+    $State.FooterData = @{
+        Session   = $(if ($script:genAIActiveSession) { [string]$script:genAIActiveSession.Name } else { '' })
+        Model     = $(if ($script:genAIActiveModel) { [string]$script:genAIActiveModel } else { [string](Get-GenAIDefaultModel) })
+        Provider  = $(if ($script:genAIProvider) { [string]$script:genAIProvider.Name } else { '' })
+        GitSpan   = [string]$script:genAIGitProbe.Span.Text
+        TaskDone  = $(if ($task) { [int]$task.Done } else { 0 })
+        TaskTotal = $(if ($task) { [int]$task.Total } else { 0 })
+    }
 
     $State.Header.Clock = (Get-Date).ToString('HH:mm')
 }

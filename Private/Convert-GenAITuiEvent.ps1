@@ -7,8 +7,10 @@ function Convert-GenAITuiEvent {
         Key|Mouse|Resize plus fields). Actions: EditorKey (passthrough to the line editor),
         ScrollUp/ScrollDown (Amount = lines or 'Page'), ScrollTop/ScrollBottom (Ctrl+Home/End),
         SelectStart/SelectExtend/SelectEnd (viewport-relative Row/Col), CopyOrClear (Ctrl+C),
-        ClearSelection (Escape with an active selection), Resize, None. Screen rows: 1-3 header,
-        4..H-2 viewport, H-1 status, H input; native mouse coordinates are 0-based.
+        ClearSelection (Escape with an active selection), Resize, None. Screen geometry is
+        layout-driven: the header occupies the first (Get-GenAITuiHeaderHeight) rows, then
+        Get-GenAITuiBottomLayout's ViewH viewport rows, then the status/input box (boxed or the
+        classic single-row footer); native mouse coordinates are 0-based.
     .PARAMETER RawEvent
         The raw event hashtable.
     .PARAMETER State
@@ -31,9 +33,8 @@ function Convert-GenAITuiEvent {
             if ($wd -gt 0) { return @{ Type = 'ScrollUp'; Amount = 3 } }
             if ($wd -lt 0) { return @{ Type = 'ScrollDown'; Amount = 3 } }
 
-            $H = [int]$State.Height
             $screenRow = [int]$RawEvent.MouseY + 1
-            $viewTop = (Get-GenAITuiHeaderHeight) + 1; $viewBottom = $H - 2
+            $viewTop = (Get-GenAITuiHeaderHeight) + 1; $viewBottom = $viewTop + [int](Get-GenAITuiBottomLayout -State $State).ViewH - 1
             $inView = ($screenRow -ge $viewTop -and $screenRow -le $viewBottom)
 
             # When the sidebar is visible the conversation occupies only the content columns; clamp
