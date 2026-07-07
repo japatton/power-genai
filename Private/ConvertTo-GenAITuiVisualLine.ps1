@@ -33,11 +33,30 @@ function Get-GenAITuiVisualRowsForLine {
     }
     $pos = 0
     while ($pos -lt $text.Length) {
-        $len = [Math]::Min($Width, $text.Length - $pos)
+        $remaining = $text.Length - $pos
+        if ($remaining -le $Width) {
+            $len = $remaining
+            $consume = $len
+        } else {
+            # Word boundary: break at the LAST space within the Width+1 window (a space at index
+            # Width means a word ends exactly at the width). The break space is consumed, not
+            # rendered - the next row's CharStart skips it, which selection mapping tolerates
+            # because extraction works on logical positions. No space (or only a leading one):
+            # hard-break the unbreakable token at Width, exactly as before.
+            $window = $text.Substring($pos, $Width + 1)
+            $break = $window.LastIndexOf(' ')
+            if ($break -le 0) {
+                $len = $Width
+                $consume = $Width
+            } else {
+                $len = $break
+                $consume = $break + 1
+            }
+        }
         $row = @{ LineIndex = $LineIndex; CharStart = $pos; Length = $len; Text = $text.Substring($pos, $len); Color = $color }
         if ($segs) { $row.Segments = & $sliceSegs $pos $len }
         $rows.Add($row)
-        $pos += $len
+        $pos += $consume
     }
     return $rows.ToArray()
 }
