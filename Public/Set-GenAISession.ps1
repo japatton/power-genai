@@ -32,7 +32,7 @@ function Set-GenAISession {
                 $pin = if ([bool]$s.Pinned) { '[pinned] ' } else { '' }
                 Write-Host ("  " + $mark + $pin + [string]$s.Name + "   " + [string]$s.WorkingDir) -ForegroundColor Gray
             }
-            Write-Host "  /session switch <name> | new <name> [path] | pin <name> | rm <name> | panel`n" -ForegroundColor DarkGray
+            Write-Host "  /session list|new|switch|rename|rm|pin|unpin|panel`n" -ForegroundColor DarkGray
             return
         }
         'pin'   { Set-GenAISessionPinFlag -Name $rest -Pinned $true;  return }
@@ -72,7 +72,12 @@ function Set-GenAISession {
             if (-not $target) { Write-Host ("`n• No session named '" + $name + "'.`n") -ForegroundColor Yellow; return }
             Save-GenAIActiveSession
             Switch-GenAISessionTo -Session $target
-            Write-Host ("`n• Switched to session '" + $target.Name + "' (" + $target.WorkingDir + ").`n") -ForegroundColor Cyan
+            if (-not (Test-Path -LiteralPath ([string]$target.WorkingDir))) {
+                Write-Host ("`n• Working dir '" + $target.WorkingDir + "' is missing - ! and /run and /apply will fail there.`n") -ForegroundColor Yellow
+            }
+            $delta = " - model " + [string]$target.Model + ", provider " + [string]$target.Provider
+            if (-not [string]::IsNullOrWhiteSpace([string]$target.Role)) { $delta += ", role " + [string]$target.Role }
+            Write-Host ("`n• Switched to session '" + $target.Name + "' (" + $target.WorkingDir + ")." + $delta + "`n") -ForegroundColor Cyan
             return
         }
         'rename' {
@@ -100,6 +105,8 @@ function Set-GenAISession {
             $rec = Import-GenAISession -Name $name
             if (-not $rec) { Write-Host ("`n• No session named '" + $name + "'.`n") -ForegroundColor Yellow; return }
             if (@(Get-GenAISessionList).Count -le 1) { Write-Host "`n• Cannot remove the last session.`n" -ForegroundColor Yellow; return }
+            $ans = (Read-GenAIPrompt -Prompt ("Delete session '" + $name + "' and its conversation? (y/N)")).Trim()
+            if ($ans -notmatch '^(y|yes)$') { Write-Host "`n• Removal cancelled.`n" -ForegroundColor Yellow; return }
             $isActive = ($activeName -eq [string]$rec.Name)
             $dir = Join-Path (Get-GenAISessionPath) (ConvertTo-GenAISessionSafeName -Name $name)
             if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
@@ -110,7 +117,7 @@ function Set-GenAISession {
             }
             return
         }
-        default  { Write-Host ("`n• Unknown /session subcommand '" + $sub + "'. Usage: /session [list|new|switch|rename|rm|pin|unpin]`n") -ForegroundColor Yellow; return }
+        default  { Write-Host ("`n• Unknown /session subcommand '" + $sub + "'. Usage: /session [list|new|switch|rename|rm|pin|unpin|panel]`n") -ForegroundColor Yellow; return }
     }
 }
 
@@ -209,7 +216,46 @@ function Switch-GenAISessionTo {
     $script:genAITuiForceRepaint = $true
 }
 
-Register-GenAISlashCommand -Name 'session' -Description 'Manage sessions/workspaces (/session list|new|switch|rename|rm|pin|panel)' -Type 'Action' -Action {
+function New-GenAISessionOrResume {
+    <#
+    .SYNOPSIS
+        Create-or-resume a session by name: resumes an existing same-named session instead of overwriting it.
+    .DESCRIPTION
+        Guards the launch picker's "new" path against clobbering an existing session (the A1 data-loss
+        fix). Mirrors the /session new duplicate guard so the picker and the command agree: if a session
+        already exists for -Name (matched by safe name via Import-GenAISession) its record is loaded and
+        made active (Switch-GenAISessionTo) and a "resuming it" notice is printed; only a genuinely new
+        name creates a fresh record (New-GenAISessionRecord) before activating it. Executes no code.
+    .PARAMETER Name
+        Requested session name.
+    .PARAMETER Path
+        Working directory to bind when creating a new session.
+    .PARAMETER Model
+        Active model id to stamp on a newly created session.
+    .EXAMPLE
+        New-GenAISessionOrResume -Name 'proj' -Path (Get-Location).Path -Model (Get-GenAIDefaultModel)
+    .NOTES
+        PowerShell 7.6+. Lives with Set-GenAISession; not exported. Called by the Start-GenAIChat picker.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Creates or activates a per-user session record.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][string]$Path,
+        [string]$Model = ''
+    )
+    $existing = Import-GenAISession -Name $Name
+    if ($existing) {
+        Switch-GenAISessionTo -Session $existing
+        Write-Host ("`nSession '" + $Name + "' already exists - resuming it.`n") -ForegroundColor Cyan
+        return
+    }
+    $now = (Get-Date).ToString('o')
+    $rec = New-GenAISessionRecord -Name $Name -WorkingDir $Path -Model $Model -Now $now
+    Switch-GenAISessionTo -Session $rec
+}
+
+Register-GenAISlashCommand -Name 'session' -Description 'Manage sessions/workspaces (/session list|new|switch|rename|rm|pin|unpin|panel)' -Type 'Action' -Action {
     param($CommandInput)
     Set-GenAISession -CommandInput $CommandInput
 }

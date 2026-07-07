@@ -3,13 +3,13 @@ function Set-GenAITask {
     .SYNOPSIS
         Creates and manages orchestrator tasks (the /task command).
     .DESCRIPTION
-        Subcommands: (none)/list, new <name>, plan, run [all|<n>], verify [enable|disable], show [name], switch <name>,
+        Subcommands: (none)/list, new <name>, plan, run [all|<n> steps], verify [enable|disable], show [name], switch <name>,
         pause, resume, done, abandon, rm <name>, panel. Tasks persist under %APPDATA%\PowerGenAI\Tasks and bind a
         goal + working dir + verify command. The active task is $script:genAITaskActive. /task plan and
         /task run call the model (to propose steps, and to draft each step's changes); generated changes are
         written only on your confirm and are never executed. The ONLY execution is /task verify (also run
         automatically after a step apply when enabled): it runs the human-fixed VerifyCommand, behind
-        $env:POWERGENAI_ENABLE_VERIFY + per-task /task verify enable + a per-session typed confirm.
+        $env:POWERGENAI_ENABLE_VERIFY + per-task /task verify enable + a per-task typed confirm.
     .PARAMETER CommandInput
         The subcommand and its arguments.
     .EXAMPLE
@@ -80,9 +80,9 @@ function Set-GenAITask {
             $role = [string]$(if ($script:genAIActiveRole) { $script:genAIActiveRole.Name })
             $prov = [string]$(if ($script:genAIProvider) { $script:genAIProvider.Name })
             $rec = New-GenAITaskRecord -Name $name -Goal $goal -WorkingDir ((Resolve-Path -LiteralPath $dir).Path) -VerifyCommand $verify -VerifyEnabled $verifyEnabled -Model $model -Provider $prov -Role $role -Now $now
-            Switch-GenAITaskTo -Task $rec
+            $autoPaused = @(Switch-GenAITaskTo -Task $rec)
             Add-GenAITaskAuditRecord -Name $name -Record @{ time = $now; event = 'created'; user = $env:USERNAME; goal = $goal; workingDir = $rec.WorkingDir; verify = $verify; verifyEnabled = $verifyEnabled }
-            Write-GenAIOutput -Text ("`n• Created and selected task '" + $name + "' (" + $rec.WorkingDir + ").`n") -Color 'Cyan'
+            Write-GenAIOutput -Text ("`n• Created and selected task '" + $name + "' (" + $rec.WorkingDir + ")." + (Format-GenAITaskAutoPauseNote -Names $autoPaused) + "`n") -Color 'Cyan'
             return
         }
         'switch' {
@@ -90,8 +90,10 @@ function Set-GenAITask {
             if ([string]::IsNullOrWhiteSpace($name)) { Write-GenAIOutput -Text "`n• Usage: /task switch <name>`n" -Color 'Yellow'; return }
             $target = Import-GenAITask -Name $name
             if (-not $target) { Write-GenAIOutput -Text ("`n• No task named '" + $name + "'.`n") -Color 'Yellow'; return }
-            Switch-GenAITaskTo -Task $target
-            Write-GenAIOutput -Text ("`n• Selected task '" + $target.Name + "'.`n") -Color 'Cyan'
+            $wasTerminal = Test-GenAITaskTerminal -Task $target
+            $autoPaused = @(Switch-GenAITaskTo -Task $target)
+            $note = if ($wasTerminal) { ' (view-only - /task resume to reopen)' } else { Format-GenAITaskAutoPauseNote -Names $autoPaused }
+            Write-GenAIOutput -Text ("`n• Selected task '" + $target.Name + "'." + $note + "`n") -Color 'Cyan'
             return
         }
         'show' {
@@ -113,14 +115,19 @@ function Set-GenAITask {
         }
         { $_ -in @('pause', 'resume', 'done', 'abandon') } {
             if (-not $script:genAITaskActive) { Write-GenAIOutput -Text "`n• No active task.`n" -Color 'Yellow'; return }
+            if ($sub -eq 'pause' -and (Test-GenAITaskTerminal -Task $script:genAITaskActive)) {
+                Write-GenAIOutput -Text ("`n• Task '" + [string]$script:genAITaskActive.Name + "' is " + [string]$script:genAITaskActive.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'
+                return
+            }
             $newStatus = switch ($sub) { 'pause' { 'paused' } 'resume' { 'active' } 'done' { 'done' } 'abandon' { 'abandoned' } }
             $now = (Get-Date).ToString('o')
-            if ($sub -eq 'resume') { Suspend-GenAIOtherActiveTask -ExceptName ([string]$script:genAITaskActive.Name) -Now $now }
+            $autoPaused = @()
+            if ($sub -eq 'resume') { $autoPaused = @(Suspend-GenAIOtherActiveTask -ExceptName ([string]$script:genAITaskActive.Name) -Now $now) }
             $snap = Set-GenAITaskState -Task $script:genAITaskActive -Status $newStatus -Now $now
             $script:genAITaskActive = $snap
             Save-GenAITask -Task $snap
             Add-GenAITaskAuditRecord -Name ([string]$snap.Name) -Record @{ time = $now; event = $sub; user = $env:USERNAME; status = $newStatus }
-            Write-GenAIOutput -Text ("`n• Task '" + [string]$snap.Name + "' is now " + $newStatus + ".`n") -Color 'Cyan'
+            Write-GenAIOutput -Text ("`n• Task '" + [string]$snap.Name + "' is now " + $newStatus + "." + (Format-GenAITaskAutoPauseNote -Names $autoPaused) + "`n") -Color 'Cyan'
             return
         }
         'rm' {
@@ -138,6 +145,10 @@ function Set-GenAITask {
         }
         'plan' { Invoke-GenAITaskPlan; return }
         'run' {
+            if (Test-GenAITaskTerminal -Task $script:genAITaskActive) {
+                Write-GenAIOutput -Text ("`n• Task '" + [string]$script:genAITaskActive.Name + "' is " + [string]$script:genAITaskActive.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'
+                return
+            }
             $rarg = ($rest.Trim()).ToLower()
             if ($rarg -eq 'all') { Invoke-GenAITaskRunAll -Max 0; return }
             if ($rarg -match '^\d+$') {
@@ -145,7 +156,7 @@ function Set-GenAITask {
                 if ((-not [int]::TryParse($rarg, [ref]$rn)) -or $rn -lt 1) { Write-GenAIOutput -Text "`n• Give a step count between 1 and 2147483647, or 'all'.`n" -Color 'Yellow'; return }
                 Invoke-GenAITaskRunAll -Max $rn; return
             }
-            if (-not [string]::IsNullOrWhiteSpace($rarg)) { Write-GenAIOutput -Text ("`n• Unknown /task run argument '" + $rarg + "'. Usage: /task run [all|<n>].`n") -Color 'Yellow'; return }
+            if (-not [string]::IsNullOrWhiteSpace($rarg)) { Write-GenAIOutput -Text ("`n• Unknown /task run argument '" + $rarg + "'. Usage: /task run [all|<n>] - the next step, all remaining, or up to <n> steps.`n") -Color 'Yellow'; return }
             [void](Invoke-GenAITaskStep); return
         }
         'verify' {
@@ -159,7 +170,7 @@ function Set-GenAITask {
                 $script:genAITaskActive = $snap
                 Save-GenAITask -Task $snap
                 Add-GenAITaskAuditRecord -Name ([string]$snap.Name) -Record @{ time = $now; event = $(if ($val) { 'verify-enabled' } else { 'verify-disabled' }); user = $env:USERNAME }
-                Write-GenAIOutput -Text ("`n• Verify execution " + $(if ($val) { 'ENABLED' } else { 'disabled' }) + " for task '" + [string]$snap.Name + "'" + $(if ($val) { ' (still needs $env:POWERGENAI_ENABLE_VERIFY + a per-session confirm)' } else { '' }) + ".`n") -Color $(if ($val) { 'Yellow' } else { 'DarkGray' })
+                Write-GenAIOutput -Text ("`n• Verify execution " + $(if ($val) { 'ENABLED' } else { 'disabled' }) + " for task '" + [string]$snap.Name + "'" + $(if ($val) { ' (still needs $env:POWERGENAI_ENABLE_VERIFY + a per-task confirm)' } else { '' }) + ".`n") -Color $(if ($val) { 'Yellow' } else { 'DarkGray' })
                 return
             }
             if (-not [string]::IsNullOrWhiteSpace($arg)) { Write-GenAIOutput -Text ("`n• Unknown /task verify argument '" + $arg + "'. Usage: /task verify [enable|disable]  (bare /task verify runs it).`n") -Color 'Yellow'; return }
@@ -167,6 +178,42 @@ function Set-GenAITask {
         }
         default { Write-GenAIOutput -Text ("`n• Unknown /task subcommand '" + $sub + "'. Usage: /task [list|new|plan|run|verify|switch|show|pause|resume|done|abandon|rm|panel]`n") -Color 'Yellow'; return }
     }
+}
+
+function Test-GenAITaskTerminal {
+    <#
+    .SYNOPSIS
+        True when a task record is in a terminal (done/abandoned) status. Null-safe.
+    .DESCRIPTION
+        Pure predicate used by the /task action guards: a terminal task is view-only until /task resume,
+        so run/plan/pause/verify refuse on it. Returns $false for a $null task.
+    .PARAMETER Task
+        The task record (or $null).
+    .NOTES
+        PowerShell 7.6+. Lives with Set-GenAITask. Pure; no IO, no execution.
+    #>
+    [CmdletBinding()]
+    param($Task)
+    return ($Task -and ([string]$Task.Status -in @('done', 'abandoned')))
+}
+
+function Format-GenAITaskAutoPauseNote {
+    <#
+    .SYNOPSIS
+        Formats the " (auto-paused '<name>'[, '<name>'])" suffix for an activation message. Pure.
+    .DESCRIPTION
+        Given the names Suspend-GenAIOtherActiveTask reported, returns a message suffix naming them, or
+        '' when nothing was paused. Lets the new/switch/resume activation lines surface what was demoted.
+    .PARAMETER Names
+        The auto-paused task names (may be empty/$null).
+    .NOTES
+        PowerShell 7.6+. Lives with Set-GenAITask. Pure; no IO, no execution.
+    #>
+    [CmdletBinding()]
+    param($Names)
+    $arr = @($Names | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    if ($arr.Count -eq 0) { return '' }
+    return (" (auto-paused '" + ($arr -join "', '") + "')")
 }
 
 function Switch-GenAITaskTo {
@@ -178,7 +225,8 @@ function Switch-GenAITaskTo {
         and every OTHER task stored as active is demoted to paused (audited 'auto-paused'); a TERMINAL
         target (done/abandoned) is selected for viewing only - its status is kept and the currently
         active task is left undisturbed. Pure-copy via Set-GenAITaskState (never mutates the input).
-        Bumps LastUsed; saves. Does NOT change the host cwd or the active session.
+        Bumps LastUsed; saves. Does NOT change the host cwd or the active session. RETURNS the [string[]]
+        names it auto-paused (empty for a terminal target or when nothing was demoted).
     .PARAMETER Task
         The target task record.
     .EXAMPLE
@@ -191,14 +239,16 @@ function Switch-GenAITaskTo {
     param([Parameter(Mandatory = $true)][hashtable]$Task)
     $now = (Get-Date).ToString('o')
     $terminal = ([string]$Task.Status -in @('done', 'abandoned'))
+    $pausedNames = @()
     if (-not $terminal) {
-        Suspend-GenAIOtherActiveTask -ExceptName ([string]$Task.Name) -Now $now
+        $pausedNames = @(Suspend-GenAIOtherActiveTask -ExceptName ([string]$Task.Name) -Now $now)
         $snap = Set-GenAITaskState -Task $Task -Status 'active' -Now $now
     } else {
         $snap = Set-GenAITaskState -Task $Task -Now $now
     }
     $script:genAITaskActive = $snap
     Save-GenAITask -Task $snap
+    return $pausedNames
 }
 
 function Invoke-GenAITaskPlan {
@@ -220,6 +270,10 @@ function Invoke-GenAITaskPlan {
     param()
     $active = $script:genAITaskActive
     if (-not $active) { Write-GenAIOutput -Text "`n• No active task. /task new <name> or /task switch <name> first.`n" -Color 'Yellow'; return }
+    if (Test-GenAITaskTerminal -Task $active) {
+        Write-GenAIOutput -Text ("`n• Task '" + [string]$active.Name + "' is " + [string]$active.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'
+        return
+    }
     if ([string]::IsNullOrWhiteSpace([string]$active.Goal)) { Write-GenAIOutput -Text "`n• The active task has no goal to plan.`n" -Color 'Yellow'; return }
     if (@($active.Steps).Count -gt 0) {
         $ow = (Read-GenAIPrompt -Prompt ("Task '" + [string]$active.Name + "' already has " + @($active.Steps).Count + " step(s). Replace them? (y/N)")).Trim()
@@ -486,7 +540,7 @@ function Invoke-GenAITaskVerify {
         Runs the active task's human-fixed VerifyCommand and, on failure, drives a capped gated fix loop.
     .DESCRIPTION
         The APPROVED-EXECUTION action. Only runs when Test-GenAIVerifyGate allows (env flag + per-task
-        VerifyEnabled + non-empty command) AND a per-session typed 'run' confirmation is given. Runs the
+        VerifyEnabled + non-empty command) AND a per-task typed 'run' confirmation is given. Runs the
         command via Invoke-GenAIVerifyCommand (isolated child pwsh); on PASS audits verify-pass. Returns a
         string result: pass / fail / declined (session confirm declined) / blocked (a gate is off) / noactive.
         On FAIL, up to POWERGENAI_VERIFY_MAX_ROUNDS (default 3) rounds: build a fix instruction from
@@ -503,6 +557,10 @@ function Invoke-GenAITaskVerify {
     param([hashtable]$Step)
     $active = $script:genAITaskActive
     if (-not $active) { Write-GenAIOutput -Text "`n• No active task.`n" -Color 'Yellow'; return 'noactive' }
+    if (Test-GenAITaskTerminal -Task $active) {
+        Write-GenAIOutput -Text ("`n• Task '" + [string]$active.Name + "' is " + [string]$active.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'
+        return 'blocked'
+    }
 
     $gate = Test-GenAIVerifyGate -Task $active
     if (-not $gate.Allowed) {
@@ -521,12 +579,14 @@ function Invoke-GenAITaskVerify {
         return 'blocked'
     }
 
-    if (-not $script:genAIVerifyConfirmed) {
+    if (-not $script:genAIVerifyConfirmedTasks) { $script:genAIVerifyConfirmedTasks = @{} }
+    $taskKey = [string]$active.Name
+    if (-not $script:genAIVerifyConfirmedTasks[$taskKey]) {
         Write-GenAIOutput -Text ("`n⚠ Execution is enabled for task '" + [string]$active.Name + "'.") -Color 'Yellow'
         Write-GenAIOutput -Text ('  Verify command: ' + [string]$active.VerifyCommand) -Color 'Gray'
         $c = (Read-GenAIPrompt -Prompt ("This RUNS a real command in " + [string]$active.WorkingDir + ". Type 'run' to confirm")).Trim()
         if ($c -ne 'run') { Write-GenAIOutput -Text "`n• Verify not confirmed; nothing was run.`n" -Color 'DarkGray'; return 'declined' }
-        $script:genAIVerifyConfirmed = $true
+        $script:genAIVerifyConfirmedTasks[$taskKey] = $true
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'verify-confirmed'; user = $env:USERNAME }
     }
 
