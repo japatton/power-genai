@@ -3,9 +3,10 @@ function Set-GenAISession {
     .SYNOPSIS
         Lists, switches, and manages sessions/workspaces (the /session command).
     .DESCRIPTION
-        Subcommands: (none)/list, new <name> [path], switch <name>, rename [old] <new>, rm <name>,
-        pin <name>, unpin <name>. Sessions persist under %APPDATA%\PowerGenAI\Sessions and bind a
-        conversation + settings to a working directory. The active session is $script:genAIActiveSession.
+        Subcommands: (none)/list, show [name], new <name> [path], switch <name>, rename [old] <new>,
+        rm <name>, pin <name>, unpin <name>, panel. Sessions persist under %APPDATA%\PowerGenAI\Sessions
+        and bind a conversation + settings to a working directory. The active session is
+        $script:genAIActiveSession.
     .PARAMETER CommandInput
         The subcommand and its arguments.
     .EXAMPLE
@@ -26,13 +27,39 @@ function Set-GenAISession {
         { $_ -in @('', 'list') } {
             $list = @(Get-GenAISessionList)
             if ($list.Count -eq 0) { Write-Host "`n• No sessions yet. /session new <name> creates one.`n" -ForegroundColor Yellow; return }
+            $now = Get-Date
             Write-Host "`nSessions:" -ForegroundColor Cyan
             foreach ($s in $list) {
                 $mark = if ([string]$s.Name -eq $activeName) { '* ' } else { '  ' }
                 $pin = if ([bool]$s.Pinned) { '[pinned] ' } else { '' }
-                Write-Host ("  " + $mark + $pin + [string]$s.Name + "   " + [string]$s.WorkingDir) -ForegroundColor Gray
+                $model = if ([string]$s.Model) { [string]$s.Model } else { '(default)' }
+                $when = Get-GenAIRelativeTime -Iso ([string]$s.LastUsed) -Now $now
+                Write-Host ("  " + $mark + $pin + [string]$s.Name + "   " + [string]$s.WorkingDir + "   " + $model + "   " + $when) -ForegroundColor Gray
             }
-            Write-Host "  /session list|new|switch|rename|rm|pin|unpin|panel`n" -ForegroundColor DarkGray
+            Write-Host "  /session list|show|new|switch|rename|rm|pin|unpin|panel`n" -ForegroundColor DarkGray
+            return
+        }
+        'show' {
+            $name = $rest.Trim('"')
+            $rec = if ([string]::IsNullOrWhiteSpace($name)) { $script:genAIActiveSession } else { Import-GenAISession -Name $name }
+            if (-not $rec) {
+                if ([string]::IsNullOrWhiteSpace($name)) { Write-Host "`n• No active session.`n" -ForegroundColor Yellow }
+                else { Write-Host ("`n• No session named '" + $name + "'.`n") -ForegroundColor Yellow }
+                return
+            }
+            $dir = [string]$rec.WorkingDir
+            $dirMark = if ([string]::IsNullOrWhiteSpace($dir) -or -not (Test-Path -LiteralPath $dir)) { ' [missing]' } else { '' }
+            $prov = if ([string]::IsNullOrWhiteSpace([string]$rec.Provider)) { 'stark' } else { [string]$rec.Provider }
+            $count = @($rec.Messages).Count
+            Write-Host ("`n• Session '" + [string]$rec.Name + "'") -ForegroundColor Cyan
+            Write-Host ("    WorkingDir: " + $dir + $dirMark) -ForegroundColor Gray
+            Write-Host ("    Model:      " + [string]$rec.Model) -ForegroundColor Gray
+            Write-Host ("    Provider:   " + $prov) -ForegroundColor Gray
+            if (-not [string]::IsNullOrWhiteSpace([string]$rec.Role)) { Write-Host ("    Role:       " + [string]$rec.Role) -ForegroundColor Gray }
+            Write-Host ("    Pinned:     " + $(if ([bool]$rec.Pinned) { 'yes' } else { 'no' })) -ForegroundColor Gray
+            Write-Host ("    Created:    " + [string]$rec.Created) -ForegroundColor Gray
+            Write-Host ("    Last used:  " + [string]$rec.LastUsed) -ForegroundColor Gray
+            Write-Host ("    Messages:   " + $count + "`n") -ForegroundColor Gray
             return
         }
         'pin'   { Set-GenAISessionPinFlag -Name $rest -Pinned $true;  return }
@@ -75,9 +102,10 @@ function Set-GenAISession {
             if (-not (Test-Path -LiteralPath ([string]$target.WorkingDir))) {
                 Write-Host ("`n• Working dir '" + $target.WorkingDir + "' is missing - ! and /run and /apply will fail there.`n") -ForegroundColor Yellow
             }
-            $delta = " - model " + [string]$target.Model + ", provider " + [string]$target.Provider
+            $provDisp = if ([string]::IsNullOrWhiteSpace([string]$target.Provider)) { 'stark' } else { [string]$target.Provider }
+            $delta = " - model " + [string]$target.Model + ", provider " + $provDisp
             if (-not [string]::IsNullOrWhiteSpace([string]$target.Role)) { $delta += ", role " + [string]$target.Role }
-            Write-Host ("`n• Switched to session '" + $target.Name + "' (" + $target.WorkingDir + ")." + $delta + "`n") -ForegroundColor Cyan
+            Write-Host ("`n• Switched to session '" + $target.Name + "' (" + $target.WorkingDir + ")" + $delta + "`n") -ForegroundColor Cyan
             return
         }
         'rename' {
@@ -117,7 +145,7 @@ function Set-GenAISession {
             }
             return
         }
-        default  { Write-Host ("`n• Unknown /session subcommand '" + $sub + "'. Usage: /session [list|new|switch|rename|rm|pin|unpin|panel]`n") -ForegroundColor Yellow; return }
+        default  { Write-Host ("`n• Unknown /session subcommand '" + $sub + "'. Usage: /session [list|show|new|switch|rename|rm|pin|unpin|panel]`n") -ForegroundColor Yellow; return }
     }
 }
 
@@ -255,7 +283,7 @@ function New-GenAISessionOrResume {
     Switch-GenAISessionTo -Session $rec
 }
 
-Register-GenAISlashCommand -Name 'session' -Description 'Manage sessions/workspaces (/session list|new|switch|rename|rm|pin|unpin|panel)' -Type 'Action' -Action {
+Register-GenAISlashCommand -Name 'session' -Description 'Manage sessions/workspaces (/session list|show|new|switch|rename|rm|pin|unpin|panel)' -Type 'Action' -Action {
     param($CommandInput)
     Set-GenAISession -CommandInput $CommandInput
 }

@@ -150,6 +150,25 @@ Describe 'Set-GenAISession new/switch' {
             Should -Invoke Write-Host -ParameterFilter { $Object -match 'Working dir' -and $Object -match 'missing' } -Times 1
         }
     }
+    It 'switch confirmation uses a clean single separator with no ). seam (A-deferred cosmetic)' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIRole { @{ Name = $Name; System = "sys $Name" } }
+            Mock Resolve-GenAIProvider { @{ Name = $Name; Kind = 'http' } }
+            $p = (Get-Item $TestDrive).FullName
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'seam' -WorkingDir $p -Model 'gpt-x' -Provider 'ollama' -Now '2026-06-01T00:00:00')
+            Set-GenAISession -CommandInput 'switch seam'
+            # The old '(dir). - model' seam is gone: one clean ' - ' separator, no period after the ).
+            Should -Invoke Write-Host -ParameterFilter { $Object -match '\) - model gpt-x' -and $Object -notmatch '\)\. ' } -Times 1
+        }
+    }
+    It 'switch confirmation renders an empty provider as stark (A-deferred cosmetic)' {
+        InModuleScope PowerGenAI {
+            $p = (Get-Item $TestDrive).FullName
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'noprovsw' -WorkingDir $p -Model 'gpt-x' -Now '2026-06-01T00:00:00')
+            Set-GenAISession -CommandInput 'switch noprovsw'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Switched to session' -and $Object -match 'provider stark' } -Times 1
+        }
+    }
 }
 
 Describe 'Set-GenAISession rename/rm' {
@@ -319,6 +338,114 @@ Describe 'Set-GenAISession panel subcommand' {
             Set-GenAISession -CommandInput 'panel' 6>$null   # hide
             $script:genAITuiState.SessionPanel.Visible | Should -BeFalse
             $script:genAITuiState.SessionPanel.Focused | Should -BeFalse
+        }
+    }
+}
+
+Describe 'Set-GenAISession show' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sroot }
+            Mock Write-Host { }
+            $p = (Get-Item $TestDrive).FullName
+            $rec = New-GenAISessionRecord -Name 'alpha' -WorkingDir $p -Model 'gpt-x' -Role 'ops-analyst' -Provider 'ollama' -Now '2026-06-01T00:00:00'
+            $rec.Messages = @(@{ role = 'user'; content = 'hi' }, @{ role = 'assistant'; content = 'yo' })
+            $rec.Pinned = $true
+            Save-GenAISession -Session $rec
+            $script:genAIActiveSession = $null
+        }
+    }
+    It 'show <name> prints Name/WorkingDir/Model/Provider/Role/Pinned/Created/LastUsed/message-count' {
+        InModuleScope PowerGenAI {
+            $p = (Get-Item $TestDrive).FullName
+            Set-GenAISession -CommandInput 'show alpha'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'alpha' } -Times 1
+            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match [regex]::Escape($p) } -Times 1
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Model' -and $Object -match 'gpt-x' } -Times 1
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Provider' -and $Object -match 'ollama' } -Times 1
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Role' -and $Object -match 'ops-analyst' } -Times 1
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Pinned' } -Times 1
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Created' } -Times 1
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Last' -and $Object -match 'Used|used' } -Times 1
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Messages' -and $Object -match '\b2\b' } -Times 1
+        }
+    }
+    It 'show renders an empty provider as stark (default)' {
+        InModuleScope PowerGenAI {
+            $p = (Get-Item $TestDrive).FullName
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'noprov' -WorkingDir $p -Model 'm' -Now '2026-06-01T00:00:00')
+            Set-GenAISession -CommandInput 'show noprov'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Provider' -and $Object -match 'stark' } -Times 1
+        }
+    }
+    It 'show marks a missing working dir with [missing]' {
+        InModuleScope PowerGenAI {
+            $missing = Join-Path $TestDrive 'no-such-dir-abc'
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'gonedir' -WorkingDir $missing -Model 'm' -Now '2026-06-01T00:00:00')
+            Set-GenAISession -CommandInput 'show gonedir'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match '\[missing\]' } -Times 1
+        }
+    }
+    It 'show omits the Role line when the session stored no role' {
+        InModuleScope PowerGenAI {
+            $p = (Get-Item $TestDrive).FullName
+            # Name deliberately avoids the substring "role" so the -match filter targets only a Role line.
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'plain' -WorkingDir $p -Model 'm' -Now '2026-06-01T00:00:00')
+            Set-GenAISession -CommandInput 'show plain'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Role' } -Times 0
+        }
+    }
+    It 'bare show displays the ACTIVE session' {
+        InModuleScope PowerGenAI {
+            $script:genAIActiveSession = Import-GenAISession -Name 'alpha'
+            Set-GenAISession -CommandInput 'show'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'alpha' } -Times 1
+        }
+    }
+    It 'show on an unknown name warns in the standard not-found style' {
+        InModuleScope PowerGenAI {
+            Set-GenAISession -CommandInput 'show ghost'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match "No session named 'ghost'" } -Times 1
+        }
+    }
+}
+
+Describe 'Set-GenAISession list enrichment' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAISessionPath { $script:sroot }
+            Mock Write-Host { }
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'alpha' -WorkingDir 'C:\a' -Model 'claude-3-opus' -Now (Get-Date).ToString('o'))
+            $script:genAIActiveSession = $null
+        }
+    }
+    It 'list rows include the model and a relative last-used' {
+        InModuleScope PowerGenAI {
+            Set-GenAISession -CommandInput 'list'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'alpha' -and $Object -match 'claude-3-opus' -and $Object -match 'just now|ago' } -Times 1
+        }
+    }
+    It 'the list footer advertises show' {
+        InModuleScope PowerGenAI {
+            Set-GenAISession -CommandInput 'list'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match '/session list\|show\|new' } -Times 1
+        }
+    }
+}
+
+Describe 'Set-GenAISession verb surfaces advertise show' {
+    It 'the unknown-subcommand usage line lists show and panel' {
+        InModuleScope PowerGenAI {
+            Mock Write-Host { }
+            Set-GenAISession -CommandInput 'frobnicate'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'list\|show\|new' -and $Object -match 'panel' } -Times 1
+        }
+    }
+    It 'the registration description lists show' {
+        InModuleScope PowerGenAI {
+            $script:GenAISlashCommands['session'].Description | Should -Match 'list\|show\|new'
         }
     }
 }
