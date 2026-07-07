@@ -27,7 +27,7 @@ function Set-GenAITaskState {
         [Parameter(Mandatory = $true)][string]$Now
     )
     $newStatus = if ($PSBoundParameters.ContainsKey('Status')) { [string]$Status } else { [string]$Task.Status }
-    $newSteps = if ($PSBoundParameters.ContainsKey('Steps')) { @($Steps) } else { @($Task.Steps) }
+    $newSteps = @(if ($PSBoundParameters.ContainsKey('Steps')) { $Steps } else { $Task.Steps })
     @{
         Name = [string]$Task.Name; Goal = [string]$Task.Goal; WorkingDir = [string]$Task.WorkingDir
         VerifyCommand = [string]$Task.VerifyCommand; Status = $newStatus

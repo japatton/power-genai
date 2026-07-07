@@ -71,7 +71,7 @@
 
     # Startup task-resume nudge: point the user at the most-recently-used in-progress (non-terminal)
     # task, if any. Purely informational - NO activation; they still /task resume (or /task switch).
-    $resumeTask = @(Get-GenAITaskList) | Where-Object { [string]$_.Status -notin @('done', 'abandoned') } | Select-Object -First 1
+    $resumeTask = Get-GenAIResumeCandidateTask
     if ($resumeTask) {
         $rDone = @($resumeTask.Steps | Where-Object { [string]$_.Status -in @('done', 'skipped') }).Count
         $rTotal = @($resumeTask.Steps).Count

@@ -25,7 +25,7 @@ Describe 'Invoke-GenAITuiLoop startup nudge + hotkey hint wiring' {
     It 'reads the task list and prints the resume nudge (no activation)' {
         InModuleScope PowerGenAI {
             $body = [string]${function:Invoke-GenAITuiLoop}
-            $body | Should -Match 'Get-GenAITaskList'
+            $body | Should -Match 'Get-GenAIResumeCandidateTask'
             $body | Should -Match 'Format-GenAITaskResumeNudge'
             # Nudge is informational only: it must NOT reassign the active task.
             $body | Should -Not -Match 'Format-GenAITaskResumeNudge[\s\S]{0,400}genAITaskActive\s*='
