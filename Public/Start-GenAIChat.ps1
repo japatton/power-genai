@@ -117,9 +117,9 @@
                 if ($target) { Switch-GenAISessionTo -Session $target } else { Switch-GenAISessionTo -Session $sessList[0] }
             }
             'new' {
-                $now = (Get-Date).ToString('o')
-                $rec = New-GenAISessionRecord -Name ([string]$choice.Name) -WorkingDir (Get-Location).Path -Model $Model -Now $now
-                Switch-GenAISessionTo -Session $rec
+                # Resume instead of overwriting when the typed name collides by safe-name with an
+                # existing session (A1 data-loss guard; mirrors the /session new duplicate check).
+                New-GenAISessionOrResume -Name ([string]$choice.Name) -Path (Get-Location).Path -Model $Model
             }
             default { Write-Host "`nGoodbye!`n" -ForegroundColor DarkGray; return }
         }

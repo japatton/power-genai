@@ -90,6 +90,66 @@ Describe 'Set-GenAISession new/switch' {
             Should -Invoke Write-Host -ParameterFilter { $Object -match 'ghost|No session' } -Times 1
         }
     }
+    It 'picker-new collision loads the existing session instead of overwriting (A1)' {
+        InModuleScope PowerGenAI {
+            $p = (Get-Item $TestDrive).FullName
+            # Seed an existing session 'proj' that already holds a conversation.
+            $rec = New-GenAISessionRecord -Name 'proj' -WorkingDir $p -Model 'm' -Now '2026-06-01T00:00:00'
+            $rec.Messages = @(@{ role = 'user'; content = 'keep-me' }, @{ role = 'assistant'; content = 'reply' })
+            Save-GenAISession -Session $rec
+            $script:genAIActiveSession = $null
+            $script:genAIChatHistory = @()
+            # Drive the SAME create-or-resume path the picker "new" branch uses, with the SAME name.
+            New-GenAISessionOrResume -Name 'proj' -Path $p -Model 'm'
+            # The on-disk conversation must survive (NOT be clobbered with an empty record) ...
+            @((Import-GenAISession -Name 'proj').Messages | Where-Object { $_.content -eq 'keep-me' }).Count | Should -Be 1
+            # ... the live history is the resumed one, and the notice says we resumed.
+            @($script:genAIChatHistory | Where-Object { $_.content -eq 'keep-me' }).Count | Should -Be 1
+            $script:genAIActiveSession.Name | Should -Be 'proj'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'already exists.*resuming' } -Times 1
+        }
+    }
+    It 'create-or-resume creates a fresh session when the name is new (A1)' {
+        InModuleScope PowerGenAI {
+            $p = (Get-Item $TestDrive).FullName
+            $script:genAIActiveSession = $null
+            New-GenAISessionOrResume -Name 'brand-new' -Path $p -Model 'm'
+            $script:genAIActiveSession.Name | Should -Be 'brand-new'
+            (Import-GenAISession -Name 'brand-new') | Should -Not -BeNullOrEmpty
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'already exists.*resuming' } -Times 0
+        }
+    }
+    It 'switch confirmation includes the applied model and provider (A4a)' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIRole { @{ Name = $Name; System = "sys $Name" } }
+            Mock Resolve-GenAIProvider { @{ Name = $Name; Kind = 'http' } }
+            $p = (Get-Item $TestDrive).FullName
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'withrp' -WorkingDir $p -Model 'gpt-x' -Role 'ops-analyst' -Provider 'ollama' -Now '2026-06-01T00:00:00')
+            Set-GenAISession -CommandInput 'switch withrp'
+            Should -Invoke Write-Host -ParameterFilter {
+                $Object -match 'Switched to session' -and $Object -match 'model gpt-x' -and $Object -match 'provider ollama' -and $Object -match 'role ops-analyst'
+            } -Times 1
+        }
+    }
+    It 'switch confirmation omits role when the session stored none (A4a)' {
+        InModuleScope PowerGenAI {
+            Mock Resolve-GenAIProvider { @{ Name = $Name; Kind = 'http' } }
+            $p = (Get-Item $TestDrive).FullName
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'norole' -WorkingDir $p -Model 'gpt-x' -Provider 'ollama' -Now '2026-06-01T00:00:00')
+            Set-GenAISession -CommandInput 'switch norole'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Switched to session' -and $Object -notmatch 'role ' } -Times 1
+        }
+    }
+    It 'switch to a session whose WorkingDir is missing warns but still switches (A6a)' {
+        InModuleScope PowerGenAI {
+            Mock Resolve-GenAIProvider { @{ Name = $Name; Kind = 'http' } }
+            $missing = Join-Path $TestDrive 'no-such-dir-xyz'
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'gone' -WorkingDir $missing -Model 'm' -Now '2026-06-01T00:00:00')
+            Set-GenAISession -CommandInput 'switch gone'
+            $script:genAIActiveSession.Name | Should -Be 'gone'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Working dir' -and $Object -match 'missing' } -Times 1
+        }
+    }
 }
 
 Describe 'Set-GenAISession rename/rm' {
@@ -99,6 +159,9 @@ Describe 'Set-GenAISession rename/rm' {
             Mock Get-GenAISessionPath { $script:sroot }
             Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
+            # /session rm now confirms via Read-GenAIPrompt (A2); default the answer to 'y' so the
+            # pre-existing rm tests (which expect deletion) stay green. A2 tests override per-test.
+            Mock Read-GenAIPrompt { 'y' }
             $p = (Get-Item $TestDrive).FullName
             Save-GenAISession -Session (New-GenAISessionRecord -Name 'aaa' -WorkingDir $p -Model 'm' -Now '2026-06-01T00:00:00')
             Save-GenAISession -Session (New-GenAISessionRecord -Name 'bbb' -WorkingDir $p -Model 'm' -Now '2026-06-02T00:00:00')
@@ -145,6 +208,25 @@ Describe 'Set-GenAISession rename/rm' {
             Set-GenAISession -CommandInput 'rm aaa'   # would be the last
             @(Get-GenAISessionList).Count | Should -Be 1
             Should -Invoke Write-Host -ParameterFilter { $Object -match 'last|only|cannot' } -Times 1
+        }
+    }
+    It 'rm asks for confirmation and deletes only on y (A2)' {
+        InModuleScope PowerGenAI {
+            Mock Read-GenAIPrompt { 'y' }
+            Set-GenAISession -CommandInput 'rm bbb'
+            Should -Invoke Read-GenAIPrompt -ParameterFilter { $Prompt -match "Delete session 'bbb'" } -Times 1
+            Import-GenAISession -Name 'bbb' | Should -BeNullOrEmpty
+            @(Get-GenAISessionList).Count | Should -Be 1
+        }
+    }
+    It 'rm declined leaves the session intact and prints a cancel notice (A2)' {
+        InModuleScope PowerGenAI {
+            Mock Read-GenAIPrompt { 'n' }
+            Set-GenAISession -CommandInput 'rm bbb'
+            Should -Invoke Read-GenAIPrompt -ParameterFilter { $Prompt -match "Delete session 'bbb'" } -Times 1
+            (Import-GenAISession -Name 'bbb') | Should -Not -BeNullOrEmpty
+            @(Get-GenAISessionList).Count | Should -Be 2
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'cancel' } -Times 1
         }
     }
 }
