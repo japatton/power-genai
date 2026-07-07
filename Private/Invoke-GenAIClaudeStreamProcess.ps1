@@ -8,13 +8,19 @@ function Invoke-GenAIClaudeStreamProcess {
         generating, so write-then-close avoids the read/write deadlock for normal-size prompts),
         then reads stdout line-by-line: each line goes through ConvertFrom-GenAIClaudeStreamLine;
         text deltas fire & $OnChunk and accumulate the full text; the result event captures the
-        session id, usage, and error flag. Returns @{ ExitCode; FullText; SessionId; Usage; IsError }.
+        session id, usage, and error flag. Returns @{ ExitCode; FullText; SessionId; Usage; IsError; Interrupted }.
     .PARAMETER ArgumentList
         claude arguments (must include --output-format stream-json --verbose).
     .PARAMETER StdinText
         The prompt piped to stdin.
     .PARAMETER OnChunk
         Invoked as & $OnChunk <textDelta> for each streamed text fragment.
+    .PARAMETER ShouldStop
+        Optional cooperative-cancellation probe. When supplied, the blocking stdout read is polled in
+        100ms slices and & $ShouldStop runs between slices; a truthy result kills the child process tree,
+        keeps the partial FullText, and returns Interrupted = $true. On interrupt the killed process's
+        non-zero exit is DELIBERATELY not reported as an error (IsError stays $false) - the interrupt is
+        data, never an exception. Default $null = today's behavior, byte-identical.
     .EXAMPLE
         Invoke-GenAIClaudeStreamProcess -ArgumentList $args -StdinText $p -OnChunk { param($t) Write-Host $t -NoNewline }
     .NOTES
@@ -26,7 +32,8 @@ function Invoke-GenAIClaudeStreamProcess {
     param(
         [Parameter(Mandatory = $true)][AllowEmptyString()][string[]]$ArgumentList,
         [string]$StdinText = '',
-        [scriptblock]$OnChunk
+        [scriptblock]$OnChunk,
+        [scriptblock]$ShouldStop = $null
     )
 
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
@@ -48,9 +55,26 @@ function Invoke-GenAIClaudeStreamProcess {
 
     $full = [System.Text.StringBuilder]::new()
     $sessionId = $null; $usage = $null; $isError = $false
+    $interrupted = $false
     try {
         while (-not $proc.StandardOutput.EndOfStream) {
-            $line = $proc.StandardOutput.ReadLine()
+            # Cooperative-cancellation read: with -ShouldStop null this waits for the line exactly like
+            # the old ReadLine() (byte-identical, one task per line); with a probe supplied it polls in
+            # 100ms slices. To stop, kill the child process tree (which ends the stdout stream), swallow
+            # the faulted read, and break with the partial kept.
+            $lineTask = $proc.StandardOutput.ReadLineAsync()
+            while (-not $lineTask.Wait(100)) {
+                if ($ShouldStop -and (& $ShouldStop)) {
+                    $interrupted = $true
+                    try { $proc.Kill($true) } catch { Write-Verbose 'claude stream kill' }
+                    break
+                }
+            }
+            if ($interrupted) {
+                try { [void]$lineTask.Wait(100) } catch { Write-Verbose 'claude stream read faulted after kill' }
+                break
+            }
+            $line = $lineTask.Result
             $p = ConvertFrom-GenAIClaudeStreamLine -Line $line
             if ($p.Text) {
                 [void]$full.Append($p.Text)
@@ -62,9 +86,18 @@ function Invoke-GenAIClaudeStreamProcess {
                 $isError = [bool]$p.IsError
             }
         }
+        if ($interrupted) {
+            # We killed the child on user interrupt: its non-zero exit is expected and MUST NOT surface as
+            # an error (IsError stays $false; FullText is the partial reply). Bound every drain so a
+            # dead/zombie process cannot hang the cleanup, and read ExitCode defensively.
+            try { [void]$proc.WaitForExit(2000) } catch { Write-Verbose 'claude wait after kill' }
+            try { [void]$errTask.Wait(2000) } catch { }
+            $exitCode = try { $proc.ExitCode } catch { -1 }
+            return @{ ExitCode = $exitCode; FullText = $full.ToString(); SessionId = $sessionId; Usage = $usage; IsError = $false; Interrupted = $true }
+        }
         $proc.WaitForExit()
         try { [void]$errTask.Wait(2000) } catch { }
-        return @{ ExitCode = $proc.ExitCode; FullText = $full.ToString(); SessionId = $sessionId; Usage = $usage; IsError = $isError }
+        return @{ ExitCode = $proc.ExitCode; FullText = $full.ToString(); SessionId = $sessionId; Usage = $usage; IsError = $isError; Interrupted = $false }
     } finally {
         $proc.Dispose()
     }

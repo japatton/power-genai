@@ -22,6 +22,13 @@ function Invoke-GenAIStreamCall {
         Request a final usage chunk (stream_options.include_usage). When seen, the usage object is
         stashed in $script:genAILastUsage for the caller to display. Opt-in: some gateways reject the
         field, so it is omitted by default and the buffered fallback still provides usage.
+    .PARAMETER ShouldStop
+        Optional cooperative-cancellation probe. When supplied, the blocking read is polled in 100ms
+        slices and & $ShouldStop runs between slices; a truthy result aborts the in-flight
+        HttpWebRequest, keeps the text accumulated so far, and signals the interrupt as DATA via
+        $script:genAIStreamInterrupted (mirroring the $script:genAILastUsage side channel) - never as an
+        exception, so the caller's stream catch is not tripped into a false buffered fallback. Default
+        $null = today's behavior, byte-identical.
     .NOTES
         PowerShell 7.6+. Private (not exported). IL5: internal gateway only, same as Invoke-GenAIRestCall.
     #>
@@ -30,7 +37,8 @@ function Invoke-GenAIStreamCall {
         [string]$Endpoint = 'chat/completions',
         [hashtable]$Body,
         [scriptblock]$OnChunk,
-        [switch]$IncludeUsage
+        [switch]$IncludeUsage,
+        [scriptblock]$ShouldStop = $null
     )
 
     $provReq = Get-GenAIProviderRequest -Endpoint $Endpoint
@@ -55,6 +63,11 @@ function Invoke-GenAIStreamCall {
     $reqStream = $req.GetRequestStream()
     try { $reqStream.Write($bytes, 0, $bytes.Length) } finally { $reqStream.Dispose() }
 
+    # Interrupt is DATA, not an exception: reset the side channel each call (mirrors $script:genAILastUsage)
+    # so a stale value from a prior turn cannot leak; it is set $true only on a cooperative ShouldStop abort.
+    $script:genAIStreamInterrupted = $false
+    $interrupted = $false
+
     $sb = New-Object System.Text.StringBuilder
     $resp = $null; $respStream = $null; $reader = $null
     try {
@@ -63,7 +76,23 @@ function Invoke-GenAIStreamCall {
         $reader     = New-Object System.IO.StreamReader($respStream)
 
         while (-not $reader.EndOfStream) {
-            $line  = $reader.ReadLine()
+            # Cooperative-cancellation read: with -ShouldStop null this waits for the line exactly like
+            # the old ReadLine() (byte-identical, one task per line); with a probe supplied it polls in
+            # 100ms slices so Esc is noticed mid-stream. To stop, abort the request (which faults the
+            # parked read), swallow the faulted task, and break with the partial kept.
+            $lineTask = $reader.ReadLineAsync()
+            while (-not $lineTask.Wait(100)) {
+                if ($ShouldStop -and (& $ShouldStop)) {
+                    $interrupted = $true
+                    try { $req.Abort() } catch { Write-Verbose 'stream abort' }
+                    break
+                }
+            }
+            if ($interrupted) {
+                try { [void]$lineTask.Wait(100) } catch { Write-Verbose 'stream read faulted after abort' }
+                break
+            }
+            $line  = $lineTask.Result
             $chunk = ConvertFrom-GenAIStreamChunk -Line $line
             if ($null -ne $chunk.Usage) { $script:genAILastUsage = $chunk.Usage }
             if ($chunk.Done) { break }
@@ -78,5 +107,6 @@ function Invoke-GenAIStreamCall {
         if ($resp)       { $resp.Close() }
     }
 
+    $script:genAIStreamInterrupted = $interrupted
     return $sb.ToString()
 }
