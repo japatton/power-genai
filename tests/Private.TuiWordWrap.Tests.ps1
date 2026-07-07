@@ -68,3 +68,21 @@ Describe 'Get-GenAITuiVisualRowsForLine word wrapping' {
         }
     }
 }
+Describe 'Add-GenAITuiLine scrolled-up anchor bump' {
+    It 'bumps ScrollOffset by the REAL wrapped row count at the content width' {
+        InModuleScope PowerGenAI {
+            # Width 50 with a visible 28-col sidebar -> content width 21 (50 - 28 - 1); the
+            # sidebar only splits at Width >= 50, so the fixture must be at least that wide.
+            $state = @{
+                Width = 50; Height = 24; Lines = [System.Collections.Generic.List[hashtable]]::new()
+                ScrollOffset = 5; NewWhileScrolled = 0; LinesVersion = 0; VisCache = $null
+                Selection = @{ Active = $false; Dragging = $false }
+                SessionPanel = @{ Visible = $true; Width = 28 }
+            }
+            # 'aaaa bbbb cccc dddd eeee' (24 chars) at content width 21: word wrap -> 2 rows
+            # ('aaaa bbbb cccc dddd' + 'eeee'); the old estimate ceiling(24/50) said 1.
+            Add-GenAITuiLine -State $state -Text 'aaaa bbbb cccc dddd eeee' -Color 'text'
+            $state.ScrollOffset | Should -Be 7
+        }
+    }
+}

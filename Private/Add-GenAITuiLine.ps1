@@ -33,16 +33,19 @@ function Add-GenAITuiLine {
     $State.Lines.Add($line)
     $newIndex = $State.Lines.Count - 1
 
+    $contentW = Get-GenAITuiContentWidth -State $State
+
     if ([int]$State.ScrollOffset -gt 0) {
-        $w = [Math]::Max(1, [int]$State.Width)
-        $visualRows = if ($Text.Length -eq 0) { 1 } else { [int][Math]::Ceiling($Text.Length / [double]$w) }
+        # Count the REAL wrapped rows at the content width (word wrapping can exceed any
+        # ceiling estimate, and the frame wraps at contentW, not the full frame width).
+        $visualRows = @(Get-GenAITuiVisualRowsForLine -Line $line -LineIndex $newIndex -Width $contentW).Count
+        if ($visualRows -lt 1) { $visualRows = 1 }
         $State.ScrollOffset = [int]$State.ScrollOffset + $visualRows
         $State.NewWhileScrolled = [int]$State.NewWhileScrolled + 1
     }
 
     # Wrap-cache maintenance. Decide extendability BEFORE bumping the version: the cache must currently
     # be in sync (Version == LinesVersion) and built at the same width. Otherwise the next read recomputes.
-    $contentW = Get-GenAITuiContentWidth -State $State
     $cache = $State.VisCache
     $canExtend = $cache -and [int]$cache.Width -eq $contentW -and [int]$cache.Version -eq [int]$State.LinesVersion
     $State.LinesVersion = [int]$State.LinesVersion + 1
