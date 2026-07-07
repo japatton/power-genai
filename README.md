@@ -155,7 +155,7 @@ footer collapse back to the classic single-row input.)
 | `/help`, `?` | List all commands, grouped by capability |
 | `/welcome` | Show the capability overview (first-run intro) |
 | `/exit`, `/quit` | End the session |
-| `/session [list\|new\|switch\|rename\|rm\|pin]` | List, create, or switch sessions/workspaces (see **Sessions / workspaces**) |
+| `/session [list\|show\|new\|switch\|rename\|rm\|pin]` | List, preview, create, or switch sessions/workspaces (see **Sessions / workspaces**) |
 | `/clear` | Wipe the conversation history |
 | `/copy` | Copy the last AI reply to the clipboard |
 | `/stream` | Toggle token streaming |
@@ -272,7 +272,11 @@ mechanism; they live in a central registry at
 `/save` store are **migrated into sessions automatically** the first time you launch.
 
 - **`/session`** (or `/session list`) lists sessions, newest-used first (pinned ones float to
-  the top); the active one is marked `*`.
+  the top); the active one is marked `*`. Each row now shows the session's **model** and a
+  relative **last-used** time.
+- **`/session show [name]`** previews a session (bare = the active one) before you switch:
+  its working directory, model, provider, role, pinned flag, created/last-used times, and
+  message count.
 - **`/session new <name> [path]`** creates a session bound to `path` (defaults to the current
   working directory) and switches to it. **`/session switch <name>`** loads another session's
   conversation, settings, and working directory. **`/session rename [old] <new>`**,

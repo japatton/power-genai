@@ -32,17 +32,6 @@ function Format-GenAISessionPicker {
         [datetime]$Now = [datetime]::MinValue
     )
 
-    $rel = {
-        param([string]$iso)
-        $dt = [datetime]::MinValue
-        try { $dt = [datetime]::Parse($iso, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind) } catch { return '' }
-        $span = $Now - $dt
-        if ($span.TotalSeconds -lt 60) { return 'just now' }
-        if ($span.TotalMinutes -lt 60) { return ([int]$span.TotalMinutes).ToString() + 'm ago' }
-        if ($span.TotalHours -lt 24) { return ([int]$span.TotalHours).ToString() + 'h ago' }
-        return ([int]$span.TotalDays).ToString() + 'd ago'
-    }
-
     $rows = [System.Collections.Generic.List[string]]::new()
     $items = @($Items)
 
@@ -61,7 +50,7 @@ function Format-GenAISessionPicker {
         $it = $items[$i]
         $cursor = if ($i -eq $Selected) { '> ' } else { '  ' }
         $active = if ([bool]$it.Active) { '*' } else { ' ' }
-        $when = & $rel ([string]$it.LastUsed)
+        $when = Get-GenAIRelativeTime -Iso ([string]$it.LastUsed) -Now $Now
         $rows.Add($cursor + $active + ' ' + [string]$it.Name + '   ' + [string]$it.WorkingDir + '   ' + $when)
     }
     $newCursor = if ($Selected -ge $items.Count) { '> ' } else { '  ' }
