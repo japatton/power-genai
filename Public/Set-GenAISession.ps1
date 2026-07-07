@@ -50,15 +50,22 @@ function Set-GenAISession {
             $dir = [string]$rec.WorkingDir
             $dirMark = if ([string]::IsNullOrWhiteSpace($dir) -or -not (Test-Path -LiteralPath $dir)) { ' [missing]' } else { '' }
             $prov = if ([string]::IsNullOrWhiteSpace([string]$rec.Provider)) { 'stark' } else { [string]$rec.Provider }
+            $model = if ([string]$rec.Model) { [string]$rec.Model } else { '(default)' }
             $count = @($rec.Messages).Count
+            $createdDt = Get-GenAISessionStampDate -Value $rec.Created
+            $created = if ($createdDt) { $createdDt.ToString('yyyy-MM-dd HH:mm') } else { [string]$rec.Created }
+            $lastDt = Get-GenAISessionStampDate -Value $rec.LastUsed
+            $lastFmt = if ($lastDt) { $lastDt.ToString('yyyy-MM-dd HH:mm') } else { [string]$rec.LastUsed }
+            $rel = if ($lastDt) { Get-GenAIRelativeTime -Iso ($lastDt.ToString('o')) -Now (Get-Date) } else { '' }
+            $lastUsed = if ([string]::IsNullOrWhiteSpace($rel)) { $lastFmt } else { ($lastFmt + ' (' + $rel + ')') }
             Write-Host ("`n• Session '" + [string]$rec.Name + "'") -ForegroundColor Cyan
             Write-Host ("    WorkingDir: " + $dir + $dirMark) -ForegroundColor Gray
-            Write-Host ("    Model:      " + [string]$rec.Model) -ForegroundColor Gray
+            Write-Host ("    Model:      " + $model) -ForegroundColor Gray
             Write-Host ("    Provider:   " + $prov) -ForegroundColor Gray
             if (-not [string]::IsNullOrWhiteSpace([string]$rec.Role)) { Write-Host ("    Role:       " + [string]$rec.Role) -ForegroundColor Gray }
             Write-Host ("    Pinned:     " + $(if ([bool]$rec.Pinned) { 'yes' } else { 'no' })) -ForegroundColor Gray
-            Write-Host ("    Created:    " + [string]$rec.Created) -ForegroundColor Gray
-            Write-Host ("    Last used:  " + [string]$rec.LastUsed) -ForegroundColor Gray
+            Write-Host ("    Created:    " + $created) -ForegroundColor Gray
+            Write-Host ("    Last used:  " + $lastUsed) -ForegroundColor Gray
             Write-Host ("    Messages:   " + $count + "`n") -ForegroundColor Gray
             return
         }
@@ -99,13 +106,9 @@ function Set-GenAISession {
             if (-not $target) { Write-Host ("`n• No session named '" + $name + "'.`n") -ForegroundColor Yellow; return }
             Save-GenAIActiveSession
             Switch-GenAISessionTo -Session $target
-            if (-not (Test-Path -LiteralPath ([string]$target.WorkingDir))) {
-                Write-Host ("`n• Working dir '" + $target.WorkingDir + "' is missing - ! and /run and /apply will fail there.`n") -ForegroundColor Yellow
+            foreach ($n in @(Format-GenAISessionSwitchNotice -Session $target)) {
+                Write-Host ("`n" + $n.Text + "`n") -ForegroundColor $n.Color
             }
-            $provDisp = if ([string]::IsNullOrWhiteSpace([string]$target.Provider)) { 'stark' } else { [string]$target.Provider }
-            $delta = " - model " + [string]$target.Model + ", provider " + $provDisp
-            if (-not [string]::IsNullOrWhiteSpace([string]$target.Role)) { $delta += ", role " + [string]$target.Role }
-            Write-Host ("`n• Switched to session '" + $target.Name + "' (" + $target.WorkingDir + ")" + $delta + "`n") -ForegroundColor Cyan
             return
         }
         'rename' {
@@ -147,6 +150,30 @@ function Set-GenAISession {
         }
         default  { Write-Host ("`n• Unknown /session subcommand '" + $sub + "'. Usage: /session [list|show|new|switch|rename|rm|pin|unpin|panel]`n") -ForegroundColor Yellow; return }
     }
+}
+
+function Get-GenAISessionStampDate {
+    <#
+    .SYNOPSIS
+        Normalizes a stored session timestamp (ISO string OR [datetime]) to a [datetime], or $null.
+    .DESCRIPTION
+        Pure. Sessions on disk hold Created/LastUsed as ISO-8601 strings, but an in-memory active record
+        can carry a [datetime]. This collapses both shapes so /session show renders ONE fixed format:
+        a real [datetime] passes through; a string is parsed InvariantCulture/RoundtripKind; anything
+        blank or unparseable returns $null so the caller can fall back to the raw stored text.
+    .PARAMETER Value
+        The stored Created/LastUsed value (string or [datetime]).
+    .EXAMPLE
+        (Get-GenAISessionStampDate -Value $rec.Created).ToString('yyyy-MM-dd HH:mm')
+    .NOTES
+        PowerShell 7.6+. Lives with Set-GenAISession. Private (not exported). Pure.
+    #>
+    [CmdletBinding()]
+    param($Value)
+    if ($Value -is [datetime]) { return [datetime]$Value }
+    if ($null -eq $Value -or [string]::IsNullOrWhiteSpace([string]$Value)) { return $null }
+    try { return [datetime]::Parse([string]$Value, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind) }
+    catch { return $null }
 }
 
 function Set-GenAISessionPinFlag {

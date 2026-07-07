@@ -128,7 +128,7 @@
                     $dirty = $true
                 }
                 if ($state.Selection.Dragging -and [int]$state.Selection.EdgeDir -ne 0) {
-                    $edgeRow = if ([int]$state.Selection.EdgeDir -lt 0) { -1 } else { [Math]::Max(8, [int]$state.Height) - (Get-GenAITuiHeaderHeight) - 2 }
+                    $edgeRow = if ([int]$state.Selection.EdgeDir -lt 0) { -1 } else { [int](Get-GenAITuiBottomLayout -State $state).ViewH - 1 }
                     $auto = @{ Type = 'SelectExtend'; Row = $edgeRow; Col = [int]$state.Selection.LastCol; EdgeUp = ([int]$state.Selection.EdgeDir -lt 0); EdgeDown = ([int]$state.Selection.EdgeDir -gt 0) }
                     $r = Update-GenAITuiState -State $state -Action $auto -Context @{ History = @(); CommandNames = @() }
                     $state = $r.State
@@ -158,7 +158,9 @@
                             Save-GenAIActiveSession
                             Switch-GenAISessionTo -Session $target
                             $state.SessionPanel.Items = @(Get-GenAITuiSessionItems)
-                            Add-GenAITuiLine -State $state -Text ("• Switched to session '" + $target.Name + "'.") -Color 'notice-info'
+                            foreach ($n in @(Format-GenAISessionSwitchNotice -Session $target)) {
+                                Add-GenAITuiLine -State $state -Text $n.Text -Color $n.Color
+                            }
                         }
                         $script:genAITuiForceRepaint = $true
                     }
