@@ -35,6 +35,7 @@
         InputPrompt = '> '
         Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
         ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
+        PendingEvents = [System.Collections.Generic.Queue[object]]::new()
         SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28; Items = @(Get-GenAITuiSessionItems) }
         SidebarMode = 'sessions'
         TaskPanel = @{ Task = (Get-GenAITuiTaskSnapshot) }
@@ -120,7 +121,7 @@
                 $dirty = $false
             }
 
-            $ev = Read-GenAITuiEvent -TimeoutMs 100
+            $ev = if ($state.PendingEvents -and $state.PendingEvents.Count -gt 0) { $state.PendingEvents.Dequeue() } else { Read-GenAITuiEvent -TimeoutMs 100 }
             if ($null -eq $ev) {
                 $nowMin = (Get-Date).ToString('HH:mm')
                 if ($nowMin -ne $script:genAITuiClockMinute) {
