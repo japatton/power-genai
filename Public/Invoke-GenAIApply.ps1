@@ -62,7 +62,14 @@ function Invoke-GenAIApply {
         }
 
         $cp = New-GenAICheckpoint -SessionName ([string]$script:genAIActiveSession.Name) -WorkingDir $work -Label "before /apply: $instruction" -Messages @($script:genAIChatHistory)
+        $existedBefore = @{}
+        foreach ($c in @($changes)) { $existedBefore[[string]$c.Path] = (Test-Path -LiteralPath (Join-Path $work ([string]$c.Path -replace '/', '\'))) }
         $written = Write-GenAIApplyChangeSet -WorkingDir $work -Changes $changes
+        foreach ($p in @($written)) {
+            $chg = @($changes | Where-Object { [string]$_.Path -eq [string]$p })[0]
+            $lineCount = if ($chg) { @(((([string]$chg.Content) -replace "`r`n", "`n")) -split "`n").Count } else { 0 }
+            Write-GenAIOutput -Text (Format-GenAIWriteAnnounce -Path ([string]$p) -Existed ([bool]$existedBefore[[string]$p]) -Lines $lineCount) -Color 'Green'
+        }
         Add-GenAIApplyAuditRecord -Record @{ timestampUtc = (Get-Date).ToUniversalTime().ToString('o'); user = $env:USERNAME; instruction = $instruction; model = $model; paths = @($written); decision = 'applied'; checkpointId = $cp.Id }
         Write-GenAIOutput -Text "`n* Applied $($written.Count) file(s). Checkpoint #$($cp.Id) saved (undo: /checkpoint restore $($cp.Id)).`n" -Color 'Green'
 

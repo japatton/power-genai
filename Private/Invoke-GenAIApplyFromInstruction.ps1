@@ -56,7 +56,14 @@ function Invoke-GenAIApplyFromInstruction {
 
     $ans = (Read-GenAIPrompt -Prompt ($PromptLabel + ' ' + $changes.Count + ' file change(s)? (y apply / s skip / N stop)')).Trim().ToLower()
     if ($ans -in @('y', 'yes')) {
+        $existedBefore = @{}
+        foreach ($c in @($changes)) { $existedBefore[[string]$c.Path] = (Test-Path -LiteralPath (Join-Path $WorkingDir ([string]$c.Path -replace '/', '\'))) }
         $written = @(Write-GenAIApplyChangeSet -WorkingDir $WorkingDir -Changes $changes)
+        foreach ($p in @($written)) {
+            $chg = @($changes | Where-Object { [string]$_.Path -eq [string]$p })[0]
+            $lineCount = if ($chg) { @(((([string]$chg.Content) -replace "`r`n", "`n")) -split "`n").Count } else { 0 }
+            Write-GenAIOutput -Text (Format-GenAIWriteAnnounce -Path ([string]$p) -Existed ([bool]$existedBefore[[string]$p]) -Lines $lineCount) -Color 'Green'
+        }
         return @{ Outcome = 'applied'; Written = @($written) }
     } elseif ($ans -eq 's') {
         return @{ Outcome = 'skip' }
