@@ -242,7 +242,7 @@ function Invoke-GenAITaskPlan {
         $msgs = Build-GenAITaskPlanMessages -Goal ([string]$active.Goal) -RepoTree $treeStr -JsonMode $jsonMode -Feedback $feedback
         $spinner = $null
         $spinRow = 0
-        if ($script:genAITuiState) { $spinRow = [int]$script:genAITuiState.Height - 1; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
+        if ($script:genAITuiState) { $spinRow = Get-GenAITuiStatusRow -State $script:genAITuiState; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
         $text = $null
         try {
             $text = Invoke-GenAIBuildCall -Messages $msgs -Model $model -Temperature 0.2 -MaxTokens 4000
@@ -336,7 +336,7 @@ function Invoke-GenAITaskStep {
     $instruction = $sb.ToString()
 
     $spinner = $null; $spinRow = 0
-    if ($script:genAITuiState) { $spinRow = [int]$script:genAITuiState.Height - 1; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
+    if ($script:genAITuiState) { $spinRow = Get-GenAITuiStatusRow -State $script:genAITuiState; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
     $changes = $null
     try {
         $ctx = Get-GenAIApplyContext -WorkingDir $work -Instruction $instruction

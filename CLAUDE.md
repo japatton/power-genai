@@ -170,7 +170,12 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   The screen interface has a persistent
   header, owned 5000-line scrollback (word-boundary wrapped; PgUp/PgDn, Ctrl+Home/End, wheel), mouse drag-selection
   (Ctrl+C copies; Shift+drag = Windows Terminal native selection of visible text), pinned
-  input row reusing `Step-GenAILineEditor` and `/copy`. A column-split **session sidebar**
+  input row reusing `Step-GenAILineEditor` and `/copy`. The bottom region is one geometry source,
+  `Get-GenAITuiBottomLayout` (+ `Get-GenAITuiStatusRow`) - consumed by the frame, the mouse mapping,
+  the scroll clamps, and every spinner row - rendering a rounded input box that wraps across up to 5
+  rows above a session/model/git/task footer strip (`Format-GenAIFooter`), with replies opening on a
+  bullet line; it degrades to the classic single-row input (status at H-1) when `Height<15` or
+  `Width<40`. A column-split **session sidebar**
   (`Format-GenAISessionSidebar` + `Get-GenAITuiSessionItems`; Ctrl+S focus, `/session panel` toggle;
   `Get-GenAITuiContentWidth` reserves the chat column, auto-hidden <50 cols) lists sessions beside
   the chat; a **task panel** shares that column (`Ctrl+T` task / `Ctrl+S` sessions, live during

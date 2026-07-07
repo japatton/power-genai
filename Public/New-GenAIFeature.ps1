@@ -247,7 +247,7 @@ if ($response) {
         # render (the catch's error line; the success path's preview) per the spinner discipline.
         $genSpinner = $null
         if ($script:genAITuiActive -and $script:genAITuiState) {
-            $genSpinner = Start-GenAISpinner -Row ([int]$script:genAITuiState.Height - 1) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4)))
+            $genSpinner = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4)))
         }
         try {
             if ($jsonMode -and -not ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli')) {
@@ -257,14 +257,14 @@ if ($response) {
                 $aiText = Invoke-GenAIBuildCall -Messages $buildMessages -Model $Model -Temperature $buildTemperature -MaxTokens $buildMaxTokens
             }
         } catch {
-            if ($genSpinner) { Stop-GenAISpinner -Job $genSpinner -Row ([int]$script:genAITuiState.Height - 1) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))); $genSpinner = $null }
+            if ($genSpinner) { Stop-GenAISpinner -Job $genSpinner -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))); $genSpinner = $null }
             $aiText = $null
             $errMsg = $_.Exception.Message
             try { $gatewayHint = Get-GenAIGatewayErrorHint -ErrorRecord $_ } catch { $gatewayHint = $null }
             if ($gatewayHint) { $errMsg = $gatewayHint.Hint }
             Write-GenAIOutput -Text ("`n• Gateway error: " + $errMsg) -Color Red
         } finally {
-            if ($genSpinner) { Stop-GenAISpinner -Job $genSpinner -Row ([int]$script:genAITuiState.Height - 1) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))); $genSpinner = $null }
+            if ($genSpinner) { Stop-GenAISpinner -Job $genSpinner -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))); $genSpinner = $null }
         }
 
         if ($null -eq $aiText) {

@@ -19,7 +19,7 @@ function Invoke-GenAIApplyFromInstruction {
         [string]$PromptLabel = 'Apply'
     )
     $spinner = $null; $spinRow = 0
-    if ($script:genAITuiState) { $spinRow = [int]$script:genAITuiState.Height - 1; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
+    if ($script:genAITuiState) { $spinRow = Get-GenAITuiStatusRow -State $script:genAITuiState; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
     $changes = $null
     try {
         $ctx = Get-GenAIApplyContext -WorkingDir $WorkingDir -Instruction $Instruction
