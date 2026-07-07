@@ -380,7 +380,8 @@ is **active** at a time. The lifecycle:
   At startup, if an in-progress (non-terminal) task exists, PowerGenAI prints a one-line **resume
   nudge** (`Task '<name>' (<done>/<total> done, <status>) - /task resume to continue.`) — purely
   informational, it never auto-activates a task. `/task resume` with no active task (e.g. after a
-  restart) reattaches that most recent open task, so the nudge's instruction always works.
+  restart) reattaches the most-recent open task, re-computed at command time — so it targets whatever
+  open task is newest then, not necessarily the exact one the nudge named.
 - **`/task edit goal <text>`** / **`/task edit verify <command>`** — change the active task's goal or
   verify command after creation. Editing the verify command **resets that task's typed `run` confirm**,
   so the next `/task verify` re-confirms before it will execute anything.

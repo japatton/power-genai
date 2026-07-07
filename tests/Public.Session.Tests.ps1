@@ -371,6 +371,22 @@ Describe 'Set-GenAISession show' {
             Should -Invoke Write-Host -ParameterFilter { $Object -match 'Messages' -and $Object -match '\b2\b' } -Times 1
         }
     }
+    It 'show renders Created/Last used as yyyy-MM-dd HH:mm with a relative age on Last used' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIRelativeTime { '5d ago' }
+            Set-GenAISession -CommandInput 'show alpha'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Created:\s+2026-06-01 00:00$' } -Times 1
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Last used:\s+2026-06-01 00:00 \(5d ago\)$' } -Times 1
+        }
+    }
+    It 'show renders an empty model as (default)' {
+        InModuleScope PowerGenAI {
+            $p = (Get-Item $TestDrive).FullName
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'nomodel' -WorkingDir $p -Model '' -Now '2026-06-01T00:00:00')
+            Set-GenAISession -CommandInput 'show nomodel'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Model' -and $Object -match '\(default\)' } -Times 1
+        }
+    }
     It 'show renders an empty provider as stark (default)' {
         InModuleScope PowerGenAI {
             $p = (Get-Item $TestDrive).FullName

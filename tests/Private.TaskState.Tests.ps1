@@ -24,6 +24,25 @@ Describe 'Set-GenAITaskState' {
             @($out.Steps).Count | Should -Be 0
         }
     }
+    It 'keeps a single-step Steps array as an array (does not collapse) on the -Steps path' {
+        InModuleScope PowerGenAI {
+            $t = New-GenAITaskRecord -Name 'd' -Goal 'g' -WorkingDir 'C:\w' -Now '2026-06-30T10:00:00'
+            $out = Set-GenAITaskState -Task $t -Now '2026-06-30T11:00:00' -Steps @(@{ Index = 0; Description = 'only'; Status = 'pending' })
+            $out.Steps -is [array] | Should -BeTrue
+            @($out.Steps).Count | Should -Be 1
+            $out.Steps[0].Description | Should -Be 'only'
+        }
+    }
+    It 'keeps a single-step Steps array as an array (does not collapse) on the no--Steps path' {
+        InModuleScope PowerGenAI {
+            $t = New-GenAITaskRecord -Name 'd' -Goal 'g' -WorkingDir 'C:\w' -Now '2026-06-30T10:00:00'
+            $t.Steps = @(@{ Index = 0; Description = 'only'; Status = 'pending' })
+            $out = Set-GenAITaskState -Task $t -Now '2026-06-30T11:00:00'
+            $out.Steps -is [array] | Should -BeTrue
+            @($out.Steps).Count | Should -Be 1
+            $out.Steps[0].Description | Should -Be 'only'
+        }
+    }
 }
 Describe 'Add-GenAITaskAuditRecord' {
     It 'appends one JSON line to the task audit log' {

@@ -21,7 +21,7 @@ function Start-GenAISpinner {
         Max rendered width for the status text (truncated then padded to this width);
         floored at 11. Callers compute it from the chat-column width so the status never wraps.
     .EXAMPLE
-        $job = Start-GenAISpinner -Row ($state.Height - 1) -Col 3 -MaxLen 30
+        $job = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen 30
     .NOTES
         PowerShell 7.6+. Private (not exported). CI-untested (thread + console).
     #>
@@ -79,7 +79,7 @@ function Stop-GenAISpinner {
     .PARAMETER Len
         Width to blank (match Start's -MaxLen); floored at 11.
     .EXAMPLE
-        Stop-GenAISpinner -Job $job -Row ($state.Height - 1) -Col 3 -Len 30
+        Stop-GenAISpinner -Job $job -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len 30
     .NOTES
         PowerShell 7.6+. Private (not exported). CI-untested. Blanking matters: the spinner
         wrote outside the frame model, so the row differ does not know to repaint those cells.

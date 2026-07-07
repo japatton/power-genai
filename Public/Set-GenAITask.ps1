@@ -117,7 +117,7 @@ function Set-GenAITask {
         }
         'edit' {
             if (Test-GenAITaskTerminal -Task $script:genAITaskActive) {
-                Write-GenAIOutput -Text ("`n• Task '" + [string]$script:genAITaskActive.Name + "' is " + [string]$script:genAITaskActive.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'
+                Write-GenAIOutput -Text (Format-GenAITaskTerminalRefusal -Task $script:genAITaskActive) -Color 'Yellow'
                 return
             }
             if (-not $script:genAITaskActive) { Write-GenAIOutput -Text "`n• No active task. /task new <name> or /task switch <name> first.`n" -Color 'Yellow'; return }
@@ -152,7 +152,7 @@ function Set-GenAITask {
         }
         'step' {
             if (Test-GenAITaskTerminal -Task $script:genAITaskActive) {
-                Write-GenAIOutput -Text ("`n• Task '" + [string]$script:genAITaskActive.Name + "' is " + [string]$script:genAITaskActive.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'
+                Write-GenAIOutput -Text (Format-GenAITaskTerminalRefusal -Task $script:genAITaskActive) -Color 'Yellow'
                 return
             }
             if (-not $script:genAITaskActive) { Write-GenAIOutput -Text "`n• No active task. /task new <name> or /task switch <name> first.`n" -Color 'Yellow'; return }
@@ -217,14 +217,14 @@ function Set-GenAITask {
                 # points here - so a bare /task resume reattaches the most-recently-used NON-terminal task
                 # (the same selection the nudge uses) and then activates it through the normal resume flow
                 # below (single-active + auto-pause note apply exactly as usual).
-                $mru = @(Get-GenAITaskList) | Where-Object { [string]$_.Status -notin @('done', 'abandoned') } | Select-Object -First 1
+                $mru = Get-GenAIResumeCandidateTask
                 if (-not $mru) { Write-GenAIOutput -Text "`n• No task to resume - /task list to see tasks, /task new <name> to start one.`n" -Color 'Yellow'; return }
                 $script:genAITaskActive = Import-GenAITask -Name ([string]$mru.Name)
                 if (-not $script:genAITaskActive) { Write-GenAIOutput -Text "`n• No task to resume - /task list to see tasks, /task new <name> to start one.`n" -Color 'Yellow'; return }
             }
             if (-not $script:genAITaskActive) { Write-GenAIOutput -Text "`n• No active task.`n" -Color 'Yellow'; return }
             if ($sub -eq 'pause' -and (Test-GenAITaskTerminal -Task $script:genAITaskActive)) {
-                Write-GenAIOutput -Text ("`n• Task '" + [string]$script:genAITaskActive.Name + "' is " + [string]$script:genAITaskActive.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'
+                Write-GenAIOutput -Text (Format-GenAITaskTerminalRefusal -Task $script:genAITaskActive) -Color 'Yellow'
                 return
             }
             $newStatus = switch ($sub) { 'pause' { 'paused' } 'resume' { 'active' } 'done' { 'done' } 'abandon' { 'abandoned' } }
@@ -255,7 +255,7 @@ function Set-GenAITask {
         'plan' { Invoke-GenAITaskPlan; return }
         'run' {
             if (Test-GenAITaskTerminal -Task $script:genAITaskActive) {
-                Write-GenAIOutput -Text ("`n• Task '" + [string]$script:genAITaskActive.Name + "' is " + [string]$script:genAITaskActive.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'
+                Write-GenAIOutput -Text (Format-GenAITaskTerminalRefusal -Task $script:genAITaskActive) -Color 'Yellow'
                 return
             }
             $rarg = ($rest.Trim()).ToLower()
@@ -304,6 +304,24 @@ function Test-GenAITaskTerminal {
     [CmdletBinding()]
     param($Task)
     return ($Task -and ([string]$Task.Status -in @('done', 'abandoned')))
+}
+
+function Format-GenAITaskTerminalRefusal {
+    <#
+    .SYNOPSIS
+        Formats the "task is terminal - /task resume to reopen" refusal line for a terminal task. Pure.
+    .DESCRIPTION
+        Returns the exact refusal string the /task action guards emit when the active/target task is
+        terminal (done/abandoned): a leading+trailing newline, the task name, its status, and the reopen
+        hint. Centralizes the message so every guard stays byte-identical.
+    .PARAMETER Task
+        The terminal task record (whose Name/Status are surfaced).
+    .NOTES
+        PowerShell 7.6+. Lives with Set-GenAITask. Pure; no IO, no execution.
+    #>
+    [CmdletBinding()]
+    param($Task)
+    return ("`n• Task '" + [string]$Task.Name + "' is " + [string]$Task.Status + " - /task resume to reopen it, or /task new.`n")
 }
 
 function Format-GenAITaskAutoPauseNote {
@@ -380,7 +398,7 @@ function Invoke-GenAITaskPlan {
     $active = $script:genAITaskActive
     if (-not $active) { Write-GenAIOutput -Text "`n• No active task. /task new <name> or /task switch <name> first.`n" -Color 'Yellow'; return }
     if (Test-GenAITaskTerminal -Task $active) {
-        Write-GenAIOutput -Text ("`n• Task '" + [string]$active.Name + "' is " + [string]$active.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'
+        Write-GenAIOutput -Text (Format-GenAITaskTerminalRefusal -Task $active) -Color 'Yellow'
         return
     }
     if ([string]::IsNullOrWhiteSpace([string]$active.Goal)) { Write-GenAIOutput -Text "`n• The active task has no goal to plan.`n" -Color 'Yellow'; return }
@@ -667,7 +685,7 @@ function Invoke-GenAITaskVerify {
     $active = $script:genAITaskActive
     if (-not $active) { Write-GenAIOutput -Text "`n• No active task.`n" -Color 'Yellow'; return 'noactive' }
     if (Test-GenAITaskTerminal -Task $active) {
-        Write-GenAIOutput -Text ("`n• Task '" + [string]$active.Name + "' is " + [string]$active.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'
+        Write-GenAIOutput -Text (Format-GenAITaskTerminalRefusal -Task $active) -Color 'Yellow'
         return 'blocked'
     }
 
