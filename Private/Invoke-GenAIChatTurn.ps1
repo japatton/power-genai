@@ -47,6 +47,17 @@ function Invoke-GenAIChatTurn {
     $body = @{ model = $script:genAIActiveModel; messages = $sendMessages }
     $script:genAILastUsage = $null
 
+    # Esc-interrupt plumbing (Task 3). Reset both flags at turn start so a stale $true from a prior
+    # turn can never masquerade as this turn's interrupt (defends the mocked-transport path where the
+    # transport does not reset the side channel itself). $script:genAIStreamInterrupted is the HTTP
+    # transport's side channel (also set by Invoke-GenAIClaudeTurn on a cli interrupt);
+    # $script:genAILastTurnInterrupted is the turn-level flag the loop reads for its dim notice.
+    $script:genAILastTurnInterrupted = $false
+    $script:genAIStreamInterrupted = $false
+    # Only poll for Esc when a TUI is up (the reader is state-free but only meaningful with a live
+    # console loop); $null disables cancellation, restoring today's byte-identical behavior.
+    $stopProbe = if ($script:genAITuiState) { { Test-GenAITuiInterrupt } } else { $null }
+
     # CLI-kind providers (claude): stream via stream-json when enabled, else buffered - mirroring
     # the HTTP path's stream-with-fallback.
     if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
@@ -54,7 +65,7 @@ function Invoke-GenAIChatTurn {
         if ($script:genAIStreamEnabled) {
             try {
                 $script:genAIStreamState = @{ Buf = ''; InCode = $false }
-                $aiText = Invoke-GenAIClaudeTurn -UserInput $effectiveInput -OnChunk {
+                $aiText = Invoke-GenAIClaudeTurn -UserInput $effectiveInput -ShouldStop $stopProbe -OnChunk {
                     param($t)
                     $rc = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Text $t
                     $script:genAIStreamState = $rc.State
@@ -66,6 +77,12 @@ function Invoke-GenAIChatTurn {
                 & $OnLine '(claude streaming unavailable, using a standard request)' 'DarkGray'
                 $aiText = $null
             }
+        }
+        # Esc interrupt (cli): Invoke-GenAIClaudeTurn signaled via the side channel and returned the
+        # partial (its killed child exited non-zero WITHOUT throwing). Do NOT fall back to buffered
+        # (that would silently re-issue the whole turn); keep the partial in-band.
+        if ($script:genAIStreamInterrupted) {
+            return (Complete-GenAIInterruptedTurn -Outbound $outbound -Partial $aiText)
         }
         if ($null -eq $aiText) {
             try {
@@ -106,6 +123,13 @@ function Invoke-GenAIChatTurn {
         }
     }
 
+    # Esc interrupt (http): the stream aborted cooperatively - signaled via the side channel, NOT a
+    # throw, so the catch above did not fire and $streamed is $true. Keep the partial in-band; do NOT
+    # fall back to buffered (that would silently re-issue the whole turn).
+    if ($streamed -and $script:genAIStreamInterrupted) {
+        return (Complete-GenAIInterruptedTurn -Outbound $outbound -Partial $aiText)
+    }
+
     if (-not $streamed) {
         try {
             $response = Invoke-GenAIRestCall -Endpoint "chat/completions" -Method "Post" -Body $body
@@ -136,4 +160,39 @@ function Invoke-GenAIChatTurn {
         Add-GenAISessionUsage -Usage $script:genAILastUsage
     }
     return $aiText
+}
+
+function Complete-GenAIInterruptedTurn {
+    <#
+    .SYNOPSIS
+        Commits (or discards) a partial reply after an Esc interrupt and flags the turn for the loop.
+    .DESCRIPTION
+        Shared tail for both interruptible transports (http side channel + cli runProc flag) so the
+        history-marker/flag/return semantics can never diverge between them. Sets
+        $script:genAILastTurnInterrupted (read by the loop for its dim notice). A NON-EMPTY partial is
+        committed as user + assistant(partial + a trailing '[reply interrupted by user]' marker) - the
+        session usage/attachment are settled exactly as a successful turn - and the raw partial is
+        returned. An EMPTY partial commits NOTHING (a clean abort leaves no dangling user message,
+        matching the success-only history discipline) and returns $null.
+    .PARAMETER Outbound
+        The outbound message array (history + the new user turn) built by Invoke-GenAIChatTurn.
+    .PARAMETER Partial
+        The partial assistant text accumulated before the interrupt (may be empty).
+    .NOTES
+        PowerShell 7.6+. Private (not exported). Mutates session script-scope chat state.
+    #>
+    [CmdletBinding()]
+    param(
+        [object[]]$Outbound,
+        [AllowEmptyString()][AllowNull()][string]$Partial
+    )
+    $script:genAILastTurnInterrupted = $true
+    if (-not [string]::IsNullOrEmpty([string]$Partial)) {
+        $marked = [string]$Partial + "`n" + '[reply interrupted by user]'
+        $script:genAIChatHistory = $Outbound + @{ role = 'assistant'; content = $marked }
+        $script:genAIPendingAttachment = $null
+        Add-GenAISessionUsage -Usage $script:genAILastUsage
+        return [string]$Partial
+    }
+    return $null
 }

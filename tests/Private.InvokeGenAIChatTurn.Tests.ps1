@@ -14,6 +14,9 @@ Describe 'Invoke-GenAIChatTurn' {
             $script:genAIProjectContext = $null
             $script:genAIActiveRole = $null
             $script:genAIPendingAttachment = $null
+            $script:genAILastTurnInterrupted = $false
+            $script:genAIStreamInterrupted = $false
+            $script:genAITuiState = $null
         }
     }
 
@@ -175,6 +178,97 @@ Describe 'Invoke-GenAIChatTurn' {
             Invoke-GenAIChatTurn -UserInput 'analyze' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Should -Be 'ok'
             $null -eq $script:genAIPendingAttachment | Should -BeTrue    # consumed
             $script:genAIChatHistory[0].content | Should -Match 'Attached file'
+        }
+    }
+
+    # --- Esc interrupt (Task 3) ---------------------------------------------------------------
+    It 'http interrupt: keeps the partial, commits the marker, no buffered fallback, flag set' {
+        InModuleScope PowerGenAI {
+            # Real contract: Invoke-GenAIStreamCall returns the partial STRING and signals via the
+            # side channel $script:genAIStreamInterrupted (NOT the return value).
+            Mock Invoke-GenAIStreamCall {
+                & $OnChunk 'partial reply'
+                $script:genAIStreamInterrupted = $true
+                'partial reply'
+            }
+            Mock Invoke-GenAIRestCall { }
+            $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+            $r | Should -Be 'partial reply'
+            $script:genAIChatHistory.Count | Should -Be 2
+            $script:genAIChatHistory[0].role | Should -Be 'user'
+            $script:genAIChatHistory[1].content | Should -BeLike 'partial reply*'
+            $script:genAIChatHistory[1].content | Should -Match '\[reply interrupted by user\]$'
+            $script:genAILastTurnInterrupted | Should -BeTrue
+            Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly   # NO false buffered fallback
+        }
+    }
+    It 'http interrupt with an empty partial: commits nothing and returns null (flag still set)' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIStreamCall {
+                $script:genAIStreamInterrupted = $true
+                ''
+            }
+            Mock Invoke-GenAIRestCall { }
+            $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+            $null -eq $r | Should -BeTrue
+            $script:genAIChatHistory.Count | Should -Be 0
+            $script:genAILastTurnInterrupted | Should -BeTrue
+            Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
+        }
+    }
+    It 'a real stream THROW still falls back to buffered even with a stale interrupt side channel' {
+        InModuleScope PowerGenAI {
+            # Regression guard: a stale $true from a prior turn must NOT masquerade as an interrupt
+            # when the stream genuinely throws - the turn must reset it and take the buffered path.
+            $script:genAIStreamInterrupted = $true
+            Mock Invoke-GenAIStreamCall { throw 'no stream' }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'buffered line' }
+            $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+            $r | Should -Be 'buffered line'
+            $script:genAILastTurnInterrupted | Should -BeFalse
+            $script:genAIChatHistory.Count | Should -Be 2
+            Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly
+        }
+    }
+    It 'the interrupted flag resets across turns (interrupted then normal)' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIStreamCall {
+                & $OnChunk 'part'
+                $script:genAIStreamInterrupted = $true
+                'part'
+            }
+            Invoke-GenAIChatTurn -UserInput 'one' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Out-Null
+            $script:genAILastTurnInterrupted | Should -BeTrue
+            Mock Invoke-GenAIStreamCall {
+                & $OnChunk 'full reply'
+                $script:genAIStreamInterrupted = $false
+                'full reply'
+            }
+            Invoke-GenAIChatTurn -UserInput 'two' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Out-Null
+            $script:genAILastTurnInterrupted | Should -BeFalse
+        }
+    }
+    It 'cli interrupt: keeps the partial, commits the marker, no buffered fallback, flag set' {
+        InModuleScope PowerGenAI {
+            $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            $script:genAIStreamEnabled = $true
+            $script:genAIClaudeSessionId = $null
+            try {
+                # Claude signals interrupt via the runProc hashtable Interrupted=$true (killed child
+                # exits non-zero); Invoke-GenAIClaudeTurn must NOT throw or retry, and NOT buffer.
+                Mock Invoke-GenAIClaudeStreamProcess {
+                    & $OnChunk 'partial'
+                    @{ ExitCode = 1; FullText = 'partial'; SessionId = $null; Usage = $null; IsError = $false; Interrupted = $true }
+                }
+                Mock Invoke-GenAIClaudeCliProcess { throw 'should not buffer' }
+                $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+                $r | Should -Be 'partial'
+                $script:genAIChatHistory.Count | Should -Be 2
+                $script:genAIChatHistory[1].content | Should -Match '\[reply interrupted by user\]$'
+                $script:genAILastTurnInterrupted | Should -BeTrue
+                Should -Invoke Invoke-GenAIClaudeStreamProcess -Times 1 -Exactly   # NO retry
+                Should -Invoke Invoke-GenAIClaudeCliProcess -Times 0 -Exactly      # NO buffered fallback
+            } finally { $script:genAIProvider = $null; $script:genAIStreamEnabled = $true; $script:genAIClaudeSessionId = $null }
         }
     }
 }

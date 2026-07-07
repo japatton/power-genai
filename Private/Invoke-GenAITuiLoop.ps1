@@ -35,6 +35,7 @@
         InputPrompt = '> '
         Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
         ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
+        PendingEvents = [System.Collections.Generic.Queue[object]]::new()
         SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28; Items = @(Get-GenAITuiSessionItems) }
         SidebarMode = 'sessions'
         TaskPanel = @{ Task = (Get-GenAITuiTaskSnapshot) }
@@ -85,7 +86,7 @@
     $appendLine = {
         param($Text, $Color, $Segments)
         if ($script:genAITuiSpinnerJob) {
-            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4)))
+            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4)))
             $script:genAITuiSpinnerJob = $null
         }
         if ($script:genAITuiReplyBullet) {
@@ -120,7 +121,7 @@
                 $dirty = $false
             }
 
-            $ev = Read-GenAITuiEvent -TimeoutMs 100
+            $ev = if ($state.PendingEvents -and $state.PendingEvents.Count -gt 0) { $state.PendingEvents.Dequeue() } else { Read-GenAITuiEvent -TimeoutMs 100 }
             if ($null -eq $ev) {
                 $nowMin = (Get-Date).ToString('HH:mm')
                 if ($nowMin -ne $script:genAITuiClockMinute) {
@@ -230,16 +231,23 @@
                                         Add-GenAITuiLine -State $state -Text ('Processing /' + $cmdName + '...') -Color 'notice-info'
                                         $turnStart = Get-Date
                                         $script:genAITuiReplyBullet = $true
-                                        $script:genAITuiSpinnerJob = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
+                                        # Honest esc hint: only when the turn will actually stream (see plain-chat branch).
+                                        $hint = if ($script:genAIStreamEnabled) { 'esc stops' } else { '' }
+                                        $script:genAITuiSpinnerJob = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4))) -Hint $hint
+                                        $reply = $null
                                         try {
-                                            [void](Invoke-GenAIChatTurn -UserInput ([string]$prompt) -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine)
+                                            $reply = Invoke-GenAIChatTurn -UserInput ([string]$prompt) -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine
                                         } finally {
                                             if ($script:genAITuiSpinnerJob) {
-                                                Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
+                                                Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4)))
                                                 $script:genAITuiSpinnerJob = $null
                                             }
                                         }
                                         $script:genAITuiReplyBullet = $false
+                                        if ($script:genAILastTurnInterrupted) {
+                                            $suffix = if ([string]::IsNullOrEmpty([string]$reply)) { ' Interrupted' } else { ' Interrupted - partial reply kept' }
+                                            Add-GenAITuiLine -State $state -Text ([string][char]0x273B + $suffix) -Color 'notice-dim'
+                                        }
                                         Add-GenAITuiLine -State $state -Text '' -Color 'text'
                                         $state.Header.LastTurnSeconds = ((Get-Date) - $turnStart).TotalSeconds
                                         $state.Header.Turns = [int]([Math]::Floor(@($script:genAIChatHistory).Count / 2))
@@ -250,12 +258,12 @@
                                     }
                                 }
                                 else {
-                                    $script:genAITuiSpinnerJob = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
+                                    $script:genAITuiSpinnerJob = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4)))
                                     try {
                                         try { $captured = @(& $cmdInfo.Action $cmdArgs *>&1) } catch { $captured = @("Command failed: $_") }
                                     } finally {
                                         if ($script:genAITuiSpinnerJob) {
-                                            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
+                                            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4)))
                                             $script:genAITuiSpinnerJob = $null
                                         }
                                     }
@@ -278,16 +286,24 @@
                         else {
                             $turnStart = Get-Date
                             $script:genAITuiReplyBullet = $true
-                            $script:genAITuiSpinnerJob = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
+                            # Honest esc hint: only when the turn will actually stream (both http and cli
+                            # stream when /stream is on) - buffered turns are not interruptible, so no lie.
+                            $hint = if ($script:genAIStreamEnabled) { 'esc stops' } else { '' }
+                            $script:genAITuiSpinnerJob = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4))) -Hint $hint
+                            $reply = $null
                             try {
-                                [void](Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine)
+                                $reply = Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine
                             } finally {
                                 if ($script:genAITuiSpinnerJob) {
-                                    Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
+                                    Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4)))
                                     $script:genAITuiSpinnerJob = $null
                                 }
                             }
                             $script:genAITuiReplyBullet = $false
+                            if ($script:genAILastTurnInterrupted) {
+                                $suffix = if ([string]::IsNullOrEmpty([string]$reply)) { ' Interrupted' } else { ' Interrupted - partial reply kept' }
+                                Add-GenAITuiLine -State $state -Text ([string][char]0x273B + $suffix) -Color 'notice-dim'
+                            }
                             Add-GenAITuiLine -State $state -Text '' -Color 'text'
                             $state.Header.LastTurnSeconds = ((Get-Date) - $turnStart).TotalSeconds
                             $state.Header.Turns = [int]([Math]::Floor(@($script:genAIChatHistory).Count / 2))
