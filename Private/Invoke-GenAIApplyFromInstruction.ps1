@@ -19,7 +19,7 @@ function Invoke-GenAIApplyFromInstruction {
         [string]$PromptLabel = 'Apply'
     )
     $spinner = $null; $spinRow = 0
-    if ($script:genAITuiState) { $spinRow = [int]$script:genAITuiState.Height - 1; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 }
+    if ($script:genAITuiState) { $spinRow = [int]$script:genAITuiState.Height - 1; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
     $changes = $null
     try {
         $ctx = Get-GenAIApplyContext -WorkingDir $WorkingDir -Instruction $Instruction
@@ -27,10 +27,10 @@ function Invoke-GenAIApplyFromInstruction {
         $resp = Invoke-GenAIBuildCall -Messages $messages -Model $Model -Temperature 0.2 -MaxTokens 4000
         $changes = @(ConvertFrom-GenAIApplyResponse -Text ([string]$resp))
     } catch {
-        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
+        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
         return @{ Outcome = 'error'; Message = $_.Exception.Message }
     }
-    if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
+    if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
     if ($changes.Count -eq 0) { return @{ Outcome = 'nochanges' } }
 
     $crit = Get-GenAIApplyCritique -Changes $changes
