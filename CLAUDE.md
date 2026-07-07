@@ -99,7 +99,7 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `POWERGENAI_NO_PICKER` opt-out) round out the epic. Old conversation saves are **migrated into
   sessions at startup** (`Invoke-GenAIConversationMigration`, idempotent — renames
   `conversations\`->`conversations.migrated\`).
-- Tasks (orchestrator **sub-project 1**): `/task new|plan|run|list|show|switch|pause|resume|done|abandon|rm`
+- Tasks (orchestrator **sub-project 1**): `/task new|plan|run|list|show|switch|edit|step|pause|resume|done|abandon|rm`
   over the `%APPDATA%\PowerGenAI\Tasks\<safe-name>\task.json` registry (+ append-only
   `task-audit.jsonl`) — a durable, resumable Task model (goal + working dir + verify command +
   ordered steps + status; model/role/provider). Pure data/CRUD — **no code execution**; the verify
@@ -121,6 +121,14 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   lines`) → mark the step `done`/`skipped`/`pending`/`failed` → optional per-step commit), then
   stops — **executing nothing** (the `VerifyCommand` stays inert until sub-project 4; orchestrator
   **sub-project 3**).
+  Post-creation editing (store-only, terminal-guarded, audited): `/task edit goal <text>|verify <command>`
+  mutates the active task (audits `edit-goal`/`edit-verify`; editing verify REVOKES that task's
+  `$script:genAIVerifyConfirmedTasks` entry so gate 3 re-confirms — TIGHTENS, never loosens); `/task step
+  add <desc>|rm <n>|skip <n>|done <n>|reset <n>` hand-edits the step list (1-based `<n>` → 0-based `Index`;
+  `rm` confirms + renumbers Indexes densely; audits `step-added`/`step-removed`/`step-edited`). `/task rm`
+  also revokes the removed task's verify-confirm entry. At startup the TUI loop prints a one-line resume
+  nudge (`Format-GenAITaskResumeNudge`, role `notice-dim`) for the MRU non-terminal task — informational,
+  NO activation.
   `/task verify` (sub-project 4, **approved auto-verify**) RUNS the human-fixed `VerifyCommand` in an
   isolated child pwsh — the first executing capability — behind three gates (`$POWERGENAI_ENABLE_VERIFY`
   off-by-default + per-task `VerifyEnabled` via `/task verify enable` + a per-task typed `run`

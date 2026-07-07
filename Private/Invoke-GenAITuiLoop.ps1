@@ -69,6 +69,15 @@
         Set-GenAIWelcomeMarker
     }
 
+    # Startup task-resume nudge: point the user at the most-recently-used in-progress (non-terminal)
+    # task, if any. Purely informational - NO activation; they still /task resume (or /task switch).
+    $resumeTask = @(Get-GenAITaskList) | Where-Object { [string]$_.Status -notin @('done', 'abandoned') } | Select-Object -First 1
+    if ($resumeTask) {
+        $rDone = @($resumeTask.Steps | Where-Object { [string]$_.Status -in @('done', 'skipped') }).Count
+        $rTotal = @($resumeTask.Steps).Count
+        Add-GenAITuiLine -State $state -Text (Format-GenAITaskResumeNudge -Name ([string]$resumeTask.Name) -Done $rDone -Total $rTotal -Status ([string]$resumeTask.Status)) -Color 'notice-dim'
+    }
+
     $script:genAITuiPrevRows = @()
     $dirty = $true
     $emitLogo = { Show-GenAITuiLogo }
@@ -191,6 +200,7 @@
                             if ($cmdName -eq 'help') {
                                 Add-GenAITuiLine -State $state -Text 'Commands (Tab completes):' -Color 'notice-warn'
                                 Add-GenAITuiLine -State $state -Text '  /help ?   /exit /quit   !<cmd> native' -Color 'text'
+                                Add-GenAITuiLine -State $state -Text '  Ctrl+S session sidebar   Ctrl+T task panel' -Color 'notice-dim'
                                 Write-GenAIHelpRows -Rows (Format-GenAIHelpText -Categories (Get-GenAIHelpCategories) -Registry $script:GenAISlashCommands)
                             }
                             elseif ($script:GenAISlashCommands.ContainsKey($cmdName)) {

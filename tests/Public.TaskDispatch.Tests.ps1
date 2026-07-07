@@ -385,6 +385,180 @@ Describe 'Set-GenAITask (/task)' {
             ($script:shown -join "`n") | Should -Match 'up to <n> steps'
         }
     }
+    It '/task edit goal updates the goal, audits edit-goal, and confirms with the new goal' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new et'
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'edit goal build the widget'
+            $script:genAITaskActive.Goal | Should -Be 'build the widget'
+            (Import-GenAITask -Name 'et' -Root $script:taskRoot).Goal | Should -Be 'build the widget'
+            ($script:shown -join "`n") | Should -Match 'build the widget'
+            $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'et')) 'task-audit.jsonl'
+            (Get-Content -LiteralPath $audit -Raw) | Should -Match 'edit-goal'
+        }
+    }
+    It 'bare /task edit prints usage' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new et'
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'edit'
+            ($script:shown -join "`n") | Should -Match 'Usage: /task edit'
+        }
+    }
+    It '/task edit refuses on a terminal (done) task and leaves the goal unchanged' {
+        InModuleScope PowerGenAI {
+            $r = New-GenAITaskRecord -Name 'dn' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00'
+            $r.Status = 'done'
+            Save-GenAITask -Root $script:taskRoot -Task $r
+            $script:genAITaskActive = Import-GenAITask -Name 'dn' -Root $script:taskRoot
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'edit goal x'
+            ($script:shown -join "`n") | Should -Match "Task 'dn' is done"
+            (Import-GenAITask -Name 'dn' -Root $script:taskRoot).Goal | Should -Be 'g'
+        }
+    }
+    It '/task edit verify updates the command, audits edit-verify, revokes the verify confirm, and says so' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new vt'
+            $script:genAIVerifyConfirmedTasks = @{ 'vt' = $true }
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'edit verify ./build.ps1 -Task Test'
+            $script:genAITaskActive.VerifyCommand | Should -Be './build.ps1 -Task Test'
+            (Import-GenAITask -Name 'vt' -Root $script:taskRoot).VerifyCommand | Should -Be './build.ps1 -Task Test'
+            $script:genAIVerifyConfirmedTasks.ContainsKey('vt') | Should -BeFalse
+            ($script:shown -join "`n") | Should -Match 'verify confirm reset - /task verify will re-confirm'
+            $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'vt')) 'task-audit.jsonl'
+            (Get-Content -LiteralPath $audit -Raw) | Should -Match 'edit-verify'
+        }
+    }
+    It '/task rm (confirmed) revokes that task verify confirm entry' {
+        InModuleScope PowerGenAI {
+            Save-GenAITask -Root $script:taskRoot -Task (New-GenAITaskRecord -Name 'gone' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00')
+            $script:genAIVerifyConfirmedTasks = @{ 'gone' = $true; 'other' = $true }
+            Mock Read-GenAIPrompt { 'y' }
+            Set-GenAITask -CommandInput 'rm gone'
+            $script:genAIVerifyConfirmedTasks.ContainsKey('gone') | Should -BeFalse
+            $script:genAIVerifyConfirmedTasks.ContainsKey('other') | Should -BeTrue
+        }
+    }
+    It '/task step add appends a pending step with the next dense index and audits step-added' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new st'
+            Set-GenAITask -CommandInput 'step add write the parser'
+            @($script:genAITaskActive.Steps).Count | Should -Be 1
+            $script:genAITaskActive.Steps[0].Index | Should -Be 0
+            $script:genAITaskActive.Steps[0].Status | Should -Be 'pending'
+            $script:genAITaskActive.Steps[0].Description | Should -Be 'write the parser'
+            Set-GenAITask -CommandInput 'step add write the tests'
+            @($script:genAITaskActive.Steps).Count | Should -Be 2
+            $script:genAITaskActive.Steps[1].Index | Should -Be 1
+            (Import-GenAITask -Name 'st' -Root $script:taskRoot).Steps.Count | Should -Be 2
+            $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'st')) 'task-audit.jsonl'
+            (Get-Content -LiteralPath $audit -Raw) | Should -Match 'step-added'
+        }
+    }
+    It '/task step rm removes the 1-based step, renumbers indexes densely (0..k-1), and audits step-removed' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new st'
+            Set-GenAITask -CommandInput 'step add one'
+            Set-GenAITask -CommandInput 'step add two'
+            Set-GenAITask -CommandInput 'step add three'
+            Mock Read-GenAIPrompt { 'y' }
+            Set-GenAITask -CommandInput 'step rm 2'
+            $steps = @($script:genAITaskActive.Steps)
+            $steps.Count | Should -Be 2
+            (($steps | ForEach-Object { [int]$_.Index }) -join ',') | Should -Be '0,1'
+            $steps[0].Description | Should -Be 'one'
+            $steps[1].Description | Should -Be 'three'
+            (Import-GenAITask -Name 'st' -Root $script:taskRoot).Steps.Count | Should -Be 2
+            $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'st')) 'task-audit.jsonl'
+            (Get-Content -LiteralPath $audit -Raw) | Should -Match 'step-removed'
+        }
+    }
+    It '/task step rm with an out-of-range number errors clearly and changes nothing' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new st'
+            Set-GenAITask -CommandInput 'step add one'
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'step rm 5'
+            ($script:shown -join "`n") | Should -Match 'No step 5'
+            @($script:genAITaskActive.Steps).Count | Should -Be 1
+        }
+    }
+    It '/task step skip|done|reset set the step status, audit step-edited, and confirm with the 1-based number + description' {
+        InModuleScope PowerGenAI {
+            $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }
+            Mock Read-GenAIPrompt { $script:pq.Dequeue() }
+            Set-GenAITask -CommandInput 'new st'
+            Set-GenAITask -CommandInput 'step add alpha'
+            Set-GenAITask -CommandInput 'step add beta'
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'step skip 1'
+            (@($script:genAITaskActive.Steps) | Where-Object { [int]$_.Index -eq 0 }).Status | Should -Be 'skipped'
+            Set-GenAITask -CommandInput 'step done 2'
+            (@($script:genAITaskActive.Steps) | Where-Object { [int]$_.Index -eq 1 }).Status | Should -Be 'done'
+            Set-GenAITask -CommandInput 'step reset 1'
+            (@($script:genAITaskActive.Steps) | Where-Object { [int]$_.Index -eq 0 }).Status | Should -Be 'pending'
+            ($script:shown -join "`n") | Should -Match 'Step 1'
+            ($script:shown -join "`n") | Should -Match 'alpha'
+            ($script:shown -join "`n") | Should -Match 'beta'
+            $audit = Join-Path (Join-Path $script:taskRoot (ConvertTo-GenAITaskSafeName -Name 'st')) 'task-audit.jsonl'
+            (Get-Content -LiteralPath $audit -Raw) | Should -Match 'step-edited'
+        }
+    }
+    It '/task step reset flips a failed step back to pending' {
+        InModuleScope PowerGenAI {
+            $script:genAITaskActive = @{
+                Name = 'rs'; Goal = 'g'; WorkingDir = $TestDrive; Status = 'active'; VerifyCommand = ''
+                Model = ''; Provider = ''; Role = ''; VerifyEnabled = $false; Created = '2026-06-30T09:00:00'; LastUsed = '2026-06-30T09:00:00'
+                Steps = @(@{ Index = 0; Description = 'boom'; Status = 'failed'; Result = 'x' })
+            }
+            Save-GenAITask -Root $script:taskRoot -Task $script:genAITaskActive
+            Set-GenAITask -CommandInput 'step reset 1'
+            (@($script:genAITaskActive.Steps) | Where-Object { [int]$_.Index -eq 0 }).Status | Should -Be 'pending'
+        }
+    }
+    It '/task step refuses on a terminal task' {
+        InModuleScope PowerGenAI {
+            $r = New-GenAITaskRecord -Name 'ab' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00'
+            $r.Status = 'abandoned'
+            Save-GenAITask -Root $script:taskRoot -Task $r
+            $script:genAITaskActive = Import-GenAITask -Name 'ab' -Root $script:taskRoot
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'step add nope'
+            ($script:shown -join "`n") | Should -Match "Task 'ab' is abandoned"
+            @($script:genAITaskActive.Steps).Count | Should -Be 0
+        }
+    }
+    It '/task edit and /task step with no active task report no active task' {
+        InModuleScope PowerGenAI {
+            $script:genAITaskActive = $null
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'edit goal x'
+            Set-GenAITask -CommandInput 'step add x'
+            ($script:shown -join "`n") | Should -Match 'No active task'
+        }
+    }
     It 'registers the /task command' {
         InModuleScope PowerGenAI { $script:GenAISlashCommands.ContainsKey('task') | Should -BeTrue }
     }

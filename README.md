@@ -232,6 +232,8 @@ footer collapse back to the classic single-row input.)
 | Command | What it does |
 |---|---|
 | `/task [list\|new\|show\|switch\|pause\|resume\|done\|abandon\|rm\|panel]` | Create and manage tasks (goal + working dir + steps + status; one active at a time); `panel` toggles the TUI task sidebar |
+| `/task edit [goal <text>\|verify <command>]` | Edit the active task's goal or verify command after creation (editing verify re-arms the typed `run` confirm) |
+| `/task step [add <desc>\|rm <n>\|skip <n>\|done <n>\|reset <n>]` | Add/remove/re-status the active task's steps (`<n>` is the 1-based step number) |
 | `/task plan` | Ask the model to decompose the active task's goal into an ordered step list you approve |
 | `/task run [all\|<n>]` | Apply the next actionable step — or autopilot through the steps — via the gated `/apply` pipeline |
 | `/task verify [enable\|disable]` | Run the task's human-authored verify command in isolation (opt-in, gated, off by default) |
@@ -375,6 +377,15 @@ is **active** at a time. The lifecycle:
 
 - **`/task new <name>`**, **`/task list`**, **`/task show`**, **`/task switch <name>`**,
   **`/task pause`/`resume`**, **`/task done`/`abandon`**, **`/task rm`** — create and manage tasks.
+  At startup, if an in-progress (non-terminal) task exists, PowerGenAI prints a one-line **resume
+  nudge** (`Task '<name>' (<done>/<total> done, <status>) - /task resume to continue.`) — purely
+  informational, it never auto-activates a task.
+- **`/task edit goal <text>`** / **`/task edit verify <command>`** — change the active task's goal or
+  verify command after creation. Editing the verify command **resets that task's typed `run` confirm**,
+  so the next `/task verify` re-confirms before it will execute anything.
+- **`/task step add <desc>`** / **`rm <n>`** / **`skip <n>`** / **`done <n>`** / **`reset <n>`** —
+  hand-edit the step list (`<n>` is the 1-based step number; `rm` renumbers the remaining steps, and
+  `reset` flips a `failed`/`skipped`/`done` step back to `pending`). Store-only — nothing is executed.
 - **`/task plan`** — the model decomposes the active task's goal (plus the repo tree) into an
   ordered step list you approve, regenerate, or cancel. It **generates the plan; it executes
   nothing**.
