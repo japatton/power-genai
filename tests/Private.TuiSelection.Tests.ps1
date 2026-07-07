@@ -57,8 +57,10 @@ Describe 'Add-GenAITuiLine' {
     It 'keeps a scrolled view stable and counts new lines (wrap-aware)' {
         InModuleScope PowerGenAI {
             $s = @{ Lines = [System.Collections.Generic.List[hashtable]]::new(); ScrollOffset = 4; NewWhileScrolled = 0; Width = 10; Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} } }
+            # The bump counts REAL wrapped rows at the content width. Get-GenAITuiContentWidth floors
+            # width at 20 (Max(20, Width)), so 25 x's hard-break into 2 rows (20 + 5), not 3; +2 -> 6.
             Add-GenAITuiLine -State $s -Text ('x' * 25) -Color 'Gray'
-            $s.ScrollOffset | Should -Be 7
+            $s.ScrollOffset | Should -Be 6
             $s.NewWhileScrolled | Should -Be 1
         }
     }

@@ -167,7 +167,7 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   redirected / no-RawUI / native-compile-fail host) resolves to Unsupported, which prints a guidance
   notice (`Show-GenAITuiUnavailableNotice`) and exits — use headless (`Start-GenAIChat -Prompt`) there.
   The screen interface has a persistent
-  header, owned 5000-line scrollback (PgUp/PgDn, Ctrl+Home/End, wheel), mouse drag-selection
+  header, owned 5000-line scrollback (word-boundary wrapped; PgUp/PgDn, Ctrl+Home/End, wheel), mouse drag-selection
   (Ctrl+C copies; Shift+drag = Windows Terminal native selection of visible text), pinned
   input row reusing `Step-GenAILineEditor` and `/copy`. A column-split **session sidebar**
   (`Format-GenAISessionSidebar` + `Get-GenAITuiSessionItems`; Ctrl+S focus, `/session panel` toggle;
