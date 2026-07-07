@@ -76,7 +76,22 @@ function Invoke-GenAIStreamCall {
         $respStream = $resp.GetResponseStream()
         $reader     = New-Object System.IO.StreamReader($respStream)
 
+        # Cooperative-cancellation probe, defined ONCE so the per-iteration check and the inner
+        # 100ms-slice check share identical abort mechanics (no divergent duplication). Returns $true
+        # when Esc was seen and it aborted the in-flight request; the caller sets $interrupted + breaks.
+        $tryStop = {
+            if ($ShouldStop -and (& $ShouldStop)) {
+                try { $req.Abort() } catch { Write-Verbose 'stream abort' }
+                return $true
+            }
+            return $false
+        }
+
         while ($true) {
+            # One probe per OUTER iteration bounds Esc latency to a single line even under gap-free
+            # sub-100ms flow (where Wait(100) returns immediately and the inner poll body never runs).
+            # Aborting here breaks before the next ReadLineAsync, so there is no faulted task to swallow.
+            if (& $tryStop) { $interrupted = $true; break }
             # Null-driven cooperative-cancellation read: no EndOfStream gate (EndOfStream is itself a
             # synchronous blocking read during a stall, which would park the thread past the ShouldStop
             # poll). ReadLineAsync yields the same line sequence as ReadLine and returns $null at true
@@ -86,11 +101,7 @@ function Invoke-GenAIStreamCall {
             # faults the parked read), swallow the faulted task, and break with the partial kept.
             $lineTask = $reader.ReadLineAsync()
             while (-not $lineTask.Wait(100)) {
-                if ($ShouldStop -and (& $ShouldStop)) {
-                    $interrupted = $true
-                    try { $req.Abort() } catch { Write-Verbose 'stream abort' }
-                    break
-                }
+                if (& $tryStop) { $interrupted = $true; break }
             }
             if ($interrupted) {
                 try { [void]$lineTask.Wait(100) } catch { Write-Verbose 'stream read faulted after abort' }

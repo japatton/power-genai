@@ -140,6 +140,11 @@ Typing **`/`** opens a live command dropdown, and typing **`@`** opens a file-pa
 select text and **Ctrl+C** to copy it (Shift+drag for the terminal's native selection);
 Ctrl+C with nothing selected clears the input line.
 
+Press **Esc** while a reply is **streaming** to stop it — the partial reply is kept (marked
+`[reply interrupted by user]`) and anything you typed while it streamed is preserved. The `esc stops`
+hint appears on the thinking line only while a turn is actually interruptible; buffered turns
+(`/stream` off, or the buffered fallback) cannot be interrupted.
+
 The input line is a rounded box that grows to wrap your text across up to five rows, and a
 footer strip beneath it shows the active session · model · git branch · task at a glance.
 Replies open with a `●` bullet, and while the model is thinking the status line shows live

@@ -34,17 +34,17 @@
 
     $spinner = $null
     if ($script:genAITuiActive -and $script:genAITuiState) {
-        $spinner = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4)))
+        $spinner = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4)))
     }
     $summary = $null
     try {
         $summary = Invoke-GenAIBuildCall -Messages $messages -Model (Get-GenAIFastModel) -Temperature 0.2 -MaxTokens 800
     } catch {
-        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))); $spinner = $null }
+        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4))); $spinner = $null }
         Write-Host ("`n• Compaction failed: " + $_.Exception.Message + ". History unchanged.`n") -ForegroundColor Red
         return
     } finally {
-        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))); $spinner = $null }
+        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4))); $spinner = $null }
     }
 
     if ([string]::IsNullOrWhiteSpace([string]$summary)) {

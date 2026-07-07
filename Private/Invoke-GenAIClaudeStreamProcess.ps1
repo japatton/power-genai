@@ -57,7 +57,22 @@ function Invoke-GenAIClaudeStreamProcess {
     $sessionId = $null; $usage = $null; $isError = $false
     $interrupted = $false
     try {
+        # Cooperative-cancellation probe, defined ONCE so the per-iteration check and the inner
+        # 100ms-slice check share identical abort mechanics (no divergent duplication). Returns $true
+        # when Esc was seen and it killed the child tree; the caller sets $interrupted + breaks.
+        $tryStop = {
+            if ($ShouldStop -and (& $ShouldStop)) {
+                try { $proc.Kill($true) } catch { Write-Verbose 'claude stream kill' }
+                return $true
+            }
+            return $false
+        }
+
         while ($true) {
+            # One probe per OUTER iteration bounds Esc latency to a single line even under gap-free
+            # sub-100ms flow (where Wait(100) returns immediately and the inner poll body never runs).
+            # Killing here breaks before the next ReadLineAsync, so there is no faulted task to swallow.
+            if (& $tryStop) { $interrupted = $true; break }
             # Null-driven cooperative-cancellation read: no EndOfStream gate (EndOfStream is itself a
             # synchronous blocking read during a stall, which would park the thread past the ShouldStop
             # poll). ReadLineAsync yields the same line sequence as ReadLine and returns $null at true
@@ -68,11 +83,7 @@ function Invoke-GenAIClaudeStreamProcess {
             # read, and break with the partial kept.
             $lineTask = $proc.StandardOutput.ReadLineAsync()
             while (-not $lineTask.Wait(100)) {
-                if ($ShouldStop -and (& $ShouldStop)) {
-                    $interrupted = $true
-                    try { $proc.Kill($true) } catch { Write-Verbose 'claude stream kill' }
-                    break
-                }
+                if (& $tryStop) { $interrupted = $true; break }
             }
             if ($interrupted) {
                 try { [void]$lineTask.Wait(100) } catch { Write-Verbose 'claude stream read faulted after kill' }

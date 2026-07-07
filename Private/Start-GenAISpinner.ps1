@@ -20,20 +20,25 @@ function Start-GenAISpinner {
     .PARAMETER MaxLen
         Max rendered width for the status text (truncated then padded to this width);
         floored at 11. Callers compute it from the chat-column width so the status never wraps.
+    .PARAMETER Hint
+        Optional trailing affordance appended as ' - <Hint>' after the elapsed seconds (e.g.
+        'esc stops'), still truncated-then-padded to -MaxLen. Default '' = no hint. Callers must pass a
+        hint ONLY when it is true (e.g. only when the turn is actually interruptible) so the UI never lies.
     .EXAMPLE
-        $job = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen 30
+        $job = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen 30 -Hint 'esc stops'
     .NOTES
         PowerShell 7.6+. Private (not exported). CI-untested (thread + console).
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Starts a background console-animation job; no system state is changed, so ShouldProcess does not apply.')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseUsingScopeModifierInNewRunspaces', '',
-        Justification = 'Row, Col, Frames, Verbs, StartTicks, and MaxLen are passed via -ArgumentList into the thread job param() block; $using: is not needed and would cause a runtime error.')]
+        Justification = 'Row, Col, Frames, Verbs, StartTicks, MaxLen, and Hint are passed via -ArgumentList into the thread job param() block; $using: is not needed and would cause a runtime error.')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][int]$Row,
         [Parameter(Mandatory = $true)][int]$Col,
-        [int]$MaxLen = 24
+        [int]$MaxLen = 24,
+        [string]$Hint = ''
     )
 
     if (-not (Get-GenAITerminalCapability).Anim) { return $null }
@@ -42,7 +47,7 @@ function Start-GenAISpinner {
     $verbs = @(Get-GenAIActivityVerbs)
     if ($MaxLen -lt 11) { $MaxLen = 11 }
     return Start-ThreadJob -ScriptBlock {
-        param($Row, $Col, $Frames, $Verbs, $StartTicks, $MaxLen)
+        param($Row, $Col, $Frames, $Verbs, $StartTicks, $MaxLen, $Hint)
         $e = [char]27
         $i = 0
         while ($true) {
@@ -52,13 +57,14 @@ function Start-GenAISpinner {
             # Inlines the Format-GenAIActivityStatus contract (thread jobs cannot call module functions).
             $verb = $Verbs[[int][Math]::Floor($sec / 4) % $Verbs.Count]
             $txt = ($f + ' ' + $verb + '... (' + $sec + 's)')
+            if (-not [string]::IsNullOrEmpty($Hint)) { $txt = $txt + ' - ' + $Hint }
             if ($txt.Length -gt $MaxLen) { $txt = $txt.Substring(0, $MaxLen) }
             $txt = $txt.PadRight($MaxLen)
             [Console]::Write("$e[?2026h$e[" + $Row + ';' + $Col + "H$e[96m" + $txt + "$e[0m$e[?2026l")
             $i++
             Start-Sleep -Milliseconds 80
         }
-    } -ArgumentList $Row, $Col, $frames, $verbs, ([DateTime]::UtcNow.Ticks), $MaxLen
+    } -ArgumentList $Row, $Col, $frames, $verbs, ([DateTime]::UtcNow.Ticks), $MaxLen, $Hint
 }
 
 function Stop-GenAISpinner {

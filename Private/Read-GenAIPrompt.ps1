@@ -27,7 +27,7 @@ function Read-GenAIPrompt {
 
     $state = $script:genAITuiState
     if ($script:genAITuiSpinnerJob) {
-        Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
+        Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4)))
         $script:genAITuiSpinnerJob = $null
     }
     $savedInput = $state.Input

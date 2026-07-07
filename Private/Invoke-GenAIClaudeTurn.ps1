@@ -13,16 +13,31 @@ function Invoke-GenAIClaudeTurn {
         commands. Usage maps into the OpenAI shape in $script:genAILastUsage.
     .PARAMETER UserInput
         The new user message.
+    .PARAMETER OnChunk
+        Optional per-text-delta callback; its presence selects the stream-json path over buffered json.
+    .PARAMETER ShouldStop
+        Optional cooperative-cancellation probe threaded into the stream path. When the killed child
+        returns Interrupted=$true, this turn bypasses BOTH the exit-code throw AND the stale-session
+        retry, keeps the partial FullText, and signals the interrupt as DATA via
+        $script:genAIStreamInterrupted (the same side channel Invoke-GenAIStreamCall uses) so
+        Invoke-GenAIChatTurn keeps the partial and skips the buffered fallback. Default $null =
+        today's behavior, byte-identical.
     .EXAMPLE
         $reply = Invoke-GenAIClaudeTurn -UserInput 'hello'
     .NOTES
         PowerShell 7.6+. Private (not exported). Buffered by default; pass -OnChunk to stream via claude -p --output-format stream-json.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'ShouldStop', Justification = 'ShouldStop IS used - threaded to Invoke-GenAIClaudeStreamProcess inside the $runProc scriptblock; the analyzer does not trace usage into that nested closure.')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$UserInput,
-        [scriptblock]$OnChunk
+        [scriptblock]$OnChunk,
+        [scriptblock]$ShouldStop = $null
     )
+
+    # Reset the interrupt side channel at turn start (mirrors Invoke-GenAIStreamCall) so a stale $true
+    # from a prior http turn cannot leak into a cli turn; set $true only on a cooperative interrupt.
+    $script:genAIStreamInterrupted = $false
 
     $outputArgs = if ($OnChunk) { @('--output-format', 'stream-json', '--verbose', '--include-partial-messages') } else { @('--output-format', 'json') }
     $baseArgs = @('-p') + $outputArgs + @('--tools', '', '--disallowedTools', 'mcp__*', '--safe-mode')
@@ -59,8 +74,8 @@ function Invoke-GenAIClaudeTurn {
     $runProc = {
         param($ArgList, $Stdin)
         if ($OnChunk) {
-            $sr = Invoke-GenAIClaudeStreamProcess -ArgumentList $ArgList -StdinText $Stdin -OnChunk $OnChunk
-            return @{ ExitCode = $sr.ExitCode; Result = [string]$sr.FullText; SessionId = $sr.SessionId; Usage = $sr.Usage; IsError = [bool]$sr.IsError }
+            $sr = Invoke-GenAIClaudeStreamProcess -ArgumentList $ArgList -StdinText $Stdin -OnChunk $OnChunk -ShouldStop $ShouldStop
+            return @{ ExitCode = $sr.ExitCode; Result = [string]$sr.FullText; SessionId = $sr.SessionId; Usage = $sr.Usage; IsError = [bool]$sr.IsError; Interrupted = [bool]$sr.Interrupted }
         }
         $r = Invoke-GenAIClaudeCliProcess -ArgumentList $ArgList -StdinText $Stdin
         $sid = $null; $resultText = ''; $usage = $null; $isErr = $false
@@ -78,13 +93,14 @@ function Invoke-GenAIClaudeTurn {
                 $usage = @{ prompt_tokens = $pt; completion_tokens = $ct; total_tokens = ($pt + $ct) }
             }
         }
-        return @{ ExitCode = $r.ExitCode; Result = $resultText; SessionId = $sid; Usage = $usage; IsError = $isErr }
+        return @{ ExitCode = $r.ExitCode; Result = $resultText; SessionId = $sid; Usage = $usage; IsError = $isErr; Interrupted = $false }
     }
 
     if ($script:genAIClaudeSessionId) {
         $res = & $runProc ($baseArgs + @('--resume', [string]$script:genAIClaudeSessionId)) $UserInput
-        if ($res.ExitCode -ne 0) {
-            # Stale/lost session: start fresh with the full transcript so no context is lost.
+        if ($res.ExitCode -ne 0 -and -not $res.Interrupted) {
+            # Stale/lost session: start fresh with the full transcript so no context is lost. An Esc
+            # interrupt is NOT a stale session (the child was killed on purpose) - it vetoes the retry.
             $script:genAIClaudeSessionId = $null
             $fa = & $buildFreshArgs $baseArgs
             try { $res = & $runProc $fa.Args (& $flattenHistory) }
@@ -96,6 +112,16 @@ function Invoke-GenAIClaudeTurn {
         finally { if ($fa.SysFile) { Remove-Item -Path $fa.SysFile -Force -ErrorAction SilentlyContinue } }
     }
 
+    if ($res.Interrupted) {
+        # Esc interrupt: the killed child's non-zero exit is expected and MUST NOT throw or retry.
+        # Signal the side channel (mirrors Invoke-GenAIStreamCall) so Invoke-GenAIChatTurn keeps the
+        # partial and skips the buffered fallback; settle any session id / usage the child emitted
+        # before the kill, then return the partial FullText in-band.
+        $script:genAIStreamInterrupted = $true
+        if ($res.SessionId) { $script:genAIClaudeSessionId = [string]$res.SessionId }
+        if ($res.Usage) { $script:genAILastUsage = $res.Usage }
+        return [string]$res.Result
+    }
     if ($res.ExitCode -ne 0) {
         $detail = if (-not [string]::IsNullOrWhiteSpace([string]$res.Result)) { [string]$res.Result } else { "exit $($res.ExitCode)" }
         throw "claude CLI failed: $detail"

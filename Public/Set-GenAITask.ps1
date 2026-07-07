@@ -423,17 +423,17 @@ function Invoke-GenAITaskPlan {
         $msgs = Build-GenAITaskPlanMessages -Goal ([string]$active.Goal) -RepoTree $treeStr -JsonMode $jsonMode -Feedback $feedback
         $spinner = $null
         $spinRow = 0
-        if ($script:genAITuiState) { $spinRow = Get-GenAITuiStatusRow -State $script:genAITuiState; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
+        if ($script:genAITuiState) { $spinRow = Get-GenAITuiStatusRow -State $script:genAITuiState; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4))) }
         $text = $null
         try {
             $text = Invoke-GenAIBuildCall -Messages $msgs -Model $model -Temperature 0.2 -MaxTokens 4000
         } catch {
-            if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
+            if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4))) }
             Write-GenAIOutput -Text ("`n• Plan generation failed: " + $_.Exception.Message + "`n") -Color 'Red'
             $retry = (Read-GenAIPrompt -Prompt 'Try again? (y/N)').Trim()
             if ($retry -match '^(y|yes)$') { $feedback = ''; continue } else { return }
         }
-        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
+        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4))) }
 
         $steps = @(ConvertFrom-GenAITaskPlanResponse -Text ([string]$text))
         if ($steps.Count -eq 0) {
@@ -517,7 +517,7 @@ function Invoke-GenAITaskStep {
     $instruction = $sb.ToString()
 
     $spinner = $null; $spinRow = 0
-    if ($script:genAITuiState) { $spinRow = Get-GenAITuiStatusRow -State $script:genAITuiState; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
+    if ($script:genAITuiState) { $spinRow = Get-GenAITuiStatusRow -State $script:genAITuiState; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4))) }
     $changes = $null
     try {
         $ctx = Get-GenAIApplyContext -WorkingDir $work -Instruction $instruction
@@ -525,12 +525,12 @@ function Invoke-GenAITaskStep {
         $resp = Invoke-GenAIBuildCall -Messages $messages -Model $model -Temperature 0.2 -MaxTokens 4000
         $changes = @(ConvertFrom-GenAIApplyResponse -Text ([string]$resp))
     } catch {
-        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
+        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4))) }
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = $_.Exception.Message }
         Write-GenAIOutput -Text ("`n• Step " + $stepNum + " generation failed: " + $_.Exception.Message + "  (marked failed; /task run to retry)`n") -Color 'Red'
         return 'failed'
     }
-    if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
+    if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4))) }
 
     if ($changes.Count -eq 0) {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = 'no changes produced' }

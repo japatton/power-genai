@@ -34,9 +34,12 @@ Legend: **[x]** PowerGenAI has it · **[~]** partial / different shape · **[ ]*
 - [x] **`!` shell prefix** — run native PowerShell inline (human-typed only).
 - [x] **`#` memory shortcut** — prefix a line with `#` to remember the rest as standing context.
   **Implemented 2026-06-18** (dispatcher in the TUI loop).
-- [ ] **Esc to interrupt** a running turn; **double-Esc** to edit/rewind the previous message.
-  *Deferred: interrupting a streaming turn needs an async/cancellation path the synchronous turn loop
-  doesn't have yet — a separate architecture change.*
+- [x] **Esc to interrupt** a **streaming** turn — cooperative, sentinel-based cancellation
+  (`Test-GenAITuiInterrupt` poll + `-ShouldStop` on both streaming transports + in-band flag
+  plumbing); the partial reply is kept with a `[reply interrupted by user]` history marker, type-ahead
+  survives, and the `esc stops` hint shows only when the turn is actually interruptible.
+  **Implemented 2026-07-07.** *(Buffered turns are not interruptible; **double-Esc** edit/rewind is
+  still deferred.)*
 - [ ] **Paste handling** — collapse large pastes; image paste/drag-drop. *(Images likely IL5: out of
   scope.)*
 
@@ -162,10 +165,11 @@ Gaps worth considering:
 
 ## Remaining (by rough priority)
 
-1. **Esc-to-interrupt a running turn** — needs an async/cancellation path (architecture work).
-2. **Working-tree checkpoint/rewind** — pair `/rewind` with a code-snapshot mechanism.
-3. **User-scriptable status line** — UI polish. *(Output styles / themes shipped 2026-06-18.)*
-4. **`@` content inclusion** — make `@path` optionally inline file contents (today it inserts a path).
+1. **Working-tree checkpoint/rewind** — pair `/rewind` with a code-snapshot mechanism.
+2. **User-scriptable status line** — UI polish. *(Output styles / themes shipped 2026-06-18.)*
+3. **`@` content inclusion** — make `@path` optionally inline file contents (today it inserts a path).
+4. **Double-Esc edit/rewind** and **buffered-turn interrupt** — the remaining slivers of the interrupt
+   story (streaming-turn Esc-interrupt shipped 2026-07-07).
 
 Everything involving external tool execution, MCP, subagents, hooks that run model output, or
 extended "thinking" is **out of scope by design** — the value is the *interaction* parity, not the

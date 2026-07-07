@@ -208,4 +208,55 @@ Describe 'Invoke-GenAIClaudeTurn' {
             Should -Invoke Invoke-GenAIClaudeCliProcess -ParameterFilter { $ArgumentList -contains 'json' }
         }
     }
+
+    # --- Esc interrupt (Task 3) ---------------------------------------------------------------
+    It 'a stream interrupt on a fresh turn returns the partial without throwing and signals the side channel' {
+        InModuleScope PowerGenAI {
+            $script:genAIClaudeSessionId = $null
+            $script:genAIChatHistory = @()
+            $script:genAIActiveModel = 'sonnet'
+            $script:genAIStreamInterrupted = $false
+            # Killed child exits non-zero but Interrupted=$true must bypass the exit-code throw.
+            Mock Invoke-GenAIClaudeStreamProcess {
+                & $OnChunk 'partial'
+                @{ ExitCode = 1; FullText = 'partial'; SessionId = $null; Usage = $null; IsError = $false; Interrupted = $true }
+            }
+            # A direct call (not wrapped): a throw here would fail the test - so this also proves the
+            # killed child's non-zero exit does NOT surface as the exit-code throw.
+            $r = Invoke-GenAIClaudeTurn -UserInput 'q' -OnChunk { param($t) }
+            $r | Should -Be 'partial'
+            $script:genAIStreamInterrupted | Should -BeTrue
+        }
+    }
+    It 'an interrupted resume stream does NOT trigger the stale-session retry' {
+        InModuleScope PowerGenAI {
+            $script:genAIClaudeSessionId = 'sess-x'
+            $script:genAIChatHistory = @(@{ role = 'user'; content = 'old' }, @{ role = 'assistant'; content = 'a' })
+            $script:genAIActiveModel = 'sonnet'
+            $script:genAIStreamInterrupted = $false
+            $script:n = 0
+            # ExitCode=1 would normally reset the session and retry fresh; Interrupted=$true must veto that.
+            Mock Invoke-GenAIClaudeStreamProcess {
+                $script:n++
+                @{ ExitCode = 1; FullText = 'part'; SessionId = $null; Usage = $null; IsError = $false; Interrupted = $true }
+            }
+            $r = Invoke-GenAIClaudeTurn -UserInput 'q' -OnChunk { param($t) }
+            $r | Should -Be 'part'
+            $script:n | Should -Be 1                       # retry bypassed
+            $script:genAIStreamInterrupted | Should -BeTrue
+        }
+    }
+    It 'a NON-interrupt non-zero stream exit still throws (interrupt guard is scoped to Interrupted only)' {
+        InModuleScope PowerGenAI {
+            $script:genAIClaudeSessionId = $null
+            $script:genAIChatHistory = @()
+            $script:genAIActiveModel = 'sonnet'
+            $script:genAIStreamInterrupted = $false
+            Mock Invoke-GenAIClaudeStreamProcess {
+                @{ ExitCode = 2; FullText = ''; SessionId = $null; Usage = $null; IsError = $false; Interrupted = $false }
+            }
+            { Invoke-GenAIClaudeTurn -UserInput 'q' -OnChunk { param($t) } } | Should -Throw '*failed: exit 2*'
+            $script:genAIStreamInterrupted | Should -BeFalse
+        }
+    }
 }
