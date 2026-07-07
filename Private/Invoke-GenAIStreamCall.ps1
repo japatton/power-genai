@@ -41,6 +41,12 @@ function Invoke-GenAIStreamCall {
         [scriptblock]$ShouldStop = $null
     )
 
+    # Interrupt is DATA, not an exception: reset the side channel FIRST (mirrors $script:genAILastUsage)
+    # so no throw path - provider resolve, request write, or stream - can precede the reset and leak a
+    # stale $true from a prior turn; it is set $true only on a cooperative ShouldStop abort.
+    $script:genAIStreamInterrupted = $false
+    $interrupted = $false
+
     $provReq = Get-GenAIProviderRequest -Endpoint $Endpoint
 
     # Copy the body and enable streaming without mutating the caller's hashtable.
@@ -63,11 +69,6 @@ function Invoke-GenAIStreamCall {
     $reqStream = $req.GetRequestStream()
     try { $reqStream.Write($bytes, 0, $bytes.Length) } finally { $reqStream.Dispose() }
 
-    # Interrupt is DATA, not an exception: reset the side channel each call (mirrors $script:genAILastUsage)
-    # so a stale value from a prior turn cannot leak; it is set $true only on a cooperative ShouldStop abort.
-    $script:genAIStreamInterrupted = $false
-    $interrupted = $false
-
     $sb = New-Object System.Text.StringBuilder
     $resp = $null; $respStream = $null; $reader = $null
     try {
@@ -75,11 +76,14 @@ function Invoke-GenAIStreamCall {
         $respStream = $resp.GetResponseStream()
         $reader     = New-Object System.IO.StreamReader($respStream)
 
-        while (-not $reader.EndOfStream) {
-            # Cooperative-cancellation read: with -ShouldStop null this waits for the line exactly like
-            # the old ReadLine() (byte-identical, one task per line); with a probe supplied it polls in
-            # 100ms slices so Esc is noticed mid-stream. To stop, abort the request (which faults the
-            # parked read), swallow the faulted task, and break with the partial kept.
+        while ($true) {
+            # Null-driven cooperative-cancellation read: no EndOfStream gate (EndOfStream is itself a
+            # synchronous blocking read during a stall, which would park the thread past the ShouldStop
+            # poll). ReadLineAsync yields the same line sequence as ReadLine and returns $null at true
+            # EOF - that null break is the loop's EOF exit. With -ShouldStop null each Wait(100) slice
+            # just blocks until the line arrives (byte-identical, one task per line); with a probe
+            # supplied Esc is noticed within ~100ms even mid-stall. To stop, abort the request (which
+            # faults the parked read), swallow the faulted task, and break with the partial kept.
             $lineTask = $reader.ReadLineAsync()
             while (-not $lineTask.Wait(100)) {
                 if ($ShouldStop -and (& $ShouldStop)) {
@@ -92,7 +96,9 @@ function Invoke-GenAIStreamCall {
                 try { [void]$lineTask.Wait(100) } catch { Write-Verbose 'stream read faulted after abort' }
                 break
             }
-            $line  = $lineTask.Result
+            $line = $lineTask.Result
+            # True EOF only: empty SSE separator lines are real lines and must keep looping.
+            if ($null -eq $line) { break }
             $chunk = ConvertFrom-GenAIStreamChunk -Line $line
             if ($null -ne $chunk.Usage) { $script:genAILastUsage = $chunk.Usage }
             if ($chunk.Done) { break }

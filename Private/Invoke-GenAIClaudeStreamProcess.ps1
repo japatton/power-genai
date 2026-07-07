@@ -57,11 +57,15 @@ function Invoke-GenAIClaudeStreamProcess {
     $sessionId = $null; $usage = $null; $isError = $false
     $interrupted = $false
     try {
-        while (-not $proc.StandardOutput.EndOfStream) {
-            # Cooperative-cancellation read: with -ShouldStop null this waits for the line exactly like
-            # the old ReadLine() (byte-identical, one task per line); with a probe supplied it polls in
-            # 100ms slices. To stop, kill the child process tree (which ends the stdout stream), swallow
-            # the faulted read, and break with the partial kept.
+        while ($true) {
+            # Null-driven cooperative-cancellation read: no EndOfStream gate (EndOfStream is itself a
+            # synchronous blocking read during a stall, which would park the thread past the ShouldStop
+            # poll). ReadLineAsync yields the same line sequence as ReadLine and returns $null at true
+            # EOF (child exited, stdout closed) - that null break is the loop's EOF exit. With
+            # -ShouldStop null each Wait(100) slice just blocks until the line arrives (byte-identical,
+            # one task per line); with a probe supplied Esc is noticed within ~100ms even mid-stall. To
+            # stop, kill the child process tree (which ends the stdout stream), swallow the faulted
+            # read, and break with the partial kept.
             $lineTask = $proc.StandardOutput.ReadLineAsync()
             while (-not $lineTask.Wait(100)) {
                 if ($ShouldStop -and (& $ShouldStop)) {
@@ -75,6 +79,8 @@ function Invoke-GenAIClaudeStreamProcess {
                 break
             }
             $line = $lineTask.Result
+            # True EOF only ($null): empty lines are real lines and must keep looping.
+            if ($null -eq $line) { break }
             $p = ConvertFrom-GenAIClaudeStreamLine -Line $line
             if ($p.Text) {
                 [void]$full.Append($p.Text)
