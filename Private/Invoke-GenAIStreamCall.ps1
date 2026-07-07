@@ -32,6 +32,7 @@ function Invoke-GenAIStreamCall {
     .NOTES
         PowerShell 7.6+. Private (not exported). IL5: internal gateway only, same as Invoke-GenAIRestCall.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'ShouldStop', Justification = 'ShouldStop IS used - probed inside the $tryStop scriptblock shared by the outer per-line check and the inner 100ms poll; the analyzer does not trace usage into that nested closure.')]
     [CmdletBinding()]
     param(
         [string]$Endpoint = 'chat/completions',

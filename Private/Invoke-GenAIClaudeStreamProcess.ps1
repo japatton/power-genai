@@ -28,6 +28,7 @@ function Invoke-GenAIClaudeStreamProcess {
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingEmptyCatchBlock', '',
         Justification = 'The empty catch swallows a timeout exception from errTask.Wait(2000) - draining stderr is advisory; any failure here must not mask the real process result.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'ShouldStop', Justification = 'ShouldStop IS used - probed inside the $tryStop scriptblock shared by the outer per-line check and the inner 100ms poll; the analyzer does not trace usage into that nested closure.')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][AllowEmptyString()][string[]]$ArgumentList,
