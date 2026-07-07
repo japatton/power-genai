@@ -1,4 +1,23 @@
 # Private/Get-GenAITuiBottomLayout.ps1
+function Get-GenAITuiPromptLabel {
+    <# .SYNOPSIS Compose the input prompt label (default '> ', Width-10 ellipsis truncation, vim badge).
+       .DESCRIPTION Pure. The ONE shared composer used by both Get-GenAITuiFrame and
+       Get-GenAITuiBottomLayout so the label they wrap is byte-identical and the interior-row counts
+       can never disagree. Order matches the frame's historical code exactly: read State.InputPrompt
+       (default '> '), truncate to Width-10 with a '...' suffix, THEN prepend the '[N] '/'[V] ' vim
+       prefix from State.Input.VimMode. .NOTES PowerShell 7.6+. Private (not exported). Pure. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][hashtable]$State, [Parameter(Mandatory = $true)][int]$Width)
+    $promptLabel = [string]$State.InputPrompt
+    if ([string]::IsNullOrEmpty($promptLabel)) { $promptLabel = '> ' }
+    $maxLabel = $Width - 10
+    if ($promptLabel.Length -gt $maxLabel) { $promptLabel = $promptLabel.Substring(0, $maxLabel - 3) + '...' }
+    $vimMode = [string]$State.Input.VimMode
+    if ($vimMode -eq 'Normal') { $promptLabel = '[N] ' + $promptLabel }
+    elseif ($vimMode -eq 'Visual') { $promptLabel = '[V] ' + $promptLabel }
+    return $promptLabel
+}
+
 function Get-GenAITuiInputLayout {
     <# .SYNOPSIS Character-wrap the input (prompt + buffer) into 1..5 shown rows with cursor mapping.
        .DESCRIPTION Pure. innerW = Width - 4 (the box interior). The cursor may sit one past the end
@@ -47,11 +66,7 @@ function Get-GenAITuiBottomLayout {
     }
     $interior = 1
     if (-not ($State.ReverseSearch -and $State.ReverseSearch.Active)) {
-        $promptLabel = [string]$State.InputPrompt
-        if ([string]::IsNullOrEmpty($promptLabel)) { $promptLabel = '> ' }
-        $vimMode = [string]$State.Input.VimMode
-        if ($vimMode -eq 'Normal') { $promptLabel = '[N] ' + $promptLabel }
-        elseif ($vimMode -eq 'Visual') { $promptLabel = '[V] ' + $promptLabel }
+        $promptLabel = Get-GenAITuiPromptLabel -State $State -Width $W
         $il = Get-GenAITuiInputLayout -Prompt $promptLabel -Buffer ([string]$State.Input.Buffer) -Cursor ([int]$State.Input.Cursor) -Width $W
         $interior = @($il.Rows).Count
     }

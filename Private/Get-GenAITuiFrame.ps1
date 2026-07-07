@@ -139,13 +139,9 @@ function Get-GenAITuiFrame {
     $rows.Add((& $colorRow (& $padRow ('  ' + $scrollTxt + $newTxt + $extra)) 'status'))
 
     # --- Input area ---
-    $promptLabel = [string]$State.InputPrompt
-    if ([string]::IsNullOrEmpty($promptLabel)) { $promptLabel = '> ' }
-    $maxLabel = $W - 10
-    if ($promptLabel.Length -gt $maxLabel) { $promptLabel = $promptLabel.Substring(0, $maxLabel - 3) + '...' }
-    $vimMode = [string]$State.Input.VimMode
-    if ($vimMode -eq 'Normal') { $promptLabel = '[N] ' + $promptLabel }
-    elseif ($vimMode -eq 'Visual') { $promptLabel = '[V] ' + $promptLabel }
+    # The prompt label comes from the ONE shared composer (Get-GenAITuiPromptLabel) - the same call
+    # Get-GenAITuiBottomLayout makes - so the wrapped-row geometry here can never disagree with the
+    # layout's InteriorRows. Composed lazily: reverse-search paths never use it.
 
     $cursorRow = $H          # default: classic input row at the bottom
     $cursorCol = 1
@@ -160,6 +156,7 @@ function Get-GenAITuiFrame {
             $rows.Add((& $colorRow (& $padRow $rsText) 'Yellow'))
             return @{ Rows = $rows.ToArray(); CursorCol = [Math]::Min($W, $rsLabel.Length + 1); CursorRow = $H }
         }
+        $promptLabel = Get-GenAITuiPromptLabel -State $State -Width $W
         $buf = [string]$State.Input.Buffer
         $cur = [int]$State.Input.Cursor
         $avail = $W - $promptLabel.Length
@@ -186,6 +183,7 @@ function Get-GenAITuiFrame {
             $cursorRow = [int]$bottom.BoxTopIdx + 1
             $cursorCol = [Math]::Min($W - 2, $rsLabel.Length + 3)
         } else {
+            $promptLabel = Get-GenAITuiPromptLabel -State $State -Width $W
             $il = Get-GenAITuiInputLayout -Prompt $promptLabel -Buffer ([string]$State.Input.Buffer) -Cursor ([int]$State.Input.Cursor) -Width $W
             foreach ($ir in @($il.Rows)) {
                 $rows.Add((& $colorRow ([string][char]0x2502 + ' ' + ([string]$ir).PadRight($innerW) + ' ' + [string][char]0x2502) 'input'))

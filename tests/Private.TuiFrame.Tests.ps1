@@ -431,6 +431,28 @@ Describe 'Get-GenAITuiFrame bottom section (layout-driven box + footer)' {
         }
     }
 
+    It 'keeps Height rows and renders exactly the layout InteriorRows for an over-long modal prompt (boxed, W=60 and W=80)' {
+        InModuleScope PowerGenAI {
+            foreach ($w in 60, 80) {
+                $script:bx.Width = $w; $script:bx.Height = 30
+                $script:bx.InputPrompt = ('p' * 90) + ': '     # 92 chars > W-10 at both widths
+                $b = Get-GenAITuiBottomLayout -State $script:bx
+                $f = Get-GenAITuiFrame -State $script:bx
+                $esc = [char]27
+                $plainRows = @($f.Rows | ForEach-Object { $_ -replace "$esc\[[0-9;]*m", '' })
+                $f.Rows.Count | Should -Be 30
+                # locate the rounded box borders and count the interior rows actually rendered
+                $topIdx = -1; $botIdx = -1
+                for ($i = 0; $i -lt $plainRows.Count; $i++) {
+                    if ($plainRows[$i].StartsWith([string][char]0x256D)) { $topIdx = $i }
+                    if ($plainRows[$i].StartsWith([string][char]0x2570)) { $botIdx = $i }
+                }
+                $topIdx | Should -Be ($b.BoxTopIdx - 1)                # box drawn exactly where the layout says
+                ($botIdx - $topIdx - 1) | Should -Be $b.InteriorRows   # rendered interior == layout interior
+            }
+        }
+    }
+
     It 'tolerates absent FooterData (footer renders from empty strings)' {
         InModuleScope PowerGenAI {
             $script:bx.Remove('FooterData')

@@ -40,6 +40,30 @@ Describe 'Get-GenAITuiInputLayout' {
         }
     }
 }
+Describe 'Get-GenAITuiPromptLabel' {
+    It 'defaults to "> " and adds no prefix in Insert mode' {
+        InModuleScope PowerGenAI {
+            $s = @{ Input = @{ Buffer = ''; Cursor = 0; VimMode = 'Insert' } }
+            Get-GenAITuiPromptLabel -State $s -Width 40 | Should -Be '> '
+        }
+    }
+    It 'truncates an over-long prompt to Width-10 with an ellipsis suffix, THEN prefixes the vim badge' {
+        InModuleScope PowerGenAI {
+            # truncate-then-prefix must match the frame's historical order exactly:
+            # maxLabel = 40-10 = 30 -> Substring(0,27) + '...' -> then '[N] ' on top (final length 34).
+            $s = @{ InputPrompt = ('q' * 60) + ': '; Input = @{ Buffer = ''; Cursor = 0; VimMode = 'Normal' } }
+            $l = Get-GenAITuiPromptLabel -State $s -Width 40
+            $l | Should -Be ('[N] ' + ('q' * 27) + '...')
+            $l.Length | Should -Be 34
+        }
+    }
+    It 'prefixes [V] in Visual mode without truncating a short prompt' {
+        InModuleScope PowerGenAI {
+            $s = @{ InputPrompt = 'Name: '; Input = @{ Buffer = ''; Cursor = 0; VimMode = 'Visual' } }
+            Get-GenAITuiPromptLabel -State $s -Width 40 | Should -Be '[V] Name: '
+        }
+    }
+}
 Describe 'Get-GenAITuiBottomLayout' {
     It 'degrades to the classic layout on small terminals' {
         InModuleScope PowerGenAI {
