@@ -5,12 +5,13 @@ function Invoke-GenAITuiRender {
     .DESCRIPTION
         Thin writer over the pure pipeline: diffs against the previously rendered rows
         (Get-GenAITuiRowDiff), repositions and rewrites only changed rows inside an
-        ESC[?2026h/l synchronized-output bracket, then parks the visible cursor at the input
-        row's CursorCol. Returns the rows it rendered (the caller keeps them as 'previous').
+        ESC[?2026h/l synchronized-output bracket, then parks the visible cursor at the frame's
+        CursorRow/CursorCol (CursorRow falls back to the last row when absent, for back-compat).
+        Returns the rows it rendered (the caller keeps them as 'previous').
     .PARAMETER PreviousRows
         The last rendered frame rows (empty array forces a full repaint).
     .PARAMETER Frame
-        @{ Rows; CursorCol } from Get-GenAITuiFrame.
+        @{ Rows; CursorCol; CursorRow } from Get-GenAITuiFrame.
     .EXAMPLE
         $prev = Invoke-GenAITuiRender -PreviousRows $prev -Frame (Get-GenAITuiFrame -State $state)
     .NOTES
@@ -30,7 +31,8 @@ function Invoke-GenAITuiRender {
         [void]$sb.Append("$e[" + ([int]$d.Row + 1) + ";1H")
         [void]$sb.Append($d.Text)
     }
-    [void]$sb.Append("$e[" + $Frame.Rows.Count + ";" + [int]$Frame.CursorCol + "H$e[?25h$e[?2026l")
+    $curRow = if ($Frame.ContainsKey('CursorRow') -and [int]$Frame.CursorRow -ge 1) { [int]$Frame.CursorRow } else { $Frame.Rows.Count }
+    [void]$sb.Append("$e[" + $curRow + ";" + [int]$Frame.CursorCol + "H$e[?25h$e[?2026l")
     [Console]::Write($sb.ToString())
     return $Frame.Rows
 }

@@ -335,6 +335,130 @@ Describe 'Get-GenAITuiFrame session sidebar' {
     }
 }
 
+Describe 'Get-GenAITuiFrame bottom section (layout-driven box + footer)' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:bx = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new()
+                ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false; VimMode = 'Insert' }
+                Width = 90; Height = 30
+                NewWhileScrolled = 0; Status = ''; InputPrompt = '> '
+                Autocomplete = @{ Visible = $false; Candidates = @(); Selected = 0 }
+                ReverseSearch = @{ Active = $false; Query = ''; Index = -1; Match = '' }
+                FooterData = @{ Session = 'mysess'; Model = 'gpt'; Provider = 'stark'; GitSpan = ''; TaskDone = 0; TaskTotal = 0 }
+                Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0 }
+            }
+        }
+    }
+
+    It 'draws a rounded input box + footer strip and reports CursorRow (boxed)' {
+        InModuleScope PowerGenAI {
+            $b = Get-GenAITuiBottomLayout -State $script:bx
+            $f = Get-GenAITuiFrame -State $script:bx
+            $esc = [char]27
+            $strip = { param($s) $s -replace "$esc\[[0-9;]*m", '' }
+            $f.Rows.Count | Should -Be 30
+            # box top border carries the rounded top corners
+            $top = & $strip $f.Rows[$b.BoxTopIdx - 1]
+            $top | Should -Match ([char]0x256D)   # rounded top-left
+            $top | Should -Match ([char]0x256E)   # rounded top-right
+            # box bottom border carries the rounded bottom corners
+            $bot = & $strip $f.Rows[$b.FooterRowIdx - 2]
+            $bot | Should -Match ([char]0x2570)   # rounded bottom-left
+            $bot | Should -Match ([char]0x256F)   # rounded bottom-right
+            # footer strip on the last row shows the session name
+            (& $strip $f.Rows[$b.FooterRowIdx - 1]) | Should -Match 'mysess'
+            # empty buffer -> cursor parks on the first interior row
+            $f.CursorRow | Should -Be ($b.BoxTopIdx + 1)
+        }
+    }
+
+    It 'keeps exactly Height rows, each padded to Width, in boxed mode' {
+        InModuleScope PowerGenAI {
+            $f = Get-GenAITuiFrame -State $script:bx
+            $esc = [char]27
+            $f.Rows.Count | Should -Be 30
+            foreach ($r in $f.Rows) { ($r -replace "$esc\[[0-9;]*m", '').Length | Should -Be 90 }
+        }
+    }
+
+    It 'grows the box to multiple interior rows for wrapped input and keeps the row count' {
+        InModuleScope PowerGenAI {
+            $script:bx.Input.Buffer = ('y' * 200); $script:bx.Input.Cursor = 200
+            $b = Get-GenAITuiBottomLayout -State $script:bx
+            $b.InteriorRows | Should -Be 3
+            $f = Get-GenAITuiFrame -State $script:bx
+            $f.Rows.Count | Should -Be 30
+            # cursor tracks onto the last interior row (tail-preferred window)
+            $f.CursorRow | Should -Be ($b.BoxTopIdx + 1 + 2)
+        }
+    }
+
+    It 'renders reverse-search inside the box and stays Height rows (boxed)' {
+        InModuleScope PowerGenAI {
+            $script:bx.ReverseSearch = @{ Active = $true; Query = 'gi'; Index = 2; Match = 'git commit' }
+            $b = Get-GenAITuiBottomLayout -State $script:bx
+            $b.InteriorRows | Should -Be 1
+            $f = Get-GenAITuiFrame -State $script:bx
+            $esc = [char]27
+            $f.Rows.Count | Should -Be 30
+            $inner = ($f.Rows[$b.BoxTopIdx] -replace "$esc\[[0-9;]*m", '')
+            $inner | Should -Match 'reverse-i-search'
+            $inner | Should -Match 'git commit'
+            $f.CursorRow | Should -Be ($b.BoxTopIdx + 1)
+        }
+    }
+
+    It 'overlays the autocomplete popup above the box, leaving the box + footer intact (boxed)' {
+        InModuleScope PowerGenAI {
+            $meta = @{
+                model  = @{ Description = 'Switch the active model'; Type = 'Action' }
+                models = @{ Description = 'List models';            Type = 'Action' }
+            }
+            $script:bx.Input.Buffer = '/mo'; $script:bx.Input.Cursor = 3
+            $script:bx.Autocomplete = Get-GenAITuiAutocomplete -Buffer '/mo' -CommandMeta $meta
+            $b = Get-GenAITuiBottomLayout -State $script:bx
+            $f = Get-GenAITuiFrame -State $script:bx
+            $esc = [char]27
+            $strip = { param($s) $s -replace "$esc\[[0-9;]*m", '' }
+            $f.Rows.Count | Should -Be 30
+            ($f.Rows -join "`n") | Should -Match '/model'
+            # box top + footer sit below the popup anchor and remain intact
+            (& $strip $f.Rows[$b.BoxTopIdx - 1]) | Should -Match ([char]0x256D)
+            (& $strip $f.Rows[$b.FooterRowIdx - 1]) | Should -Match 'mysess'
+        }
+    }
+
+    It 'tolerates absent FooterData (footer renders from empty strings)' {
+        InModuleScope PowerGenAI {
+            $script:bx.Remove('FooterData')
+            $f = Get-GenAITuiFrame -State $script:bx
+            $f.Rows.Count | Should -Be 30
+            $esc = [char]27
+            foreach ($r in $f.Rows) { ($r -replace "$esc\[[0-9;]*m", '').Length | Should -Be 90 }
+        }
+    }
+
+    It 'degrades to the classic single-row input (no box) with CursorRow = H when unboxed' {
+        InModuleScope PowerGenAI {
+            $script:bx.Width = 60; $script:bx.Height = 12
+            $script:bx.Input.Buffer = 'hi'; $script:bx.Input.Cursor = 2
+            $f = Get-GenAITuiFrame -State $script:bx
+            $esc = [char]27
+            $joined = ($f.Rows -join "`n") -replace "$esc\[[0-9;]*m", ''
+            $f.Rows.Count | Should -Be 12
+            $joined | Should -Not -Match ([char]0x256D)   # no rounded box top corner
+            $joined | Should -Not -Match ([char]0x2570)   # no rounded box bottom corner
+            # status on H-1 (0-based 10), input on H (0-based 11) - today's shape
+            ($f.Rows[10] -replace "$esc\[[0-9;]*m", '') | Should -Match 'LIVE'
+            ($f.Rows[11] -replace "$esc\[[0-9;]*m", '') | Should -Match '> hi'
+            $f.CursorRow | Should -Be 12
+        }
+    }
+}
+
 Describe 'Get-GenAITuiFrame battery span' {
     BeforeEach {
         InModuleScope PowerGenAI {
