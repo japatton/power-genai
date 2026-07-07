@@ -108,7 +108,10 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `active` at a time:** any activation — `/task new`, `/task switch` to a non-terminal task, or `/task
   resume` — makes that task the sole `active` one and auto-pauses any other active task (audited
   `auto-paused`, via the `Suspend-GenAIOtherActiveTask` helper called by `Switch-GenAITaskTo`/`resume`);
-  switching to a `done`/`abandoned` task only selects it for viewing and leaves the active task alone.
+  switching to a `done`/`abandoned` task only selects it for viewing and leaves the active task alone;
+  **terminal (done/abandoned) tasks are view-only until `/task resume`** — `run`/`plan`/`pause`/`verify run`
+  refuse on them (with a reopen hint) and `switch` marks the selection `(view-only)`; activations surface
+  the auto-paused task by name (`(auto-paused '<name>')`).
   `/task plan` asks the model (via the provider choke point) to decompose the active task's goal (+
   repo tree) into an ordered step list you approve/regenerate/cancel, written to the task's `Steps` —
   **generates plan text, executes nothing** (orchestrator **sub-project 2**).
@@ -120,7 +123,7 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   **sub-project 3**).
   `/task verify` (sub-project 4, **approved auto-verify**) RUNS the human-fixed `VerifyCommand` in an
   isolated child pwsh — the first executing capability — behind three gates (`$POWERGENAI_ENABLE_VERIFY`
-  off-by-default + per-task `VerifyEnabled` via `/task verify enable` + a per-session typed `run`
+  off-by-default + per-task `VerifyEnabled` via `/task verify enable` + a per-task typed `run`
   confirm), fully audited; on failure it drives a capped (default 3, `$POWERGENAI_VERIFY_MAX_ROUNDS`)
   gated auto-iterate loop (AI drafts a code fix from the redacted failure output → your `y` →
   re-verify). `/task run` runs verify automatically after a step apply when enabled. The AI never

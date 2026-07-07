@@ -10,7 +10,7 @@ Describe 'Invoke-GenAITaskVerify' {
             Mock Write-Host { }
             $script:genAIActiveModel = 'test-model'
             $script:genAITuiState = $null
-            $script:genAIVerifyConfirmed = $true            # skip the session confirm unless a test overrides
+            $script:genAIVerifyConfirmedTasks = @{ 'v1' = $true }   # per-task confirm: pre-confirm v1 unless a test overrides
             $script:savedFlag = $env:POWERGENAI_ENABLE_VERIFY
             $script:savedMax = $env:POWERGENAI_VERIFY_MAX_ROUNDS
             $env:POWERGENAI_ENABLE_VERIFY = '1'
@@ -82,12 +82,50 @@ Describe 'Invoke-GenAITaskVerify' {
             Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
         }
     }
-    It 'does not run when the session confirm is declined' {
+    It 'does not run when the typed confirm is declined' {
         InModuleScope PowerGenAI {
-            $script:genAIVerifyConfirmed = $false
+            $script:genAIVerifyConfirmedTasks = @{}   # v1 not yet confirmed -> the prompt fires
             Mock Read-GenAIPrompt { 'no' }
             Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
             Invoke-GenAITaskVerify | Should -Be 'declined'
+            Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
+        }
+    }
+    It 'the typed verify confirm applies per task, not per session (A6c)' {
+        InModuleScope PowerGenAI {
+            $script:genAIVerifyConfirmedTasks = @{}   # start with no task confirmed
+            $rec2 = New-GenAITaskRecord -Name 'v2' -Goal 'g2' -WorkingDir $TestDrive -VerifyCommand './build.ps1 -Task Test' -VerifyEnabled $true -Now '2026-07-02T10:00:00'
+            $rec2.Status = 'active'
+            $rec2.Steps = @(@{ Index = 0; Description = 'first'; Status = 'done'; Result = '' })
+            Save-GenAITask -Root $script:taskRoot -Task $rec2
+
+            Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = 'ok'; TimedOut = $false } }
+            $script:confirmPrompts = 0
+            Mock Read-GenAIPrompt { $script:confirmPrompts++; 'run' }
+
+            # Task A (v1) confirms once
+            $script:genAITaskActive = Import-GenAITask -Name 'v1' -Root $script:taskRoot
+            Invoke-GenAITaskVerify | Should -Be 'pass'
+            $script:confirmPrompts | Should -Be 1
+
+            # Task B (v2) must STILL prompt - the confirm is per-task, not per-session
+            $script:genAITaskActive = Import-GenAITask -Name 'v2' -Root $script:taskRoot
+            Invoke-GenAITaskVerify | Should -Be 'pass'
+            $script:confirmPrompts | Should -Be 2
+
+            # Re-running task A does NOT re-prompt (already confirmed)
+            $script:genAITaskActive = Import-GenAITask -Name 'v1' -Root $script:taskRoot
+            Invoke-GenAITaskVerify | Should -Be 'pass'
+            $script:confirmPrompts | Should -Be 2
+        }
+    }
+    It '/task verify run refuses on a terminal (abandoned) task (A3)' {
+        InModuleScope PowerGenAI {
+            $t = Import-GenAITask -Name 'v1' -Root $script:taskRoot
+            $t.Status = 'abandoned'
+            $script:genAITaskActive = $t
+            Mock Invoke-GenAIVerifyCommand { @{ Passed = $true; ExitCode = 0; Output = ''; TimedOut = $false } }
+            Invoke-GenAITaskVerify | Should -Be 'blocked'
             Should -Invoke Invoke-GenAIVerifyCommand -Times 0 -Exactly
         }
     }

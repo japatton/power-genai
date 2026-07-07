@@ -305,6 +305,86 @@ Describe 'Set-GenAITask (/task)' {
             $script:genAITuiState.SidebarMode | Should -Be 'task'
         }
     }
+    It '/task run refuses on a done task with the reopen hint (A3)' {
+        InModuleScope PowerGenAI {
+            $script:genAITaskActive = @{ Name = 'dn'; Status = 'done'; Goal = 'g'; WorkingDir = $TestDrive; Steps = @(@{ Index = 0; Description = 's'; Status = 'pending' }) }
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Mock Invoke-GenAITaskStep { 'none' }
+            Mock Invoke-GenAITaskRunAll { }
+            Set-GenAITask -CommandInput 'run'
+            ($script:shown -join "`n") | Should -Match "Task 'dn' is done"
+            ($script:shown -join "`n") | Should -Match '/task resume'
+            Should -Invoke Invoke-GenAITaskStep -Times 0 -Exactly
+            Should -Invoke Invoke-GenAITaskRunAll -Times 0 -Exactly
+        }
+    }
+    It '/task run all and /task run <n> also refuse on a terminal task (A3)' {
+        InModuleScope PowerGenAI {
+            $script:genAITaskActive = @{ Name = 'dn'; Status = 'abandoned'; Goal = 'g'; WorkingDir = $TestDrive; Steps = @(@{ Index = 0; Description = 's'; Status = 'pending' }) }
+            Mock Write-GenAIOutput { }
+            Mock Invoke-GenAITaskRunAll { }
+            Mock Invoke-GenAITaskStep { 'none' }
+            Set-GenAITask -CommandInput 'run all'
+            Set-GenAITask -CommandInput 'run 3'
+            Should -Invoke Invoke-GenAITaskRunAll -Times 0 -Exactly
+            Should -Invoke Invoke-GenAITaskStep -Times 0 -Exactly
+        }
+    }
+    It '/task plan and /task pause refuse on an abandoned task (A3)' {
+        InModuleScope PowerGenAI {
+            $r = New-GenAITaskRecord -Name 'ab' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00'
+            $r.Status = 'abandoned'
+            Save-GenAITask -Root $script:taskRoot -Task $r
+            $script:genAITaskActive = Import-GenAITask -Name 'ab' -Root $script:taskRoot
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Mock Read-GenAIPrompt { '' }
+            Mock Invoke-GenAIBuildCall { '[]' }
+            Set-GenAITask -CommandInput 'plan'
+            Set-GenAITask -CommandInput 'pause'
+            ($script:shown -join "`n") | Should -Match "Task 'ab' is abandoned"
+            Should -Invoke Invoke-GenAIBuildCall -Times 0 -Exactly
+            # pause must NOT revive a terminal task
+            (Import-GenAITask -Name 'ab' -Root $script:taskRoot).Status | Should -Be 'abandoned'
+        }
+    }
+    It '/task switch to a done task appends the view-only note (A3)' {
+        InModuleScope PowerGenAI {
+            $d = New-GenAITaskRecord -Name 'dd' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-30T08:00:00'
+            $d.Status = 'done'
+            Save-GenAITask -Root $script:taskRoot -Task $d
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'switch dd'
+            ($script:shown -join "`n") | Should -Match 'view-only'
+            ($script:shown -join "`n") | Should -Match '/task resume'
+            $script:genAITaskActive.Name | Should -Be 'dd'
+            (Import-GenAITask -Name 'dd' -Root $script:taskRoot).Status | Should -Be 'done'
+        }
+    }
+    It 'activating a task prints the auto-paused name when another was active (A4b)' {
+        InModuleScope PowerGenAI {
+            $a = New-GenAITaskRecord -Name 'a' -Goal 'ga' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00'
+            $a.Status = 'active'
+            Save-GenAITask -Root $script:taskRoot -Task $a
+            $b = New-GenAITaskRecord -Name 'b' -Goal 'gb' -WorkingDir $TestDrive -Now '2026-06-30T08:00:00'
+            $b.Status = 'paused'
+            Save-GenAITask -Root $script:taskRoot -Task $b
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'switch b'
+            ($script:shown -join "`n") | Should -Match "auto-paused 'a'"
+        }
+    }
+    It '/task usage text describes run <n> as a step count (A5)' {
+        InModuleScope PowerGenAI {
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'run bogus'
+            ($script:shown -join "`n") | Should -Match 'up to <n> steps'
+        }
+    }
     It 'registers the /task command' {
         InModuleScope PowerGenAI { $script:GenAISlashCommands.ContainsKey('task') | Should -BeTrue }
     }
