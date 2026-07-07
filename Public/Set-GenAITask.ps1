@@ -242,17 +242,17 @@ function Invoke-GenAITaskPlan {
         $msgs = Build-GenAITaskPlanMessages -Goal ([string]$active.Goal) -RepoTree $treeStr -JsonMode $jsonMode -Feedback $feedback
         $spinner = $null
         $spinRow = 0
-        if ($script:genAITuiState) { $spinRow = [int]$script:genAITuiState.Height - 1; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 }
+        if ($script:genAITuiState) { $spinRow = [int]$script:genAITuiState.Height - 1; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
         $text = $null
         try {
             $text = Invoke-GenAIBuildCall -Messages $msgs -Model $model -Temperature 0.2 -MaxTokens 4000
         } catch {
-            if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
+            if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
             Write-GenAIOutput -Text ("`n• Plan generation failed: " + $_.Exception.Message + "`n") -Color 'Red'
             $retry = (Read-GenAIPrompt -Prompt 'Try again? (y/N)').Trim()
             if ($retry -match '^(y|yes)$') { $feedback = ''; continue } else { return }
         }
-        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
+        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
 
         $steps = @(ConvertFrom-GenAITaskPlanResponse -Text ([string]$text))
         if ($steps.Count -eq 0) {
@@ -336,7 +336,7 @@ function Invoke-GenAITaskStep {
     $instruction = $sb.ToString()
 
     $spinner = $null; $spinRow = 0
-    if ($script:genAITuiState) { $spinRow = [int]$script:genAITuiState.Height - 1; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 }
+    if ($script:genAITuiState) { $spinRow = [int]$script:genAITuiState.Height - 1; $spinner = Start-GenAISpinner -Row $spinRow -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
     $changes = $null
     try {
         $ctx = Get-GenAIApplyContext -WorkingDir $work -Instruction $instruction
@@ -344,12 +344,12 @@ function Invoke-GenAITaskStep {
         $resp = Invoke-GenAIBuildCall -Messages $messages -Model $model -Temperature 0.2 -MaxTokens 4000
         $changes = @(ConvertFrom-GenAIApplyResponse -Text ([string]$resp))
     } catch {
-        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
+        if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = $_.Exception.Message }
         Write-GenAIOutput -Text ("`n• Step " + $stepNum + " generation failed: " + $_.Exception.Message + "  (marked failed; /task run to retry)`n") -Color 'Red'
         return 'failed'
     }
-    if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 }
+    if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4))) }
 
     if ($changes.Count -eq 0) {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = 'no changes produced' }
@@ -390,7 +390,14 @@ function Invoke-GenAITaskStep {
     if ($ans -in @('y', 'yes')) {
         $outcome = 'applied'
         try {
+            $existedBefore = @{}
+            foreach ($c in @($changes)) { $existedBefore[[string]$c.Path] = (Test-Path -LiteralPath (Join-Path $work ([string]$c.Path -replace '/', '\'))) }
             $written = @(Write-GenAIApplyChangeSet -WorkingDir $work -Changes $changes)
+            foreach ($p in @($written)) {
+                $chg = @($changes | Where-Object { [string]$_.Path -eq [string]$p })[0]
+                $lineCount = if ($chg) { @(((([string]$chg.Content) -replace "`r`n", "`n")) -split "`n").Count } else { 0 }
+                Write-GenAIOutput -Text (Format-GenAIWriteAnnounce -Path ([string]$p) -Existed ([bool]$existedBefore[[string]$p]) -Lines $lineCount) -Color 'Green'
+            }
             Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'done' -Result ('applied: ' + (@($written) -join ', ')) -AuditEvent 'step-applied' -AuditExtra @{ paths = @($written) }
             Write-GenAIOutput -Text ("`n• Applied step " + $stepNum + ' (' + $written.Count + ' file(s)).') -Color 'Green'
             if ($isRepo) {

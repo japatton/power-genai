@@ -75,7 +75,7 @@
     $appendLine = {
         param($Text, $Color, $Segments)
         if ($script:genAITuiSpinnerJob) {
-            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$script:genAITuiState.Height - 1) -Col 3
+            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$script:genAITuiState.Height - 1) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$script:genAITuiState.Width - 4)))
             $script:genAITuiSpinnerJob = $null
         }
         Add-GenAITuiLine -State $script:genAITuiState -Text $Text -Color $Color -Segments $Segments
@@ -207,12 +207,12 @@
                                     if (-not [string]::IsNullOrWhiteSpace([string]$prompt)) {
                                         Add-GenAITuiLine -State $state -Text ('Processing /' + $cmdName + '...') -Color 'notice-info'
                                         $turnStart = Get-Date
-                                        $script:genAITuiSpinnerJob = Start-GenAISpinner -Row ([int]$state.Height - 1) -Col 3
+                                        $script:genAITuiSpinnerJob = Start-GenAISpinner -Row ([int]$state.Height - 1) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
                                         try {
                                             [void](Invoke-GenAIChatTurn -UserInput ([string]$prompt) -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine)
                                         } finally {
                                             if ($script:genAITuiSpinnerJob) {
-                                                Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3
+                                                Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
                                                 $script:genAITuiSpinnerJob = $null
                                             }
                                         }
@@ -225,12 +225,12 @@
                                     }
                                 }
                                 else {
-                                    $script:genAITuiSpinnerJob = Start-GenAISpinner -Row ([int]$state.Height - 1) -Col 3
+                                    $script:genAITuiSpinnerJob = Start-GenAISpinner -Row ([int]$state.Height - 1) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
                                     try {
                                         try { $captured = @(& $cmdInfo.Action $cmdArgs *>&1) } catch { $captured = @("Command failed: $_") }
                                     } finally {
                                         if ($script:genAITuiSpinnerJob) {
-                                            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3
+                                            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
                                             $script:genAITuiSpinnerJob = $null
                                         }
                                     }
@@ -252,12 +252,12 @@
                         }
                         else {
                             $turnStart = Get-Date
-                            $script:genAITuiSpinnerJob = Start-GenAISpinner -Row ([int]$state.Height - 1) -Col 3
+                            $script:genAITuiSpinnerJob = Start-GenAISpinner -Row ([int]$state.Height - 1) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
                             try {
                                 [void](Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine)
                             } finally {
                                 if ($script:genAITuiSpinnerJob) {
-                                    Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3
+                                    Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row ([int]$state.Height - 1) -Col 3 -Len ([Math]::Max(11, [Math]::Min(34, [int]$state.Width - 4)))
                                     $script:genAITuiSpinnerJob = $null
                                 }
                             }
