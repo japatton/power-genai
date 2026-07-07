@@ -137,6 +137,68 @@ Describe 'Set-GenAITask (/task)' {
             (Import-GenAITask -Name 'a' -Root $script:taskRoot).Status | Should -Be 'paused'
         }
     }
+    It 'resume with no active task falls back to the most recent non-terminal task and activates it' {
+        InModuleScope PowerGenAI {
+            # Newest task is terminal (done) - the fallback must skip it and pick the MRU OPEN task.
+            $d = New-GenAITaskRecord -Name 'newest-done' -Goal 'g' -WorkingDir $TestDrive -Now '2026-07-01T09:00:00'
+            $d.Status = 'done'
+            Save-GenAITask -Root $script:taskRoot -Task $d
+            $r = New-GenAITaskRecord -Name 'recent' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00'
+            $r.Status = 'paused'
+            Save-GenAITask -Root $script:taskRoot -Task $r
+            $o = New-GenAITaskRecord -Name 'old' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-29T09:00:00'
+            $o.Status = 'paused'
+            Save-GenAITask -Root $script:taskRoot -Task $o
+
+            $script:genAITaskActive = $null
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'resume'
+
+            $script:genAITaskActive | Should -Not -BeNullOrEmpty
+            $script:genAITaskActive.Name | Should -Be 'recent'
+            $script:genAITaskActive.Status | Should -Be 'active'
+            (Import-GenAITask -Name 'recent' -Root $script:taskRoot).Status | Should -Be 'active'
+            (Import-GenAITask -Name 'newest-done' -Root $script:taskRoot).Status | Should -Be 'done'
+            ($script:shown -join "`n") | Should -Match "Task 'recent' is now active"
+        }
+    }
+    It 'resume with no active task and only terminal tasks prints the extended no-task message and activates nothing' {
+        InModuleScope PowerGenAI {
+            $d = New-GenAITaskRecord -Name 'dn' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00'
+            $d.Status = 'done'
+            Save-GenAITask -Root $script:taskRoot -Task $d
+            $a = New-GenAITaskRecord -Name 'ab' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-29T09:00:00'
+            $a.Status = 'abandoned'
+            Save-GenAITask -Root $script:taskRoot -Task $a
+
+            $script:genAITaskActive = $null
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'resume'
+
+            $script:genAITaskActive | Should -BeNullOrEmpty
+            ($script:shown -join "`n") | Should -Match 'No task to resume - /task list to see tasks, /task new <name> to start one\.'
+            (Import-GenAITask -Name 'dn' -Root $script:taskRoot).Status | Should -Be 'done'
+            (Import-GenAITask -Name 'ab' -Root $script:taskRoot).Status | Should -Be 'abandoned'
+        }
+    }
+    It 'pause/done/abandon with no active task keep the plain no-active-task message (no fallback)' {
+        InModuleScope PowerGenAI {
+            $r = New-GenAITaskRecord -Name 'open' -Goal 'g' -WorkingDir $TestDrive -Now '2026-06-30T09:00:00'
+            $r.Status = 'paused'
+            Save-GenAITask -Root $script:taskRoot -Task $r
+            $script:genAITaskActive = $null
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+            Set-GenAITask -CommandInput 'pause'
+            Set-GenAITask -CommandInput 'done'
+            Set-GenAITask -CommandInput 'abandon'
+            ($script:shown -join "`n") | Should -Match 'No active task'
+            $script:genAITaskActive | Should -BeNullOrEmpty
+            (Import-GenAITask -Name 'open' -Root $script:taskRoot).Status | Should -Be 'paused'
+        }
+    }
     It 'pause sets the active task status to paused and persists it' {
         InModuleScope PowerGenAI {
             $script:pq = [System.Collections.Queue]::new(); 'g','','' | ForEach-Object { $script:pq.Enqueue($_) }

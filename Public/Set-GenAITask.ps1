@@ -6,7 +6,8 @@ function Set-GenAITask {
         Subcommands: (none)/list, new <name>, plan, run [all|<n> steps], verify [enable|disable], show [name], switch <name>,
         edit [goal <text>|verify <command>], step [add <desc>|rm <n>|skip <n>|done <n>|reset <n>],
         pause, resume, done, abandon, rm <name>, panel. Tasks persist under %APPDATA%\PowerGenAI\Tasks and bind a
-        goal + working dir + verify command. The active task is $script:genAITaskActive. /task plan and
+        goal + working dir + verify command. The active task is $script:genAITaskActive. resume reactivates the
+        active (or, when none is active - e.g. a cold start - the most-recently-used non-terminal) task. /task plan and
         /task run call the model (to propose steps, and to draft each step's changes); generated changes are
         written only on your confirm and are never executed. The ONLY execution is /task verify (also run
         automatically after a step apply when enabled): it runs the human-fixed VerifyCommand, behind
@@ -211,6 +212,16 @@ function Set-GenAITask {
             return
         }
         { $_ -in @('pause', 'resume', 'done', 'abandon') } {
+            if (-not $script:genAITaskActive -and $sub -eq 'resume') {
+                # Cold-start fallback: nothing restores the active task at launch, and the startup nudge
+                # points here - so a bare /task resume reattaches the most-recently-used NON-terminal task
+                # (the same selection the nudge uses) and then activates it through the normal resume flow
+                # below (single-active + auto-pause note apply exactly as usual).
+                $mru = @(Get-GenAITaskList) | Where-Object { [string]$_.Status -notin @('done', 'abandoned') } | Select-Object -First 1
+                if (-not $mru) { Write-GenAIOutput -Text "`n• No task to resume - /task list to see tasks, /task new <name> to start one.`n" -Color 'Yellow'; return }
+                $script:genAITaskActive = Import-GenAITask -Name ([string]$mru.Name)
+                if (-not $script:genAITaskActive) { Write-GenAIOutput -Text "`n• No task to resume - /task list to see tasks, /task new <name> to start one.`n" -Color 'Yellow'; return }
+            }
             if (-not $script:genAITaskActive) { Write-GenAIOutput -Text "`n• No active task.`n" -Color 'Yellow'; return }
             if ($sub -eq 'pause' -and (Test-GenAITaskTerminal -Task $script:genAITaskActive)) {
                 Write-GenAIOutput -Text ("`n• Task '" + [string]$script:genAITaskActive.Name + "' is " + [string]$script:genAITaskActive.Status + " - /task resume to reopen it, or /task new.`n") -Color 'Yellow'

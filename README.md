@@ -379,7 +379,8 @@ is **active** at a time. The lifecycle:
   **`/task pause`/`resume`**, **`/task done`/`abandon`**, **`/task rm`** — create and manage tasks.
   At startup, if an in-progress (non-terminal) task exists, PowerGenAI prints a one-line **resume
   nudge** (`Task '<name>' (<done>/<total> done, <status>) - /task resume to continue.`) — purely
-  informational, it never auto-activates a task.
+  informational, it never auto-activates a task. `/task resume` with no active task (e.g. after a
+  restart) reattaches that most recent open task, so the nudge's instruction always works.
 - **`/task edit goal <text>`** / **`/task edit verify <command>`** — change the active task's goal or
   verify command after creation. Editing the verify command **resets that task's typed `run` confirm**,
   so the next `/task verify` re-confirms before it will execute anything.

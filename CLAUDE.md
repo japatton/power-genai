@@ -128,7 +128,8 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `rm` confirms + renumbers Indexes densely; audits `step-added`/`step-removed`/`step-edited`). `/task rm`
   also revokes the removed task's verify-confirm entry. At startup the TUI loop prints a one-line resume
   nudge (`Format-GenAITaskResumeNudge`, role `notice-dim`) for the MRU non-terminal task — informational,
-  NO activation.
+  NO activation; a bare `/task resume` with no active task then reattaches that same MRU non-terminal
+  task through the normal resume flow (single-active + auto-pause note), so the nudge works cold.
   `/task verify` (sub-project 4, **approved auto-verify**) RUNS the human-fixed `VerifyCommand` in an
   isolated child pwsh — the first executing capability — behind three gates (`$POWERGENAI_ENABLE_VERIFY`
   off-by-default + per-task `VerifyEnabled` via `/task verify enable` + a per-task typed `run`
