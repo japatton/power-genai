@@ -38,4 +38,15 @@ Describe 'Invoke-GenAITuiLoop startup nudge + hotkey hint wiring' {
             $body | Should -Match "!<cmd> native'[\s\S]{0,200}Ctrl\+S session sidebar"
         }
     }
+    It 'dispatches the cockpit TaskRun/TaskStep effects through the gated /task command layer' {
+        InModuleScope PowerGenAI {
+            $body = [string]${function:Invoke-GenAITuiLoop}
+            # Both effects must route through the registered 'task' command's Action (the same gated
+            # /task run and /task step a user types) - never a direct Invoke-GenAITask* pipeline call.
+            $body | Should -Match "'TaskRun'"
+            $body | Should -Match "'TaskStep'"
+            $body | Should -Match "GenAISlashCommands\['task'\]\.Action 'run'"
+            $body | Should -Match "GenAISlashCommands\['task'\]\.Action \('step ' \+ \`$fx\.Verb \+ ' ' \+ \`$fx\.Num\)"
+        }
+    }
 }

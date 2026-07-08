@@ -165,6 +165,23 @@
                         }
                         $script:genAITuiForceRepaint = $true
                     }
+                    'TaskRun' {
+                        # Cockpit Enter -> the SAME gated '/task run' a user types (all prompts/guards/audits
+                        # intact); dispatched UNCAPTURED (the task command streams itself + manages its own
+                        # spinner). The reducer already blurred; nothing here re-focuses.
+                        try { & $script:GenAISlashCommands['task'].Action 'run' }
+                        catch { Write-GenAIOutput -Text ("Command failed: " + $_) -Color 'Red' }
+                        if ([string]$state.SidebarMode -eq 'task') { $state.TaskPanel.Task = Get-GenAITuiTaskSnapshot }
+                        $script:genAITuiForceRepaint = $true
+                    }
+                    'TaskStep' {
+                        # Cockpit s/r -> the gated '/task step skip|reset <n>'. Terminal-task / no-task
+                        # refusals come from the command layer; no cockpit-side duplication.
+                        try { & $script:GenAISlashCommands['task'].Action ('step ' + $fx.Verb + ' ' + $fx.Num) }
+                        catch { Write-GenAIOutput -Text ("Command failed: " + $_) -Color 'Red' }
+                        if ([string]$state.SidebarMode -eq 'task') { $state.TaskPanel.Task = Get-GenAITuiTaskSnapshot }
+                        $script:genAITuiForceRepaint = $true
+                    }
                     'SubmitLine' {
                         $userInput = [string]$fx.Text
                         if ([string]::IsNullOrWhiteSpace($userInput)) { continue }

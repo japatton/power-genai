@@ -406,9 +406,12 @@ is **active** at a time. The lifecycle:
   (`POWERGENAI_ENABLE_VERIFY` off by default, a per-task `verify enable`, and a typed `run` confirm),
   is fully audited, and on failure can drive a capped, gated auto-iterate loop (the model drafts a
   fix from the redacted failure output → your `y` → re-verify).
-- **In the TUI, a live task panel** shares the sidebar column. **Ctrl+T** shows the active task's
-  steps and statuses, **Ctrl+S** returns to the session list, and **`/task panel`** toggles the
-  panel; it updates live as `/task run` advances.
+- **In the TUI, a live task panel** shares the sidebar column - and it is an interactive cockpit.
+  **Ctrl+T** cycles the sidebar to the task view, then focuses it; focused, **Up/Down** select a step,
+  **Enter** runs the next actionable step, **s** skips / **r** resets the selected step, and **Esc**
+  (or Ctrl+T again) backs out. **Ctrl+S** returns to the session list and **`/task panel`** toggles the
+  panel; it updates live as `/task run` advances. Every cockpit key routes through the same gated
+  `/task` command you would type - it adds spellings, not new capabilities.
 
 **Governance:** the model never authors or runs the verify command — only your stored command is
 ever executed, and every file write stays human-gated. PowerGenAI ships to IL5 with
