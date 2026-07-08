@@ -34,7 +34,8 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   + `ConvertFrom-GenAIStreamChunk` (SSE streaming + chunk parser), `Register-GenAISlashCommand`,
   `Get-GenAIDefaultModel`, `Step-GenAILineEditor` (the TUI input row's pure line-editor reducer),
   `Limit-GenAIHistory` (token-aware history trim), `Format-AIResponse` + `Get-GenAILineColor`
-  (markdown colorizer + per-line color, shared with streaming), `Get-GenAIHistoryPath` +
+  + `Get-GenAIInlineSegment` (markdown colorizer + per-line color + inline spans — code/bold/
+  italics(`emphasis`)/links(`link`)/glyphs — shared with streaming), `Get-GenAIHistoryPath` +
   `Import-GenAIInputHistory` + `Save-GenAIInputHistory` (on-disk input history),
   `Protect-GenAISensitiveText` + `ConvertTo-GenAITriagePrompt` + `ConvertTo-GenAITextPrompt` (secret
   redaction + triage/text prompt builders), `Get-GenAIActionFunction` (AST-resolve a command's backing function, for /man),

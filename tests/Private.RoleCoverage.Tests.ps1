@@ -7,7 +7,7 @@ Describe 'Role coverage' {
         InModuleScope PowerGenAI {
             $emitted = @('text','heading','code','fence','bold','glyph-ok','glyph-warn','glyph-err',
                 'table-border','table-header','header-title','header-meta','separator','status','input',
-                'user-echo','notice-info','notice-warn','notice-error','notice-dim')
+                'user-echo','notice-info','notice-warn','notice-error','notice-dim','emphasis','link')
             $def = Resolve-GenAITheme -Name 'default'
             foreach ($role in $emitted) { $def.Roles.ContainsKey($role) | Should -BeTrue -Because "default must map '$role'" }
         }

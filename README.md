@@ -23,8 +23,9 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
   Ctrl+Home/End), drag-selection with Ctrl+C copy, a pixel-art robot mascot (sixel), a
   thinking spinner, and a gradient shimmer on launch. (Hosts without a real console aren't
   supported interactively — use headless mode, `Start-GenAIChat -Prompt`, there.)
-- **Themeable colors** — a semantic-role color model drives markdown, glyphs, tables, chrome, and
-  the banner accent; switch with `/theme` or `POWERGENAI_THEME` (built-ins + user JSON themes).
+- **Themeable colors** — a semantic-role color model drives markdown (inline code, bold, italics,
+  and links included), glyphs, tables, chrome, and the banner accent; switch with `/theme` or
+  `POWERGENAI_THEME` (built-ins + user JSON themes).
 - **Token-by-token streaming** with colorized markdown, and a buffered fallback when the
   gateway can't stream.
 - **Multi-provider** — `stark` (the DoD gateway, default), `ollama`, `openwebui`, and

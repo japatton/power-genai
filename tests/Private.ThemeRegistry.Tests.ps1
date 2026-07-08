@@ -37,6 +37,17 @@ Describe 'Get-GenAIThemeRegistry' {
             (Get-GenAIThemeRegistry)['default'].Roles['panel-bg'] | Should -Be @(14,59,59)
         }
     }
+    It 'default defines emphasis and link roles as RGB triples' {
+        InModuleScope PowerGenAI {
+            $def = (Get-GenAIThemeRegistry)['default']
+            $def.Roles.ContainsKey('emphasis') | Should -BeTrue
+            $def.Roles.ContainsKey('link')     | Should -BeTrue
+            @($def.Roles['emphasis']).Count | Should -Be 3
+            @($def.Roles['link']).Count     | Should -Be 3
+            # link must be distinct from code (0,255,255) so it reads as a different span
+            ($def.Roles['link'] -join ',') | Should -Not -Be ($def.Roles['code'] -join ',')
+        }
+    }
     It 'mono and high-contrast define a neutral (black) panel-bg' {
         InModuleScope PowerGenAI {
             (Get-GenAIThemeRegistry)['mono'].Roles['panel-bg'] | Should -Be @(0,0,0)
