@@ -49,7 +49,8 @@ small glyph vocabulary to colors (green/yellow/red). Must degrade to ASCII when
 ### 3. Inline-span colorization (code / bold) within a line
 **✅ Implemented 2026-06-18** in `Get-GenAIInlineSegment` (inline `` `code` ``→Cyan, `**bold**`→White,
 markers stripped), rendered via the segment-aware `ConvertTo-GenAITuiVisualLine` +
-`Format-GenAISegmentRow`. Italics/links remain future work.
+`Format-GenAISegmentRow`. Italics (`*x*` / `_x_` → `emphasis`) and links (`[text](url)` → a `link`
+label + a visible `notice-dim` ` (url)`; bare URLs → `link`) landed 2026-07-07 as color roles.
 
 Color inline `` `code` `` spans (purple/blue) and **bold** distinctly inside prose and cells, not
 just whole-line styles. Green for command/tool output text. Extends `Get-GenAILineColor` →

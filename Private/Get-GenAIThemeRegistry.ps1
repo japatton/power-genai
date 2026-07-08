@@ -23,6 +23,7 @@ function Get-GenAIThemeRegistry {
             'separator' = @(128,128,128); 'status' = @(128,128,128); 'input' = @(255,255,255)
             'user-echo' = @(128,128,128); 'notice-info' = @(0,255,255); 'notice-warn' = @(255,255,0)
             'notice-error' = @(255,0,0); 'notice-dim' = @(128,128,128)
+            'emphasis' = @(198,160,246); 'link' = @(96,165,250)
             'gradient-from' = @(59,194,212); 'gradient-to' = @(212,59,180)
             'panel-bg' = @(14,59,59)
         }

@@ -21,4 +21,14 @@ Describe 'Resolve-GenAITheme' {
             (Resolve-GenAITheme -Name 'default').Roles['code'] | Should -Be @(0,255,255)
         }
     }
+    It 'a non-default theme inherits emphasis and link from default' {
+        InModuleScope PowerGenAI {
+            $nord = Resolve-GenAITheme -Name 'nord'
+            $def  = Resolve-GenAITheme -Name 'default'
+            @($nord.Roles['emphasis']).Count | Should -Be 3
+            @($nord.Roles['link']).Count     | Should -Be 3
+            $nord.Roles['emphasis'] | Should -Be $def.Roles['emphasis']
+            $nord.Roles['link']     | Should -Be $def.Roles['link']
+        }
+    }
 }
