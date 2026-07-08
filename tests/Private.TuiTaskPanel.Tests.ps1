@@ -143,6 +143,56 @@ Describe 'Format-GenAITaskSidebar' {
             @($rows).Count | Should -Be 8
         }
     }
+    It 'marks no rows Inverse by defaults (view-only back-compat)' {
+        InModuleScope PowerGenAI {
+            $task = @{ Name = 't'; Status = 'active'; Done = 0; Total = 2
+                Steps = @(@{ Num = 1; Desc = 'a'; Status = 'active' }, @{ Num = 2; Desc = 'b'; Status = 'pending' }) }
+            $rows = Format-GenAITaskSidebar -Task $task -Width 24 -Height 10
+            @($rows | Where-Object { $_.Inverse }).Count | Should -Be 0
+        }
+    }
+    It 'marks the selected step row Inverse when focused' {
+        InModuleScope PowerGenAI {
+            $task = @{ Name = 't'; Status = 'active'; Done = 0; Total = 3
+                Steps = @(
+                    @{ Num = 1; Desc = 'a'; Status = 'done' }
+                    @{ Num = 2; Desc = 'b'; Status = 'active' }
+                    @{ Num = 3; Desc = 'c'; Status = 'pending' }
+                ) }
+            $rows = Format-GenAITaskSidebar -Task $task -Selected 2 -Focused $true -Width 24 -Height 10
+            $inv = @($rows | Where-Object { $_.Inverse })
+            $inv.Count | Should -Be 1
+            $inv[0].Text | Should -Match ' 3 c'
+        }
+    }
+    It 'does not mark any row Inverse when a selection is set but not focused' {
+        InModuleScope PowerGenAI {
+            $task = @{ Name = 't'; Status = 'active'; Done = 0; Total = 3
+                Steps = @(
+                    @{ Num = 1; Desc = 'a'; Status = 'done' }
+                    @{ Num = 2; Desc = 'b'; Status = 'active' }
+                    @{ Num = 3; Desc = 'c'; Status = 'pending' }
+                ) }
+            $rows = Format-GenAITaskSidebar -Task $task -Selected 2 -Focused $false -Width 24 -Height 10
+            @($rows | Where-Object { $_.Inverse }).Count | Should -Be 0
+        }
+    }
+    It 'biases the overflow window to keep the SELECTED step visible when focused' {
+        InModuleScope PowerGenAI {
+            $steps = 1..10 | ForEach-Object { @{ Num = $_; Desc = "s$_"; Status = ($(if ($_ -eq 7) { 'active' } else { 'pending' })) } }
+            $task = @{ Name = 't'; Status = 'active'; Done = 0; Total = 10; Steps = @($steps) }
+            # Unfocused: window centers on the active step 7 (baseline).
+            (($(Format-GenAITaskSidebar -Task $task -Width 20 -Height 8).Text) -join "`n") | Should -Match ([char]0x25B8 + ' 7 s7')
+            # Focused on step 1 (index 0): the window biases so step 1 is visible + inverse, and step 7 is not shown.
+            $foc = Format-GenAITaskSidebar -Task $task -Selected 0 -Focused $true -Width 20 -Height 8
+            $joined = ($foc.Text -join "`n")
+            $joined | Should -Match ' 1 s1'
+            $joined | Should -Not -Match ([char]0x25B8 + ' 7')
+            $inv = @($foc | Where-Object { $_.Inverse })
+            $inv.Count | Should -Be 1
+            $inv[0].Text | Should -Match ' 1 s1'
+        }
+    }
 }
 
 Describe 'Get-GenAITuiFrame task-panel dispatch' {
@@ -164,6 +214,27 @@ Describe 'Get-GenAITuiFrame task-panel dispatch' {
             $frame = Get-GenAITuiFrame -State $state
             ($frame.Rows -join "`n") | Should -Match 'zzmarker'
             ($frame.Rows -join "`n") | Should -Match 'TASK'
+        }
+    }
+    It 'renders the selected step inverse when the task panel is focused' {
+        InModuleScope PowerGenAI {
+            $state = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new()
+                ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+                Width = 90; Height = 24
+                NewWhileScrolled = 0; Status = ''; InputPrompt = '> '
+                Header = @{ Version = '2.0.0'; Model = 'm'; Turns = 0; Tokens = 0 }
+                SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28
+                    Items = @(@{ Name = 'work'; Pinned = $false; Active = $true }) }
+                SidebarMode = 'task'
+                TaskPanel = @{ Focused = $true; Selected = 1
+                    Task = @{ Name = 'zz'; Status = 'active'; Done = 0; Total = 2
+                        Steps = @(@{ Num = 1; Desc = 'one'; Status = 'active' }, @{ Num = 2; Desc = 'two'; Status = 'pending' }) } }
+            }
+            $frame = Get-GenAITuiFrame -State $state
+            ($frame.Rows -join "`n") | Should -Match ([char]27 + '\[7m')   # ESC[7m inverse for the selected row
         }
     }
 }

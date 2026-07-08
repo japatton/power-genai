@@ -38,7 +38,7 @@
         PendingEvents = [System.Collections.Generic.Queue[object]]::new()
         SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28; Items = @(Get-GenAITuiSessionItems) }
         SidebarMode = 'sessions'
-        TaskPanel = @{ Task = (Get-GenAITuiTaskSnapshot) }
+        TaskPanel = @{ Task = (Get-GenAITuiTaskSnapshot); Selected = 0; Focused = $false }
         Header = @{ Version = '2.0.0'; Model = $Model; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null; BatteryText = ''; BatteryRole = ''; Clock = '' }
         ColorMap = (Get-GenAIThemeColorMap -Theme $(if ($script:genAIActiveTheme) { $script:genAIActiveTheme } else { Resolve-GenAITheme -Name 'default' }) -TrueColor:$([bool](Get-GenAITerminalCapability).TrueColor))
     }
@@ -163,6 +163,23 @@
                                 Add-GenAITuiLine -State $state -Text $n.Text -Color $n.Color
                             }
                         }
+                        $script:genAITuiForceRepaint = $true
+                    }
+                    'TaskRun' {
+                        # Cockpit Enter -> the SAME gated '/task run' a user types (all prompts/guards/audits
+                        # intact); dispatched UNCAPTURED (the task command streams itself + manages its own
+                        # spinner). The reducer already blurred; nothing here re-focuses.
+                        try { & $script:GenAISlashCommands['task'].Action 'run' }
+                        catch { Write-GenAIOutput -Text ("Command failed: " + $_) -Color 'Red' }
+                        if ([string]$state.SidebarMode -eq 'task') { $state.TaskPanel.Task = Get-GenAITuiTaskSnapshot }
+                        $script:genAITuiForceRepaint = $true
+                    }
+                    'TaskStep' {
+                        # Cockpit s/r -> the gated '/task step skip|reset <n>'. Terminal-task / no-task
+                        # refusals come from the command layer; no cockpit-side duplication.
+                        try { & $script:GenAISlashCommands['task'].Action ('step ' + $fx.Verb + ' ' + $fx.Num) }
+                        catch { Write-GenAIOutput -Text ("Command failed: " + $_) -Color 'Red' }
+                        if ([string]$state.SidebarMode -eq 'task') { $state.TaskPanel.Task = Get-GenAITuiTaskSnapshot }
                         $script:genAITuiForceRepaint = $true
                     }
                     'SubmitLine' {

@@ -157,3 +157,62 @@ Describe 'Convert-GenAITuiEvent session panel' {
         }
     }
 }
+
+Describe 'Convert-GenAITuiEvent task panel' {
+    It 'Ctrl+T cycles: sessions -> task view -> focus -> blur' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                SessionPanel = @{ Visible = $true; Focused = $false }
+                SidebarMode = 'sessions'
+                TaskPanel = @{ Focused = $false; Selected = 0 } }
+            # Not in task mode -> flip to the task view (today's behavior).
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=84; Char=[char]0; Ctrl=$true } -State $st).Type | Should -Be 'ToggleTaskPanel'
+            # Task mode, visible, unfocused -> focus the task panel.
+            $st.SidebarMode = 'task'
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=84; Char=[char]0; Ctrl=$true } -State $st).Type | Should -Be 'TaskPanelFocus'
+            # Focused -> blur.
+            $st.TaskPanel.Focused = $true
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=84; Char=[char]0; Ctrl=$true } -State $st).Type | Should -Be 'TaskPanelBlur'
+        }
+    }
+    It 'routes arrows/Enter/Esc/s/r to task actions only when focused' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                SessionPanel = @{ Visible = $true; Focused = $false }
+                SidebarMode = 'task'
+                TaskPanel = @{ Focused = $true; Selected = 0 } }
+            $up = Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=38; Char=[char]0; Ctrl=$false } -State $st
+            $up.Type | Should -Be 'TaskPanelMove'; $up.Dir | Should -Be -1
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=40; Char=[char]0; Ctrl=$false } -State $st).Dir | Should -Be 1
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=13; Char=[char]13; Ctrl=$false } -State $st).Type | Should -Be 'TaskRunKey'
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=27; Char=[char]27; Ctrl=$false } -State $st).Type | Should -Be 'TaskPanelBlur'
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=83; Char='s'; Ctrl=$false } -State $st).Type | Should -Be 'TaskSkipKey'
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=83; Char='S'; Ctrl=$false } -State $st).Type | Should -Be 'TaskSkipKey'
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=82; Char='r'; Ctrl=$false } -State $st).Type | Should -Be 'TaskResetKey'
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=82; Char='R'; Ctrl=$false } -State $st).Type | Should -Be 'TaskResetKey'
+        }
+    }
+    It 'swallows all other keys while the task panel is focused' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                SessionPanel = @{ Visible = $true; Focused = $false }
+                SidebarMode = 'task'
+                TaskPanel = @{ Focused = $true; Selected = 0 } }
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=65; Char='a'; Ctrl=$false } -State $st).Type | Should -Be 'None'
+        }
+    }
+    It 'leaves task nav keys to the editor when the panel is not focused' {
+        InModuleScope PowerGenAI {
+            $st = @{ Height = 20; Width = 100
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                SessionPanel = @{ Visible = $true; Focused = $false }
+                SidebarMode = 'task'
+                TaskPanel = @{ Focused = $false; Selected = 0 } }
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=83; Char='s'; Ctrl=$false } -State $st).Type | Should -Be 'EditorKey'
+            (Convert-GenAITuiEvent -RawEvent @{ Kind='Key'; KeyDown=$true; VirtualKey=38; Char=[char]0; Ctrl=$false } -State $st).Type | Should -Be 'EditorKey'
+        }
+    }
+}

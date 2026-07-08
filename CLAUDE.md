@@ -191,9 +191,11 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `Width<40`. A column-split **session sidebar**
   (`Format-GenAISessionSidebar` + `Get-GenAITuiSessionItems`; Ctrl+S focus, `/session panel` toggle;
   `Get-GenAITuiContentWidth` reserves the chat column, auto-hidden <50 cols) lists sessions beside
-  the chat; a **task panel** shares that column (`Ctrl+T` task / `Ctrl+S` sessions, live during
-  `/task run`; `/task panel` toggles), via `Format-GenAITaskSidebar` + `Get-GenAITuiTaskSnapshot` +
-  a `$State.SidebarMode` dispatch. Engine: pure state machine
+  the chat; a **task panel** shares that column - an interactive cockpit (`Ctrl+T` cycles show->focus,
+  then `Up`/`Down` select a step, `Enter` runs the next actionable step, `s`/`r` skip/reset the
+  selected step, `Esc` backs out; `Ctrl+S` sessions; live during `/task run`; `/task panel` toggles)
+  whose keys all dispatch the SAME gated `/task` command via reducer effects `TaskRun`/`TaskStep`, via
+  `Format-GenAITaskSidebar` + `Get-GenAITuiTaskSnapshot` + a `$State.SidebarMode` dispatch. Engine: pure state machine
   (`Convert-GenAITuiEvent` -> `Update-GenAITuiState` -> `Get-GenAITuiFrame` ->
   `Get-GenAITuiRowDiff`) over thin CI-untested native/render layers
   (`Initialize-GenAITuiInput` embedded C#, `Invoke-GenAITuiRender`, `Enter/Exit-GenAITui`,

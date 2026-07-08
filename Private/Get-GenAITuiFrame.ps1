@@ -45,7 +45,9 @@ function Get-GenAITuiFrame {
     if ($split) {
         if ([string]$State.SidebarMode -eq 'task') {
             $task = if ($State.TaskPanel) { $State.TaskPanel.Task } else { $null }
-            $sideRows = @(Format-GenAITaskSidebar -Task $task -Width $panelW -Height $viewH)
+            $tSel = if ($State.TaskPanel) { [int]$State.TaskPanel.Selected } else { -1 }
+            $tFoc = if ($State.TaskPanel) { [bool]$State.TaskPanel.Focused } else { $false }
+            $sideRows = @(Format-GenAITaskSidebar -Task $task -Selected $tSel -Focused $tFoc -Width $panelW -Height $viewH)
         } else {
             $sp = $State.SessionPanel
             $sideRows = @(Format-GenAISessionSidebar -Items $sp.Items -Selected ([int]$sp.Selected) -Focused ([bool]$sp.Focused) -Width $panelW -Height $viewH)

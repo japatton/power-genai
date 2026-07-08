@@ -267,6 +267,68 @@ function Update-GenAITuiState {
                 $State.SessionPanel.Focused = $false
             }
         }
+        'TaskPanelFocus' {
+            if ($State.TaskPanel -and $State.SessionPanel -and [bool]$State.SessionPanel.Visible -and [string]$State.SidebarMode -eq 'task') {
+                $State.TaskPanel.Focused = $true
+                $steps = @()
+                if ($State.TaskPanel.Task) { $steps = @($State.TaskPanel.Task.Steps) }
+                $sel = 0
+                $found = $false
+                for ($i = 0; $i -lt $steps.Count; $i++) {
+                    if ([string]$steps[$i].Status -eq 'active') { $sel = $i; $found = $true; break }
+                }
+                if (-not $found) {
+                    for ($i = 0; $i -lt $steps.Count; $i++) {
+                        if ([string]$steps[$i].Status -notin @('done', 'skipped')) { $sel = $i; break }
+                    }
+                }
+                $State.TaskPanel.Selected = $sel
+            }
+        }
+        'TaskPanelBlur' {
+            if ($State.TaskPanel) { $State.TaskPanel.Focused = $false }
+        }
+        'TaskPanelMove' {
+            if ($State.TaskPanel -and [bool]$State.TaskPanel.Focused -and $State.TaskPanel.Task) {
+                $n = @($State.TaskPanel.Task.Steps).Count
+                if ($n -gt 0) {
+                    $sel = [int]$State.TaskPanel.Selected + [int]$Action.Dir
+                    if ($sel -lt 0) { $sel = 0 }
+                    if ($sel -ge $n) { $sel = $n - 1 }
+                    $State.TaskPanel.Selected = $sel
+                }
+            }
+        }
+        'TaskRunKey' {
+            if ($State.TaskPanel) {
+                $steps = @()
+                if ($State.TaskPanel.Task) { $steps = @($State.TaskPanel.Task.Steps) }
+                if ($steps.Count -gt 0) { $effects.Add(@{ Type = 'TaskRun' }) }
+                $State.TaskPanel.Focused = $false
+            }
+        }
+        'TaskSkipKey' {
+            if ($State.TaskPanel) {
+                $steps = @()
+                if ($State.TaskPanel.Task) { $steps = @($State.TaskPanel.Task.Steps) }
+                $sel = [int]$State.TaskPanel.Selected
+                if ($sel -ge 0 -and $sel -lt $steps.Count) {
+                    $effects.Add(@{ Type = 'TaskStep'; Verb = 'skip'; Num = [int]$steps[$sel].Num })
+                }
+                $State.TaskPanel.Focused = $false
+            }
+        }
+        'TaskResetKey' {
+            if ($State.TaskPanel) {
+                $steps = @()
+                if ($State.TaskPanel.Task) { $steps = @($State.TaskPanel.Task.Steps) }
+                $sel = [int]$State.TaskPanel.Selected
+                if ($sel -ge 0 -and $sel -lt $steps.Count) {
+                    $effects.Add(@{ Type = 'TaskStep'; Verb = 'reset'; Num = [int]$steps[$sel].Num })
+                }
+                $State.TaskPanel.Focused = $false
+            }
+        }
         'Resize' {
             $State.Width = [int]$Action.Width
             $State.Height = [int]$Action.Height
