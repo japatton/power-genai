@@ -527,14 +527,14 @@ function Invoke-GenAITaskStep {
     } catch {
         if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4))) }
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = $_.Exception.Message }
-        Write-GenAIOutput -Text ("`n• Step " + $stepNum + " generation failed: " + $_.Exception.Message + "  (marked failed; /task run to retry)`n") -Color 'Red'
+        Write-GenAIOutput -Text ("`n" + [char]0x2717 + " Step " + $stepNum + " generation failed: " + $_.Exception.Message + "  (marked failed; /task run to retry)`n") -Color 'Red'
         return 'failed'
     }
     if ($spinner) { Stop-GenAISpinner -Job $spinner -Row $spinRow -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4))) }
 
     if ($changes.Count -eq 0) {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = 'no changes produced' }
-        Write-GenAIOutput -Text ("`n• Step " + $stepNum + ": the model produced no file changes (marked failed; /task run to retry).`n") -Color 'Yellow'
+        Write-GenAIOutput -Text ("`n" + [char]0x2717 + " Step " + $stepNum + ": the model produced no file changes (marked failed; /task run to retry).`n") -Color 'Yellow'
         return 'failed'
     }
 
@@ -548,7 +548,7 @@ function Invoke-GenAITaskStep {
     }
     if ($gateFail.Count -gt 0) {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'failed' -AuditEvent 'step-failed' -AuditExtra @{ error = 'ps-syntax-gate' }
-        Write-GenAIOutput -Text "`n• Aborted - PowerShell syntax errors (step marked failed; /task run to retry):" -Color 'Red'
+        Write-GenAIOutput -Text ("`n" + [char]0x2717 + " Aborted - PowerShell syntax errors (step marked failed; /task run to retry):") -Color 'Red'
         foreach ($e in $gateFail) { Write-GenAIOutput -Text ('  ' + $e) -Color 'Red' }
         return 'failed'
     }
@@ -567,7 +567,9 @@ function Invoke-GenAITaskStep {
     $isRepo = (Test-GenAIGitRepo -RepoPath $work).IsRepo
     if (-not $isRepo) { Write-GenAIOutput -Text "`n• Note: the working dir is not a git repo - applying has no automatic undo." -Color 'DarkYellow' }
 
-    $ans = (Read-GenAIPrompt -Prompt ('Apply ' + $changes.Count + ' file change(s) for step ' + $stepNum + '? (y apply / s skip / N stop)')).Trim().ToLower()
+    $descShort = [string]$step.Description
+    if ($descShort.Length -gt 40) { $descShort = $descShort.Substring(0, 39) + [char]0x2026 }
+    $ans = (Read-GenAIPrompt -Prompt ('Apply ' + $changes.Count + ' file change(s) for step ' + $stepNum + " '" + $descShort + "'? (y apply / s skip / N stop)")).Trim().ToLower()
     if ($ans -in @('y', 'yes')) {
         $outcome = 'applied'
         try {
@@ -580,7 +582,7 @@ function Invoke-GenAITaskStep {
                 Write-GenAIOutput -Text (Format-GenAIWriteAnnounce -Path ([string]$p) -Existed ([bool]$existedBefore[[string]$p]) -Lines $lineCount) -Color 'Green'
             }
             Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'done' -Result ('applied: ' + (@($written) -join ', ')) -AuditEvent 'step-applied' -AuditExtra @{ paths = @($written) }
-            Write-GenAIOutput -Text ("`n• Applied step " + $stepNum + ' (' + $written.Count + ' file(s)).') -Color 'Green'
+            Write-GenAIOutput -Text ("`n" + [char]0x2713 + " Applied step " + $stepNum + ' (' + $written.Count + ' file(s)).') -Color 'Green'
             if ($isRepo) {
                 $c2 = (Read-GenAIPrompt -Prompt 'Commit now? (y / N / type a message)').Trim()
                 if ($c2 -notmatch '^(n|no|)$') {
@@ -600,17 +602,17 @@ function Invoke-GenAITaskStep {
             if (-not $Quiet) { Write-GenAIOutput -Text "`n• Next: /task run  (or /task show to review).`n" -Color 'DarkGray' }
         } catch {
             Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'step-error'; user = $env:USERNAME; step = $stepIdx; error = $_.Exception.Message }
-            Write-GenAIOutput -Text ("`n• Step " + $stepNum + " errored during apply/commit: " + $_.Exception.Message + "  (/task show to review; /task run to retry)`n") -Color 'Red'
+            Write-GenAIOutput -Text ("`n" + [char]0x2717 + " Step " + $stepNum + " errored during apply/commit: " + $_.Exception.Message + "  (/task show to review; /task run to retry)`n") -Color 'Red'
             $outcome = 'failed'
         }
         return $outcome
     } elseif ($ans -eq 's') {
         Set-GenAITaskStepOutcome -Active $active -Index $stepIdx -Status 'skipped' -AuditEvent 'step-skipped'
-        Write-GenAIOutput -Text ("`n• Skipped step " + $stepNum + "." + $(if (-not $Quiet) { ' Next: /task run.' } else { '' }) + "`n") -Color 'Yellow'
+        Write-GenAIOutput -Text ("`n" + [char]0x2013 + " Skipped step " + $stepNum + "." + $(if (-not $Quiet) { ' Next: /task run.' } else { '' }) + "`n") -Color 'Yellow'
         return 'skipped'
     } else {
         Add-GenAITaskAuditRecord -Name ([string]$active.Name) -Record @{ time = (Get-Date).ToString('o'); event = 'step-declined'; user = $env:USERNAME; step = $stepIdx }
-        Write-GenAIOutput -Text ("`n• Stopped; step " + $stepNum + " left pending. /task run to retry.`n") -Color 'DarkGray'
+        Write-GenAIOutput -Text ("`n" + [char]0x25A0 + " Stopped; step " + $stepNum + " left pending. /task run to retry.`n") -Color 'DarkGray'
         return 'declined'
     }
 }

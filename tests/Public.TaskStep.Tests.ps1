@@ -193,4 +193,26 @@ Describe 'Set-GenAITask /task run (Invoke-GenAITaskStep)' {
             (Invoke-GenAITaskStep) | Should -Be 'none'
         }
     }
+    It 'names the step number and description in the apply gate prompt' {
+        InModuleScope PowerGenAI {
+            $script:capturedPrompt = $null
+            Mock Read-GenAIPrompt { $script:capturedPrompt = $Prompt; 'n' }
+            Invoke-GenAITaskStep | Out-Null
+            $script:capturedPrompt | Should -Match "for step 1 'first step'\?"
+        }
+    }
+    It 'ellipsis-truncates a long step description in the apply gate prompt to 40 chars' {
+        InModuleScope PowerGenAI {
+            $long = 'x' * 60
+            $t = $script:genAITaskActive
+            $t.Steps = @(@{ Index = 0; Description = $long; Status = 'pending'; Result = '' })
+            $script:genAITaskActive = $t
+            $script:capturedPrompt = $null
+            Mock Read-GenAIPrompt { $script:capturedPrompt = $Prompt; 'n' }
+            Invoke-GenAITaskStep | Out-Null
+            $expected = ('x' * 39) + [char]0x2026
+            $script:capturedPrompt | Should -BeLike ("*'" + $expected + "'?*")
+            $script:capturedPrompt | Should -Not -Match ('x{40}')
+        }
+    }
 }
