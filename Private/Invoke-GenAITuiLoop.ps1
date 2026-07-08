@@ -38,7 +38,7 @@
         PendingEvents = [System.Collections.Generic.Queue[object]]::new()
         SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28; Items = @(Get-GenAITuiSessionItems) }
         SidebarMode = 'sessions'
-        TaskPanel = @{ Task = (Get-GenAITuiTaskSnapshot) }
+        TaskPanel = @{ Task = (Get-GenAITuiTaskSnapshot); Selected = 0; Focused = $false }
         Header = @{ Version = '2.0.0'; Model = $Model; Turns = 0; Tokens = 0; StreamOn = $true; JsonMode = '?'; LastTurnSeconds = $null; BatteryText = ''; BatteryRole = ''; Clock = '' }
         ColorMap = (Get-GenAIThemeColorMap -Theme $(if ($script:genAIActiveTheme) { $script:genAIActiveTheme } else { Resolve-GenAITheme -Name 'default' }) -TrueColor:$([bool](Get-GenAITerminalCapability).TrueColor))
     }

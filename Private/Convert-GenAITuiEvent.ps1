@@ -67,9 +67,35 @@ function Convert-GenAITuiEvent {
             $vk = [int]$RawEvent.VirtualKey
             $ctrl = [bool]$RawEvent.Ctrl
 
-            # Ctrl+T flips the sidebar to the task view. Placed before the focused-session nav block
-            # (which swallows keys), so it fires from any state.
-            if ($ctrl -and $vk -eq 84) { return @{ Type = 'ToggleTaskPanel' } }   # Ctrl+T -> task view
+            # Task panel: when focused it owns nav keys (mirrors the session block) and swallows the
+            # rest; Ctrl+T or Esc blurs. Placed first so a focused task panel wins the Ctrl+T cycle and
+            # the session block. Guarded so a state without TaskPanel is unaffected.
+            $tp = $State.TaskPanel
+            if ($tp -and [bool]$tp.Focused) {
+                if ($ctrl -and $vk -eq 84) { return @{ Type = 'TaskPanelBlur' } }   # Ctrl+T toggles off
+                switch ($vk) {
+                    38 { return @{ Type = 'TaskPanelMove'; Dir = -1 } }   # Up
+                    40 { return @{ Type = 'TaskPanelMove'; Dir = 1 } }    # Down
+                    13 { return @{ Type = 'TaskRunKey' } }                # Enter -> run next actionable
+                    27 { return @{ Type = 'TaskPanelBlur' } }             # Esc
+                }
+                if (-not $ctrl) {
+                    $ch = [string]$RawEvent.Char
+                    if ($ch -eq 's' -or $ch -eq 'S') { return @{ Type = 'TaskSkipKey' } }
+                    if ($ch -eq 'r' -or $ch -eq 'R') { return @{ Type = 'TaskResetKey' } }
+                }
+                return @{ Type = 'None' }   # nav mode swallows all other keys
+            }
+
+            # Ctrl+T cycles the sidebar: task-mode + panel visible -> focus the task panel; else flip
+            # the sidebar to the task view. (A focused task panel already handled Ctrl+T above as blur.)
+            # Placed before the focused-session nav block so it fires from any session state.
+            if ($ctrl -and $vk -eq 84) {
+                if ([string]$State.SidebarMode -eq 'task' -and $State.SessionPanel -and [bool]$State.SessionPanel.Visible) {
+                    return @{ Type = 'TaskPanelFocus' }
+                }
+                return @{ Type = 'ToggleTaskPanel' }
+            }
 
             # Session switcher panel: when focused, it owns nav keys (and swallows the rest); when
             # only visible, Ctrl+S grabs focus. Guarded so a state without SessionPanel is unaffected.

@@ -218,3 +218,125 @@ Describe 'Update-GenAITuiState session panel' {
         }
     }
 }
+
+Describe 'Update-GenAITuiState task panel' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:tp = @{
+                Lines = [System.Collections.Generic.List[hashtable]]::new()
+                ScrollOffset = 0
+                Selection = @{ Active = $false; Dragging = $false; Anchor = @{Line=0;Char=0}; Focus = @{Line=0;Char=0} }
+                Input = @{ Buffer = ''; Cursor = 0; HistoryIndex = 0; Tabbed = $false }
+                Width = 100; Height = 24
+                NewWhileScrolled = 0; Status = ''
+                SessionPanel = @{ Visible = $true; Focused = $false; Selected = 0; Width = 28; Items = @() }
+                SidebarMode = 'task'
+                TaskPanel = @{
+                    Focused = $false; Selected = 0
+                    Task = @{ Name = 't'; Status = 'active'; Done = 1; Total = 4
+                        Steps = @(
+                            @{ Num = 1; Desc = 's0'; Status = 'done' }
+                            @{ Num = 2; Desc = 's1'; Status = 'active' }
+                            @{ Num = 3; Desc = 's2'; Status = 'pending' }
+                            @{ Num = 4; Desc = 's3'; Status = 'pending' }
+                        ) }
+                }
+            }
+        }
+    }
+    It 'focus sets Focused and defaults Selected to the active step' {
+        InModuleScope PowerGenAI {
+            $r = Update-GenAITuiState -State $script:tp -Action @{ Type = 'TaskPanelFocus' }
+            $r.State.TaskPanel.Focused | Should -BeTrue
+            $r.State.TaskPanel.Selected | Should -Be 1   # step 2 (index 1) is active
+        }
+    }
+    It 'focus is a no-op when not in task mode' {
+        InModuleScope PowerGenAI {
+            $script:tp.SidebarMode = 'sessions'
+            $r = Update-GenAITuiState -State $script:tp -Action @{ Type = 'TaskPanelFocus' }
+            $r.State.TaskPanel.Focused | Should -BeFalse
+        }
+    }
+    It 'focus is a no-op when the sidebar column is not visible' {
+        InModuleScope PowerGenAI {
+            $script:tp.SessionPanel.Visible = $false
+            $r = Update-GenAITuiState -State $script:tp -Action @{ Type = 'TaskPanelFocus' }
+            $r.State.TaskPanel.Focused | Should -BeFalse
+        }
+    }
+    It 'focus defaults Selected to the first not-done/skipped step when none is active' {
+        InModuleScope PowerGenAI {
+            $script:tp.TaskPanel.Task.Steps = @(
+                @{ Num = 1; Desc = 'a'; Status = 'done' }
+                @{ Num = 2; Desc = 'b'; Status = 'skipped' }
+                @{ Num = 3; Desc = 'c'; Status = 'pending' }
+            )
+            $r = Update-GenAITuiState -State $script:tp -Action @{ Type = 'TaskPanelFocus' }
+            $r.State.TaskPanel.Selected | Should -Be 2
+        }
+    }
+    It 'move clamps within the step bounds when focused' {
+        InModuleScope PowerGenAI {
+            $script:tp.TaskPanel.Focused = $true; $script:tp.TaskPanel.Selected = 0
+            (Update-GenAITuiState -State $script:tp -Action @{ Type='TaskPanelMove'; Dir=-1 }).State.TaskPanel.Selected | Should -Be 0
+            $script:tp.TaskPanel.Selected = 3
+            (Update-GenAITuiState -State $script:tp -Action @{ Type='TaskPanelMove'; Dir=1 }).State.TaskPanel.Selected | Should -Be 3
+            $script:tp.TaskPanel.Selected = 0
+            (Update-GenAITuiState -State $script:tp -Action @{ Type='TaskPanelMove'; Dir=1 }).State.TaskPanel.Selected | Should -Be 1
+        }
+    }
+    It 'move is ignored when not focused' {
+        InModuleScope PowerGenAI {
+            $script:tp.TaskPanel.Focused = $false; $script:tp.TaskPanel.Selected = 1
+            (Update-GenAITuiState -State $script:tp -Action @{ Type='TaskPanelMove'; Dir=1 }).State.TaskPanel.Selected | Should -Be 1
+        }
+    }
+    It 'blur clears focus' {
+        InModuleScope PowerGenAI {
+            $script:tp.TaskPanel.Focused = $true
+            (Update-GenAITuiState -State $script:tp -Action @{ Type='TaskPanelBlur' }).State.TaskPanel.Focused | Should -BeFalse
+        }
+    }
+    It 'Enter emits a TaskRun effect and blurs (selection is informational for run)' {
+        InModuleScope PowerGenAI {
+            $script:tp.TaskPanel.Focused = $true; $script:tp.TaskPanel.Selected = 2
+            $r = Update-GenAITuiState -State $script:tp -Action @{ Type = 'TaskRunKey' }
+            @($r.Effects | Where-Object { $_.Type -eq 'TaskRun' }).Count | Should -Be 1
+            $r.State.TaskPanel.Focused | Should -BeFalse
+        }
+    }
+    It 'skip emits a TaskStep skip effect for the selected step number and blurs' {
+        InModuleScope PowerGenAI {
+            $script:tp.TaskPanel.Focused = $true; $script:tp.TaskPanel.Selected = 2   # step Num 3
+            $r = Update-GenAITuiState -State $script:tp -Action @{ Type = 'TaskSkipKey' }
+            $fx = @($r.Effects | Where-Object { $_.Type -eq 'TaskStep' })
+            $fx.Count | Should -Be 1
+            $fx[0].Verb | Should -Be 'skip'
+            $fx[0].Num | Should -Be 3
+            $r.State.TaskPanel.Focused | Should -BeFalse
+        }
+    }
+    It 'reset emits a TaskStep reset effect for the selected step number' {
+        InModuleScope PowerGenAI {
+            $script:tp.TaskPanel.Focused = $true; $script:tp.TaskPanel.Selected = 0   # step Num 1
+            $r = Update-GenAITuiState -State $script:tp -Action @{ Type = 'TaskResetKey' }
+            $fx = @($r.Effects | Where-Object { $_.Type -eq 'TaskStep' })
+            $fx[0].Verb | Should -Be 'reset'
+            $fx[0].Num | Should -Be 1
+        }
+    }
+    It 'run/skip/reset are graceful no-ops (no effect) when there is no task, but still blur' {
+        InModuleScope PowerGenAI {
+            $script:tp.TaskPanel.Task = $null
+            $script:tp.TaskPanel.Focused = $true
+            $r1 = Update-GenAITuiState -State $script:tp -Action @{ Type = 'TaskRunKey' }
+            @($r1.Effects).Count | Should -Be 0
+            $r1.State.TaskPanel.Focused | Should -BeFalse
+            $script:tp.TaskPanel.Focused = $true
+            @((Update-GenAITuiState -State $script:tp -Action @{ Type = 'TaskSkipKey' }).Effects).Count | Should -Be 0
+            $script:tp.TaskPanel.Focused = $true
+            @((Update-GenAITuiState -State $script:tp -Action @{ Type = 'TaskResetKey' }).Effects).Count | Should -Be 0
+        }
+    }
+}

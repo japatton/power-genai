@@ -7,22 +7,28 @@ function Format-GenAITaskSidebar {
         Returns exactly -Height rows, each @{ Text; Color; Inverse=$false } padded/truncated to -Width.
         Row 0 is the ' TASK' title. With a task: a name row, a 'status . done/total done' row, a
         separator, then one row per step ('<glyph> <num> <desc>'); when steps exceed the room the window
-        centers on the active step and a ' +N more' row reports the remainder. A $null -Task renders a
-        ' (no active task)' hint. Step glyph/color by status: done U+2713/glyph-ok, active U+25B8/heading,
-        pending U+2022/text, failed U+2717/notice-warn, skipped U+2013/notice-dim. View-only (no Inverse).
+        centers on the active step (or the SELECTED step when focused) and a ' +N more' row reports the
+        remainder. A $null -Task renders a ' (no active task)' hint. Step glyph/color by status:
+        done U+2713/glyph-ok, active U+25B8/heading, pending U+2022/text, failed U+2717/notice-warn,
+        skipped U+2013/notice-dim. When -Focused, the step row whose index equals -Selected is marked
+        Inverse=$true (the session-sidebar selection mechanism); otherwise every row is Inverse=$false.
     .PARAMETER Task
         The snapshot object @{ Name; Status; Done; Total; Steps=@(@{Num;Desc;Status}) } or $null.
+    .PARAMETER Selected
+        The 0-based index (into the snapshot Steps array) of the highlighted step, or -1 for none.
+    .PARAMETER Focused
+        When $true, the -Selected step row renders Inverse and the overflow window biases to keep it visible.
     .PARAMETER Width
         Panel width in visible columns.
     .PARAMETER Height
         Number of rows to emit (the viewport band height).
     .EXAMPLE
-        $rows = Format-GenAITaskSidebar -Task $snap -Width 28 -Height 20
+        $rows = Format-GenAITaskSidebar -Task $snap -Selected 1 -Focused $true -Width 28 -Height 20
     .NOTES
         PowerShell 7.6+. Private (not exported). Pure.
     #>
     [CmdletBinding()]
-    param($Task, [int]$Width = 28, [int]$Height = 10)
+    param($Task, [int]$Selected = -1, [bool]$Focused = $false, [int]$Width = 28, [int]$Height = 10)
 
     $W = [Math]::Max(6, [int]$Width)
     $H = [Math]::Max(1, [int]$Height)
@@ -66,19 +72,24 @@ function Format-GenAITaskSidebar {
     $activeIdx = 0
     for ($i = 0; $i -lt $steps.Count; $i++) { if ([string]$steps[$i].Status -eq 'active') { $activeIdx = $i; break } }
 
+    # The overflow window centers on the active step; when focused, bias it to the SELECTED step instead.
+    $centerIdx = if ($Focused -and $Selected -ge 0 -and $Selected -lt $steps.Count) { $Selected } else { $activeIdx }
+
     if ($steps.Count -le $avail) {
-        $window = @($steps); $moreCount = 0
+        $window = @($steps); $moreCount = 0; $winStart = 0
     } else {
         $win = [Math]::Max(1, $avail - 1)   # reserve one row for '+N more'
-        $winStart = [Math]::Max(0, [Math]::Min($activeIdx - [int][Math]::Floor($win / 2), $steps.Count - $win))
+        $winStart = [Math]::Max(0, [Math]::Min($centerIdx - [int][Math]::Floor($win / 2), $steps.Count - $win))
         $window = @($steps[$winStart..($winStart + $win - 1)])
         $moreCount = $steps.Count - $win
     }
 
-    foreach ($s in $window) {
+    for ($j = 0; $j -lt $window.Count; $j++) {
+        $s = $window[$j]
         $g = & $glyph ([string]$s.Status)
         $line = ' ' + [string]$g.G + ' ' + [string]$s.Num + ' ' + [string]$s.Desc
-        $rows.Add([pscustomobject]@{ Text = (& $pad (& $fit $line $W)); Color = [string]$g.C; Inverse = $false })
+        $inv = ($Focused -and ($winStart + $j) -eq $Selected)
+        $rows.Add([pscustomobject]@{ Text = (& $pad (& $fit $line $W)); Color = [string]$g.C; Inverse = $inv })
     }
     if ($moreCount -gt 0) {
         $rows.Add([pscustomobject]@{ Text = (& $pad (' +' + $moreCount + ' more')); Color = 'notice-dim'; Inverse = $false })
