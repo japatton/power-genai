@@ -3,7 +3,7 @@ function Format-GenAITaskRunProgress {
     .SYNOPSIS
         Builds the /task run all per-step header and the run summary line (pure).
     .DESCRIPTION
-        Pure string builder. Kind 'step' -> "• [n/total] Step n: <desc>". Kind 'summary' -> a line keyed by
+        Pure string builder. Kind 'step' -> "[char]0x25B8 [n/total] <desc>" (the panel active glyph). Kind 'summary' -> a line keyed by
         StopReason (complete / max / failed / declined / paused / none), with a "/task run all to resume" hint when
         steps remain. No IO, no state.
     .NOTES
@@ -16,7 +16,7 @@ function Format-GenAITaskRunProgress {
         [int]$Done, [string]$StopReason, [int]$StopStep
     )
     if ($Kind -eq 'step') {
-        return ('• [' + $StepNumber + '/' + $Total + '] Step ' + $StepNumber + ': ' + $Description)
+        return (([char]0x25B8) + ' [' + $StepNumber + '/' + $Total + '] ' + $Description)
     }
     switch ($StopReason) {
         'complete' { return ('✓ Done - all steps complete or skipped (' + $Done + ' this run).') }

@@ -10,6 +10,12 @@ Describe 'Format-GenAITaskRunProgress' {
             $s | Should -Match 'update the manifest'
         }
     }
+    It 'uses the panel active glyph and drops the redundant "Step n:" label (exact string)' {
+        InModuleScope PowerGenAI {
+            $s = Format-GenAITaskRunProgress -Kind 'step' -StepNumber 3 -Total 7 -Description 'update the manifest'
+            $s | Should -BeExactly (([char]0x25B8) + ' [3/7] update the manifest')
+        }
+    }
     It 'formats the complete summary' {
         InModuleScope PowerGenAI {
             Format-GenAITaskRunProgress -Kind 'summary' -Done 7 -StopReason 'complete' | Should -Match 'complete'
