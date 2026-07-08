@@ -93,6 +93,16 @@ Describe 'Get-GenAIInlineSegment (roles)' {
             ($s | Where-Object Color -eq 'link').Text | Should -Be 'https://x.io'
         }
     }
+    It 'never fires underscore italics intra-word (env vars and snake_case stay verbatim)' {
+        InModuleScope PowerGenAI {
+            $s1 = @(Get-GenAIInlineSegment -Line 'set POWERGENAI_NO_WELCOME to skip' -BaseRole 'text')
+            ($s1 | ForEach-Object Text) -join '' | Should -Be 'set POWERGENAI_NO_WELCOME to skip'
+            ($s1 | Where-Object Color -eq 'emphasis').Count | Should -Be 0
+            $s2 = @(Get-GenAIInlineSegment -Line 'open task_state_helper.ps1 next' -BaseRole 'text')
+            ($s2 | ForEach-Object Text) -join '' | Should -Be 'open task_state_helper.ps1 next'
+            ($s2 | Where-Object Color -eq 'emphasis').Count | Should -Be 0
+        }
+    }
     It 'parses a mixed line of bold, italics, code, a link, and a bare URL' {
         InModuleScope PowerGenAI {
             $s = @(Get-GenAIInlineSegment -Line '**b** and *i* and `c` and [t](u) and http://z' -BaseRole 'text')

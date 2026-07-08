@@ -1,8 +1,10 @@
 # Alternation groups (precedence = left-to-right): 1=code, 2=bold (must win over italics),
 # 3=status glyphs, 4=*italic*, 5=_italic_, 6=markdown link (7=text, 8=url nested inside 6),
 # 9=bare URL. Italics require a non-space, non-marker first char so multiplication/identifiers
-# and empty markers do not match.
-$script:genAIInlineSegmentRx = [regex]::new('(`[^`]+`)|(\*\*[^*]+\*\*)|([✅✔✖❌⚠]️?)|(\*[^*\s][^*]*\*)|(_[^_\s][^_]*_)|(\[([^\]]+)\]\((\S+?)\))|(https?://[^\s)]+)', [System.Text.RegularExpressions.RegexOptions]::Compiled)
+# and empty markers do not match. Underscore italics additionally never fire intra-word
+# ((?<!\w)..(?!\w), the CommonMark rule), so env vars / snake_case names
+# (POWERGENAI_NO_WELCOME, task_state_helper.ps1) stay literal.
+$script:genAIInlineSegmentRx = [regex]::new('(`[^`]+`)|(\*\*[^*]+\*\*)|([✅✔✖❌⚠]️?)|(\*[^*\s][^*]*\*)|((?<!\w)_[^_\s][^_]*_(?!\w))|(\[([^\]]+)\]\((\S+?)\))|(https?://[^\s)]+)', [System.Text.RegularExpressions.RegexOptions]::Compiled)
 
 function Get-GenAIInlineSegment {
     <#
