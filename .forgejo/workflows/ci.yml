@@ -1,8 +1,8 @@
-# PowerGenAI CI. Requires a Forgejo Actions runner with PowerShell 7.6+ installed — any OS: the
-# suite is cross-platform as of 2026-07-19 (app-data root helper; Windows-only cmdlets stubbed in
-# tests). Still labeled 'windows' and dormant until a matching runner exists; point runs-on at a
-# registered runner label (e.g. the Linux runner) to activate it, after installing pwsh there.
-# Until then, run `./build.ps1 -Task CI` locally.
+# PowerGenAI CI. Runs on the self-hosted 'windows' runner (WIN-CI: Windows Server 2025 VM on
+# TrueNAS, host-mode act_runner, pwsh 7.6 + git + node preinstalled). Live since 2026-07-19.
+# The suite is cross-platform (app-data root helper; Windows-only cmdlets stubbed in tests), so
+# it could also run on the Linux runner by changing runs-on — but Windows is the real target.
+# Run `./build.ps1 -Task CI` locally for the same checks without pushing.
 name: CI
 
 on:
@@ -10,6 +10,7 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -24,6 +25,7 @@ jobs:
 
       - name: Upload test results
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v3
         with:
           name: test-results
