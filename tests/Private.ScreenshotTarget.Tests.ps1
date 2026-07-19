@@ -18,29 +18,32 @@ Describe 'Get-GenAIScreenshotTarget' {
     }
     It 'empty arg with a session dir builds shot-<ts>.png under the session dir' {
         InModuleScope PowerGenAI {
-            $r = Get-GenAIScreenshotTarget -Arg '' -SessionDir 'C:\sess' -Timestamp '20260621-120000'
+            $sess = Join-Path $TestDrive 'sess'
+            $r = Get-GenAIScreenshotTarget -Arg '' -SessionDir $sess -Timestamp '20260621-120000'
             $r.Mode | Should -Be 'File'
-            $r.Path | Should -Be (Join-Path 'C:\sess' 'shot-20260621-120000.png')
+            $r.Path | Should -Be (Join-Path $sess 'shot-20260621-120000.png')
         }
     }
-    It 'empty arg with no session dir falls back to %APPDATA%\PowerGenAI\screenshots' {
+    It 'empty arg with no session dir falls back to the app-data screenshots dir' {
         InModuleScope PowerGenAI {
             $r = Get-GenAIScreenshotTarget -Arg '' -SessionDir '' -Timestamp '20260621-120000'
-            $expected = Join-Path (Join-Path $env:APPDATA 'PowerGenAI\screenshots') 'shot-20260621-120000.png'
+            $expected = Join-Path (Join-Path (Get-GenAIAppDataRoot) 'screenshots') 'shot-20260621-120000.png'
             $r.Mode | Should -Be 'File'
             $r.Path | Should -Be $expected
         }
     }
     It 'relative path with a session dir joins under the session dir' {
         InModuleScope PowerGenAI {
-            $r = Get-GenAIScreenshotTarget -Arg 'pics\a.png' -SessionDir 'C:\sess' -Timestamp '20260621-120000'
+            $sess = Join-Path $TestDrive 'sess'
+            $r = Get-GenAIScreenshotTarget -Arg 'pics\a.png' -SessionDir $sess -Timestamp '20260621-120000'
             $r.Mode | Should -Be 'File'
-            $r.Path | Should -Be (Join-Path 'C:\sess' 'pics\a.png')
+            $r.Path | Should -Be (Join-Path $sess 'pics\a.png')
         }
     }
     It 'rooted path is used as-is even with a session dir' {
         InModuleScope PowerGenAI {
-            (Get-GenAIScreenshotTarget -Arg 'C:\out\a.png' -SessionDir 'C:\sess' -Timestamp '20260621-120000').Path | Should -Be 'C:\out\a.png'
+            $rooted = Join-Path $TestDrive 'out/a.png'
+            (Get-GenAIScreenshotTarget -Arg $rooted -SessionDir (Join-Path $TestDrive 'sess') -Timestamp '20260621-120000').Path | Should -Be $rooted
         }
     }
     It 'relative path with no session dir is used as-is' {

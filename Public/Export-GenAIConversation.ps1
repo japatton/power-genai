@@ -40,7 +40,7 @@ function Export-GenAIConversation {
         if ($script:genAISessionWorkingDir) {
             $dir = $script:genAISessionWorkingDir
         } else {
-            $dir = Join-Path $env:APPDATA 'PowerGenAI\exports'
+            $dir = Join-Path (Get-GenAIAppDataRoot) 'exports'
         }
         if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
         $path = Join-Path $dir ("chat-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.md')

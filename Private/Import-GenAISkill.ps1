@@ -36,9 +36,7 @@ function Import-GenAISkill {
     if (-not $Path -or $Path.Count -eq 0) {
         $Path = @()
         if (-not [string]::IsNullOrWhiteSpace($BuiltinPath)) { $Path += $BuiltinPath }
-        $base = $env:APPDATA
-        if ([string]::IsNullOrWhiteSpace($base)) { $base = $env:USERPROFILE }
-        if (-not [string]::IsNullOrWhiteSpace($base)) { $Path += (Join-Path $base 'PowerGenAI\Skills') }
+        $Path += (Join-Path (Get-GenAIAppDataRoot) 'Skills')
     }
 
     $loaded = @()

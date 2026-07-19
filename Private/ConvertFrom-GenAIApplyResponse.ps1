@@ -11,7 +11,7 @@ function ConvertFrom-GenAIApplyResponse {
         $path = [string]$f.path
         if ([string]::IsNullOrWhiteSpace($path)) { throw "Apply response has a file with no path." }
         $norm = ($path -replace '\\', '/').Trim()
-        if ([System.IO.Path]::IsPathRooted($norm) -or (@($norm -split '/') -contains '..')) {
+        if ([System.IO.Path]::IsPathRooted($norm) -or $norm -match '^[A-Za-z]:' -or (@($norm -split '/') -contains '..')) {
             throw "Unsafe path in apply response: '$path'."
         }
         $result.Add([pscustomobject]@{ Path = $norm; Content = [string]$f.content })

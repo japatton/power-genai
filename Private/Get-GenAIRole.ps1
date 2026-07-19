@@ -13,7 +13,7 @@ function Get-GenAIRolePath {
     $builtin = if ($module) { Join-Path $module.ModuleBase 'Roles' } else { $null }
     return @{
         Builtin = $builtin
-        User = (Join-Path $env:APPDATA 'PowerGenAI\Roles')
+        User = (Join-Path (Get-GenAIAppDataRoot) 'Roles')
     }
 }
 

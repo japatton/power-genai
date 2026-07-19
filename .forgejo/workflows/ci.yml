@@ -1,6 +1,8 @@
-# PowerGenAI CI. Requires a WINDOWS Forgejo Actions runner with PowerShell 7.6+ installed (the
-# module is pwsh-only and its tests touch Windows-only APIs). It stays dormant until such a runner
-# is registered with the 'windows' label. Until then, run `./build.ps1 -Task CI` locally.
+# PowerGenAI CI. Requires a Forgejo Actions runner with PowerShell 7.6+ installed — any OS: the
+# suite is cross-platform as of 2026-07-19 (app-data root helper; Windows-only cmdlets stubbed in
+# tests). Still labeled 'windows' and dormant until a matching runner exists; point runs-on at a
+# registered runner label (e.g. the Linux runner) to activate it, after installing pwsh there.
+# Until then, run `./build.ps1 -Task CI` locally.
 name: CI
 
 on:

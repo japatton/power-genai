@@ -1,6 +1,16 @@
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
+    # Get-CimInstance is Windows-only; stub it on other platforms so Pester can attach mocks
+    # (these tests exercise the platform-neutral prompt building, not CIM itself).
+    $script:__cimStubbed = $false
+    if (-not (Get-Command Get-CimInstance -ErrorAction SilentlyContinue)) {
+        function global:Get-CimInstance { [CmdletBinding()] param([string]$ClassName) }
+        $script:__cimStubbed = $true
+    }
+}
+AfterAll {
+    if ($script:__cimStubbed) { Remove-Item Function:\Get-CimInstance -ErrorAction SilentlyContinue }
 }
 
 Describe 'Triage commands' {

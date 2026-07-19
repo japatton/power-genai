@@ -6,8 +6,9 @@ BeforeAll {
 Describe 'Get-GenAICheckpointPath' {
     It 'builds <root>\<safe>\checkpoints' {
         InModuleScope PowerGenAI {
-            $p = Get-GenAICheckpointPath -SessionName 'My Proj' -Root 'C:\reg'
-            $p | Should -Be (Join-Path (Join-Path 'C:\reg' (ConvertTo-GenAISessionSafeName -Name 'My Proj')) 'checkpoints')
+            $root = Join-Path $TestDrive 'reg'
+            $p = Get-GenAICheckpointPath -SessionName 'My Proj' -Root $root
+            $p | Should -Be (Join-Path (Join-Path $root (ConvertTo-GenAISessionSafeName -Name 'My Proj')) 'checkpoints')
         }
     }
 }

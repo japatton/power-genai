@@ -2,12 +2,7 @@ function Get-GenAIWelcomeMarkerPath {
     <# .SYNOPSIS Path to the first-run marker (%APPDATA%\PowerGenAI\.welcomed, or under -Root for tests). #>
     [CmdletBinding()]
     param([string]$Root)
-    $base = if (-not [string]::IsNullOrWhiteSpace($Root)) { $Root } else {
-        $b = $env:APPDATA
-        if ([string]::IsNullOrWhiteSpace($b)) { $b = $env:USERPROFILE }
-        if ([string]::IsNullOrWhiteSpace($b)) { $b = $env:TEMP }
-        Join-Path $b 'PowerGenAI'
-    }
+    $base = if (-not [string]::IsNullOrWhiteSpace($Root)) { $Root } else { Get-GenAIAppDataRoot }
     return (Join-Path $base '.welcomed')
 }
 

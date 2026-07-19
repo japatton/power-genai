@@ -1,6 +1,20 @@
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
+    # Get-CimInstance / Get-HotFix are Windows-only; stub them on other platforms so Pester can
+    # attach mocks (these tests exercise the platform-neutral prompt building, not CIM itself).
+    $script:__winStubs = @()
+    if (-not (Get-Command Get-CimInstance -ErrorAction SilentlyContinue)) {
+        function global:Get-CimInstance { [CmdletBinding()] param([string]$ClassName) }
+        $script:__winStubs += 'Get-CimInstance'
+    }
+    if (-not (Get-Command Get-HotFix -ErrorAction SilentlyContinue)) {
+        function global:Get-HotFix { [CmdletBinding()] param() }
+        $script:__winStubs += 'Get-HotFix'
+    }
+}
+AfterAll {
+    foreach ($cmd in $script:__winStubs) { Remove-Item ("Function:\" + $cmd) -ErrorAction SilentlyContinue }
 }
 
 Describe 'Round-2 triage / utility commands' {
