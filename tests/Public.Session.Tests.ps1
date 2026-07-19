@@ -308,7 +308,7 @@ Describe 'Set-GenAISession new single-save' {
             $script:genAIChatHistory = @()
             Mock Save-GenAISession { $script:__c++ }
             $script:__c = 0
-            Set-GenAISession -CommandInput 'new proj C:\' 6>$null
+            Set-GenAISession -CommandInput ('new proj ' + $TestDrive) 6>$null
             $script:__c | Should -Be 1
         }
     }

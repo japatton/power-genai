@@ -8,9 +8,9 @@ function Restore-GenAIWorkspaceSnapshot {
     )
     $commitObj = Get-GenAIGitObject -RepoPath $StorePath -Id $CommitId
     $tree = (ConvertFrom-GenAIGitCommit -Content $commitObj.Content).Tree
-    $root = ([System.IO.Path]::GetFullPath($WorkingDir)).TrimEnd('\') + '\'
+    $root = ([System.IO.Path]::GetFullPath($WorkingDir)).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
     foreach ($e in (Expand-GenAIGitTree -RepoPath $StorePath -TreeId $tree)) {
-        $abs = [System.IO.Path]::GetFullPath((Join-Path $WorkingDir ($e.Path -replace '/', '\')))
+        $abs = [System.IO.Path]::GetFullPath((Join-Path $WorkingDir ([string]$e.Path)))
         if (-not $abs.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
         $blob = Get-GenAIGitObject -RepoPath $StorePath -Id $e.Id
         $dir = Split-Path -Path $abs -Parent

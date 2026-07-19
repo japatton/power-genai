@@ -18,7 +18,7 @@ function Import-GenAIProjectContext {
     #>
     [CmdletBinding()]
     param(
-        [string]$GlobalPath = (Join-Path $env:APPDATA 'PowerGenAI\POWERGENAI.md'),
+        [string]$GlobalPath = (Join-Path (Get-GenAIAppDataRoot) 'POWERGENAI.md'),
         [string]$LocalPath = (Join-Path (Get-Location).Path 'POWERGENAI.md')
     )
 

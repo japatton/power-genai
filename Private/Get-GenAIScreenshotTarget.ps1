@@ -32,7 +32,7 @@ function Get-GenAIScreenshotTarget {
         $baseDir = if (-not [string]::IsNullOrWhiteSpace($SessionDir)) {
             $SessionDir
         } else {
-            Join-Path $env:APPDATA 'PowerGenAI\screenshots'
+            Join-Path (Get-GenAIAppDataRoot) 'screenshots'
         }
         return @{ Mode = 'File'; Path = (Join-Path $baseDir "shot-$Timestamp.png") }
     }

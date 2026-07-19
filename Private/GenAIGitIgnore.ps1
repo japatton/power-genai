@@ -37,10 +37,10 @@ function Get-GenAIGitIgnoreRule {
     param([Parameter(Mandatory)][string]$RepoPath)
     $rules = [System.Collections.Generic.List[object]]::new()
     $files = Get-ChildItem -LiteralPath $RepoPath -Recurse -File -Filter '.gitignore' -Force |
-        Where-Object { $_.FullName -notmatch '\\\.git\\' } |
+        Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' } |
         Sort-Object { ($_.DirectoryName.Length) }
     foreach ($f in $files) {
-        $base = $f.DirectoryName.Substring($RepoPath.Length).TrimStart('\') -replace '\\', '/'
+        $base = $f.DirectoryName.Substring($RepoPath.Length).TrimStart('\', '/') -replace '\\', '/'
         foreach ($raw in (Get-Content -LiteralPath $f.FullName)) {
             $line = $raw -replace '\s+$', ''
             if ($line -eq '' -or $line.StartsWith('#')) { continue }

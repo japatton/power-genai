@@ -3,15 +3,12 @@ function Get-GenAIConversationPath {
     .SYNOPSIS
         Returns the per-user directory where saved conversations live.
     .DESCRIPTION
-        Resolves to %APPDATA%\PowerGenAI\conversations (falling back to %USERPROFILE% then %TEMP% if
-        APPDATA is unset). Runtime user data, like the input history - not part of the shipped module.
+        Resolves to conversations under the app-data root (Get-GenAIAppDataRoot: %APPDATA%\PowerGenAI on
+        Windows, ~/.config/PowerGenAI elsewhere). Runtime user data, like the input history - not part of the shipped module.
     .EXAMPLE
         $dir = Get-GenAIConversationPath
     .NOTES
         PowerShell 7.6+. Private (not exported).
     #>
-    $base = $env:APPDATA
-    if ([string]::IsNullOrWhiteSpace($base)) { $base = $env:USERPROFILE }
-    if ([string]::IsNullOrWhiteSpace($base)) { $base = $env:TEMP }
-    return (Join-Path $base 'PowerGenAI\conversations')
+    return (Join-Path (Get-GenAIAppDataRoot) 'conversations')
 }

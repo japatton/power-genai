@@ -19,8 +19,7 @@ function Import-GenAITheme {
     param([string]$UserPath)
 
     if ([string]::IsNullOrWhiteSpace($UserPath)) {
-        $base = $env:APPDATA; if ([string]::IsNullOrWhiteSpace($base)) { $base = $env:USERPROFILE }
-        $UserPath = Join-Path $base 'PowerGenAI\Themes'
+        $UserPath = Join-Path (Get-GenAIAppDataRoot) 'Themes'
     }
     $themes = @{}
     foreach ($kv in (Get-GenAIThemeRegistry).GetEnumerator()) { $themes[$kv.Key] = $kv.Value }
