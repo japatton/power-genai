@@ -77,12 +77,21 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   Memory (wiki-style markdown facts): `Get-GenAIMemoryPath` + `Resolve-GenAIMemoryScope` (store dirs
   + type-driven scope: user/feedback->global, project/reference->workspace) +
   `ConvertFrom-GenAIMemoryFile`/`ConvertTo-GenAIMemoryFile` (frontmatter+body parse/render, validated
-  `type` and `source`) + `Save-GenAIMemory`/`Import-GenAIMemory`/`Get-GenAIMemoryList`/
-  `Remove-GenAIMemory` (store IO) + `Format-GenAIMemoryIndex` (the 8000-char capped index) +
+  `type` and `source`; scalar frontmatter fields are newline-flattened so a value can't forge a
+  sibling key) + `Save-GenAIMemory`/`Import-GenAIMemory`/`Get-GenAIMemoryList` (store IO) +
+  `Format-GenAIMemoryIndex` (the 8000-char capped index) +
   `Import-GenAIMemoryStore` (parses once into `$script:GenAIMemory`/`$script:GenAIMemoryIndex` at
-  module load; every write path re-runs it to invalidate). The index is the THIRD part of
+  module load). **Every** cache-invalidation point must re-run it: each write path, `/reload`
+  (hand edits), and `Switch-GenAISessionTo` (re-keys the index to the new workspace - otherwise the
+  prompt silently carries the PREVIOUS workspace's facts while `/memory list` shows the new ones).
+  The index is the THIRD part of
   `Get-GenAISystemPrompt` (project context -> memory -> role). Every memory carries
-  `source: human|distilled`; `/remember` only ever writes `human`.
+  `source: human|distilled`; `/remember` only ever writes `human`, and refuses to overwrite a
+  different fact that shares its derived six-word name.
+  **Collection-return convention:** the memory helpers use plain `return @(...)` and EVERY call site
+  wraps in `@()`; `Private/GenAIGitIgnore.ps1:62` instead uses the leading-comma idiom (`return ,$a`)
+  with unwrapped call sites. Don't mix them - a leading-comma return read through `@()` yields
+  `Count = 1`.
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing; opt-in vim keybindings (`/vimode`, `$POWERGENAI_VIMODE`) add

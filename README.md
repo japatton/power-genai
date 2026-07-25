@@ -321,15 +321,25 @@ PowerGenAI keeps a **wiki-style markdown memory**: one fact per file, human-read
 human-editable, living beside Sessions under the app-data dir
 (`%APPDATA%\PowerGenAI\Memory\` on Windows, `~/.config/PowerGenAI/Memory/` elsewhere).
 
-- **`/remember <fact>`** writes a fact. `--type user|project|feedback|reference` sets its kind;
-  scope follows the type — `user` and `feedback` facts go to the **global** store (they follow you
-  between projects), `project` and `reference` facts to the **current workspace** — and
-  `--global`/`--workspace` overrides that.
+- **`/remember <fact>`** writes a fact. `--type user|project|feedback|reference` sets its kind
+  (**default `project`**); scope follows the type — `user` and `feedback` facts go to the **global**
+  store (they follow you between projects), `project` and `reference` facts to the **current
+  workspace** — and `--global`/`--workspace` overrides that. `--type` with no value is an error, not
+  a fact.
+- A fact's **name comes from its first ~6 words**, and the name is the file's identity. Two facts
+  with the same six-word opening would collide, so `/remember` **refuses** rather than overwrite:
+  it prints the existing fact and its path, and you reword the opening, edit that file, or
+  `/memory rm <name>` first. Re-remembering the *same* text updates it in place. A fact whose
+  opening words contain no ASCII letters or digits is also refused — file names are ASCII-only, so
+  no name could be derived (the rest of the fact may be in any script).
 - **`/memory`** lists every fact with its type, scope, and **source** (`human` for anything you
   wrote, `distilled` for a model-proposed fact you approved). `show`, `search`, `rm` (confirms),
   and `promote`/`demote` (move between scopes) round it out.
 - A generated **index** of names and summaries rides into the standing prompt on every turn, capped
   at 8000 characters. `/context` reports what the standing prompt costs, separately from history.
+  The index is re-read on every write, on `/session switch` (so it always matches the active
+  workspace), and on `/reload` — which is how you pick up a **hand edit** to a memory file
+  mid-session.
 - Each file's `triggers:` line is a comma-separated keyword list; `/memory search` matches against
   it today, and it's reserved for automatic relevance recall in a later sub-project.
 
