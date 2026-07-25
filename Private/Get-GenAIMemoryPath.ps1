@@ -7,6 +7,11 @@ function Get-GenAIMemoryPath {
         -Scope global, and <...>\Memory\workspaces\<safe-name> for -Scope workspace (the safe name
         derives from -WorkingDir via ConvertTo-GenAISessionSafeName). The 'workspaces' interlevel
         keeps a workspace from ever colliding with the global dir. Creates nothing on disk.
+
+        Not quite pure: with -Scope workspace and -WorkingDir omitted it reads (Get-Location).Path,
+        so the answer depends on hidden process state. That is the fallback the module-load call
+        rides on (no session working dir exists yet at import), so callers that care which workspace
+        they are addressing MUST pass -WorkingDir explicitly rather than trust the cwd.
     .PARAMETER Scope
         'root' (default), 'global', or 'workspace'.
     .PARAMETER WorkingDir
@@ -16,7 +21,8 @@ function Get-GenAIMemoryPath {
     .EXAMPLE
         Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\dev\power-genai'
     .NOTES
-        PowerShell 7.6+. Private (not exported). Pure resolution: no I/O.
+        PowerShell 7.6+. Private (not exported). Resolution only - writes and creates nothing - but
+        the -WorkingDir-omitted workspace branch READS the current location, so it is not pure.
     #>
     [CmdletBinding()]
     [OutputType([string])]

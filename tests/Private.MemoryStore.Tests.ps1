@@ -70,7 +70,7 @@ Describe 'Save-GenAIMemory / Import-GenAIMemory' {
     }
 }
 
-Describe 'Get-GenAIMemoryList / Remove-GenAIMemory' {
+Describe 'Get-GenAIMemoryList' {
     BeforeEach {
         $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
     }
@@ -111,15 +111,6 @@ Describe 'Get-GenAIMemoryList / Remove-GenAIMemory' {
             $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
             $l.Count | Should -Be 1
             $l[0].Name | Should -Be 'good'
-        }
-    }
-    It 'removes by name from either scope and reports whether it deleted anything' {
-        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
-            param($R)
-            Save-GenAIMemory -Root $R -Scope global -Memory @{ Name = 'gone'; Type = 'user'; Source = 'human'; Triggers = @(); Body = 'x' } | Out-Null
-            Remove-GenAIMemory -Root $R -Name 'gone' -WorkingDir 'C:\w' | Should -BeTrue
-            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
-            Remove-GenAIMemory -Root $R -Name 'never-existed' -WorkingDir 'C:\w' | Should -BeFalse
         }
     }
 }

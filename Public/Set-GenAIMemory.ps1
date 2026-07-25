@@ -84,10 +84,9 @@ function Set-GenAIMemory {
             # memory or which file they were agreeing to destroy.
             $ans = Read-GenAIPrompt -Prompt "Delete memory '$($m.Name)' ($($m.Scope) scope) at $($m.Path)? (y/N)"
             if ([string]$ans -notmatch '^(y|yes)$') { Write-Host "`n• Kept.`n" -ForegroundColor Cyan; return }
-            # Delete the exact file the confirm prompt named ($m.Path), not a re-search by name -
-            # Remove-GenAIMemory searches workspace-before-global independently of $resolve's
-            # global-first tie-break, so by-name re-resolution could delete the OTHER scope's copy
-            # when the same name exists in both. See Remove-GenAIMemory's own tests for that helper.
+            # Delete the exact file the confirm prompt named ($m.Path), never a re-search by name:
+            # when the same name exists in BOTH scopes, any by-name re-resolution could pick the
+            # other scope's copy and delete something the user was not shown.
             if (Test-Path -LiteralPath ([string]$m.Path) -PathType Leaf) {
                 Remove-Item -LiteralPath ([string]$m.Path) -Force
                 Import-GenAIMemoryStore -WorkingDir $wd -Root $Root

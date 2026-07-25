@@ -39,5 +39,9 @@ function Get-GenAIMemoryList {
             $out.Add($m)
         }
     }
-    return @($out | Sort-Object { [string]$_.Name })
+    # -Stable matters: global is enumerated before workspace above, and Set-GenAIMemory's name
+    # resolution documents that global-first tie-break as the copy it acts on when the SAME name
+    # exists in both scopes. Without -Stable, Sort-Object may reorder equal keys and flip which
+    # copy /memory show|rm|promote targets.
+    return @($out | Sort-Object -Stable -Property { [string]$_.Name })
 }

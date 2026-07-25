@@ -34,6 +34,29 @@ Describe 'Import-GenAIMemoryStore' {
             @($script:GenAIMemory).Count | Should -Be 1
         }
     }
+    It 'loads the cwd workspace when WorkingDir is omitted (the module-load path)' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            # Import-GenAIMemoryStore runs at module load with no -WorkingDir and no session working
+            # dir set, so it resolves the workspace scope from the current location. TestHelpers
+            # resets the cache after import for hermeticity (keep it), which leaves this path
+            # otherwise untested - and it is the path the stale-index bug lived in.
+            $here = Join-Path $R 'launch-cwd'
+            New-Item -ItemType Directory -Path $here -Force | Out-Null
+            Push-Location -LiteralPath $here
+            try {
+                Save-GenAIMemory -Root $R -Scope workspace -WorkingDir (Get-Location).Path -Memory @{
+                    Name = 'cwd-fact'; Description = 'lives in the launch cwd'; Type = 'project'
+                    Source = 'human'; Triggers = @(); Created = 'c'; Updated = 'u'; Body = 'b'
+                } | Out-Null
+                $script:genAISessionWorkingDir = $null
+                Import-GenAIMemoryStore -Root $R
+                @($script:GenAIMemory).Count | Should -Be 1
+                $script:GenAIMemory[0].Name  | Should -Be 'cwd-fact'
+                $script:GenAIMemoryIndex     | Should -Match 'cwd-fact'
+            } finally { Pop-Location }
+        }
+    }
     It 'returns the records with -PassThru' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)

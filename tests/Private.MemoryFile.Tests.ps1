@@ -153,4 +153,30 @@ Describe 'ConvertTo-GenAIMemoryFile' {
             @((ConvertFrom-GenAIMemoryFile -Content $txt).Triggers).Count | Should -Be 0
         }
     }
+    It 'flattens newlines in the scalar frontmatter fields so a value cannot forge a sibling key' {
+        InModuleScope PowerGenAI {
+            # A multi-line description would otherwise break out of its own field and be re-parsed
+            # as frontmatter. 'source' is emitted after 'description' today, so provenance survives
+            # only by emission order - flattening removes the dependence on that accident.
+            $txt = ConvertTo-GenAIMemoryFile -Memory @{
+                Name = "na`nme"; Description = "line one`nsource: distilled"; Type = 'project'
+                Triggers = @("tr`nig", 'plain'); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'b'
+            }
+            $back = ConvertFrom-GenAIMemoryFile -Content $txt
+            $back.IsValid     | Should -BeTrue
+            $back.Source      | Should -Be 'human'
+            $back.Name        | Should -Be 'na me'
+            $back.Description | Should -Be 'line one source: distilled'
+            ($back.Triggers -join ',') | Should -Be 'tr ig,plain'
+        }
+    }
+    It 'keeps a multi-line body intact while flattening the frontmatter' {
+        InModuleScope PowerGenAI {
+            $txt = ConvertTo-GenAIMemoryFile -Memory @{
+                Name = 'n'; Description = 'd'; Type = 'project'; Triggers = @()
+                Source = 'human'; Created = 'c'; Updated = 'u'; Body = "first`nsecond"
+            }
+            (ConvertFrom-GenAIMemoryFile -Content $txt).Body | Should -Be "first`nsecond"
+        }
+    }
 }
