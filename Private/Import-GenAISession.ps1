@@ -20,8 +20,9 @@ function Import-GenAISession {
         [string]$Root
     )
     if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-GenAISessionPath }
-    $safe = ConvertTo-GenAISessionSafeName -Name $Name
-    $file = Join-Path (Join-Path $Root $safe) 'session.json'
+    # Resolve-GenAISafeNamePath, not the bare sanitizer: a session directory created under the
+    # pre-Unicode ASCII spelling must still be found (see that helper).
+    $file = Join-Path (Resolve-GenAISafeNamePath -Root $Root -Name $Name) 'session.json'
     if (-not (Test-Path -LiteralPath $file)) { return $null }
     try { $obj = (Get-Content -LiteralPath $file -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop) } catch { return $null }
     if (-not $obj) { return $null }

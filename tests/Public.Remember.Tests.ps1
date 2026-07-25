@@ -188,17 +188,85 @@ Describe 'New-GenAIMemory (/remember)' {
             @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
         }
     }
-    It 'tells a user writing in a non-Latin script that names are ASCII-only' {
+    # Names are Unicode-aware now: the sanitizer keeps \p{L}\p{N}, so a fact written entirely in a
+    # non-Latin script names itself in its own script instead of being refused. This replaces the
+    # old assertion that /remember told such a user "names are ASCII-only" - that message, and the
+    # rejection behind it, are gone.
+    It 'accepts a CJK-only fact and writes a readable file named in its own script' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            $script:genAISessionWorkingDir = 'C:\w'
+            $cjk = [string]::new([char[]]@(0x30C6, 0x30B9, 0x30C8))          # tesuto
+            New-GenAIMemory -CommandInput $cjk -Root $R
+            $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
+            $l.Count  | Should -Be 1
+            $l[0].Name | Should -Be $cjk
+            $l[0].Body | Should -Be $cjk
+            $l[0].Source | Should -Be 'human'
+            [System.IO.Path]::GetFileName([string]$l[0].Path) | Should -Be ($cjk + '.md')
+        }
+    }
+    It 'accepts a Cyrillic-only fact' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            $script:genAISessionWorkingDir = 'C:\w'
+            # 'proyekt sobran' - two Cyrillic words, so the derived name keeps both.
+            $cyr = [string]::new([char[]]@(0x43F, 0x440, 0x43E, 0x435, 0x43A, 0x442, 0x20, 0x441, 0x43E, 0x431, 0x440, 0x430, 0x43D))
+            New-GenAIMemory -CommandInput $cyr -Root $R
+            $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
+            $l.Count   | Should -Be 1
+            $l[0].Body | Should -Be $cyr
+            $l[0].Name | Should -Be ($cyr -replace ' ', '-')
+            Test-Path -LiteralPath ([string]$l[0].Path) -PathType Leaf | Should -BeTrue
+        }
+    }
+    It 'still refuses a fact whose opening words have no letters or digits at all' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
             $out = [System.Collections.Generic.List[string]]::new()
             Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
             $script:genAISessionWorkingDir = 'C:\w'
-            New-GenAIMemory -CommandInput ([string][char]0x30C6 + [string][char]0x30B9 + [string][char]0x30C8) -Root $R
+            New-GenAIMemory -CommandInput '!!!' -Root $R
             $joined = $out -join "`n"
-            $joined | Should -Match 'ASCII'
+            $joined | Should -Match 'no letters or digits'
             $joined | Should -Not -Match 'real word'
             @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
+        }
+    }
+    It 'still refuses a fact whose opening words are only punctuation and symbols' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAISessionWorkingDir = 'C:\w'
+            New-GenAIMemory -CommandInput '*** ??? ---' -Root $R
+            ($out -join "`n") | Should -Match "Can't name that memory"
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
+        }
+    }
+    # Culture-invariant lowercasing: under a Turkish-locale host, culture-sensitive .ToLower() turns
+    # 'I' into dotless 'i' (U+0131), not ASCII 'i' - so the identical fact would derive a different
+    # file name depending on which machine remembered it (this tool runs on both Windows and macOS
+    # boxes). New-GenAIMemory must use .ToLowerInvariant() so the name is locale-independent. This
+    # actually flips CurrentCulture to tr-TR for the duration of the call and restores it in a
+    # finally block, so it fails loudly if the culture-sensitive rule ever creeps back in.
+    It 'lowercases the derived name with invariant culture, never the Turkish dotless i' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            $script:genAISessionWorkingDir = 'C:\w'
+            $originalCulture = [System.Threading.Thread]::CurrentThread.CurrentCulture
+            try {
+                [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('tr-TR')
+                New-GenAIMemory -CommandInput 'I prefer pros and cons lists over prose' -Root $R
+            } finally {
+                [System.Threading.Thread]::CurrentThread.CurrentCulture = $originalCulture
+            }
+            $m = (@(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w'))[0]
+            $m.Name | Should -Match '^i-' -Because 'ToLowerInvariant must yield ascii i even under tr-TR'
+            $m.Name | Should -Not -Match ([string][char]0x131) -Because 'must never contain the Turkish dotless i'
         }
     }
 }

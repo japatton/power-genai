@@ -21,8 +21,10 @@ function Save-GenAISession {
         [string]$Root
     )
     if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-GenAISessionPath }
-    $safe = ConvertTo-GenAISessionSafeName -Name ([string]$Session.Name)
-    $dir = Join-Path $Root $safe
+    # Legacy-aware on the WRITE side on purpose: if this session already lives in a directory named
+    # under the pre-Unicode ASCII rule, writing the new spelling would fork one session into two
+    # directories that both enumerate under the same display name, splitting the conversation.
+    $dir = Resolve-GenAISafeNamePath -Root $Root -Name ([string]$Session.Name)
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     ($Session | ConvertTo-Json -Depth 12) | Set-Content -LiteralPath (Join-Path $dir 'session.json') -Encoding UTF8
 }

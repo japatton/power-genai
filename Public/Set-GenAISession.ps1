@@ -121,10 +121,15 @@ function Set-GenAISession {
             if (-not $rec) { Write-Host ("`n• No session named '" + $old + "'.`n") -ForegroundColor Yellow; return }
             if (Import-GenAISession -Name $new) { Write-Host ("`n• A session named '" + $new + "' already exists.`n") -ForegroundColor Yellow; return }
             $root = Get-GenAISessionPath
-            $oldDir = Join-Path $root (ConvertTo-GenAISessionSafeName -Name $old)
+            # Both sides go through Resolve-GenAISafeNamePath so they agree with where
+            # Save-GenAISession actually writes: $oldDir must name the directory the record was
+            # loaded FROM (possibly a pre-Unicode ASCII spelling) or the rename would leave it
+            # behind as a duplicate, and $newDir - resolved AFTER the save, so the just-written
+            # directory is the one that exists - must not accidentally point at $oldDir.
+            $oldDir = Resolve-GenAISafeNamePath -Root $root -Name $old
             $rec.Name = $new
             Save-GenAISession -Session $rec        # writes the new-name folder
-            $newDir = Join-Path $root (ConvertTo-GenAISessionSafeName -Name $new)
+            $newDir = Resolve-GenAISafeNamePath -Root $root -Name $new
             if ((Test-Path -LiteralPath $oldDir) -and ($oldDir -ne $newDir)) { Remove-Item -LiteralPath $oldDir -Recurse -Force }
             if ($isActiveRename) { $script:genAIActiveSession = $rec }   # live record now under the new name
             Write-Host ("`n• Renamed '" + $old + "' to '" + $new + "'.`n") -ForegroundColor Cyan
@@ -139,7 +144,9 @@ function Set-GenAISession {
             $ans = (Read-GenAIPrompt -Prompt ("Delete session '" + $name + "' and its conversation? (y/N)")).Trim()
             if ($ans -notmatch '^(y|yes)$') { Write-Host "`n• Removal cancelled.`n" -ForegroundColor Yellow; return }
             $isActive = ($activeName -eq [string]$rec.Name)
-            $dir = Join-Path (Get-GenAISessionPath) (ConvertTo-GenAISessionSafeName -Name $name)
+            # The directory Import-GenAISession just read the record from, legacy spelling included -
+            # otherwise /session rm would report success and leave the conversation on disk.
+            $dir = Resolve-GenAISafeNamePath -Root (Get-GenAISessionPath) -Name $name
             if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
             Write-Host ("`n• Removed session '" + $name + "'.`n") -ForegroundColor Cyan
             if ($isActive) {

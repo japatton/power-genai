@@ -329,9 +329,10 @@ human-editable, living beside Sessions under the app-data dir
 - A fact's **name comes from its first ~6 words**, and the name is the file's identity. Two facts
   with the same six-word opening would collide, so `/remember` **refuses** rather than overwrite:
   it prints the existing fact and its path, and you reword the opening, edit that file, or
-  `/memory rm <name>` first. Re-remembering the *same* text updates it in place. A fact whose
-  opening words contain no ASCII letters or digits is also refused — file names are ASCII-only, so
-  no name could be derived (the rest of the fact may be in any script).
+  `/memory rm <name>` first. Re-remembering the *same* text updates it in place. Names are
+  **Unicode-aware** — a fact written in Cyrillic, CJK, or accented Latin is named in its own script —
+  but a fact whose opening words contain no letters or digits at all (`/remember !!!`) is refused,
+  because no name could be derived from it.
 - **`/memory`** lists every fact with its type, scope, and **source** (`human` for anything you
   wrote, `distilled` for a model-proposed fact you approved). `show`, `search`, `rm` (confirms),
   and `promote`/`demote` (move between scopes) round it out.

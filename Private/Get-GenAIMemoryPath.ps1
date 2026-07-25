@@ -5,7 +5,7 @@ function Get-GenAIMemoryPath {
     .DESCRIPTION
         Returns <AppDataRoot>\Memory for -Scope root (the default), <...>\Memory\global for
         -Scope global, and <...>\Memory\workspaces\<safe-name> for -Scope workspace (the safe name
-        derives from -WorkingDir via ConvertTo-GenAISessionSafeName). The 'workspaces' interlevel
+        derives from -WorkingDir via Resolve-GenAISafeNamePath). The 'workspaces' interlevel
         keeps a workspace from ever colliding with the global dir. Creates nothing on disk.
 
         Not quite pure: with -Scope workspace and -WorkingDir omitted it reads (Get-Location).Path,
@@ -22,7 +22,9 @@ function Get-GenAIMemoryPath {
         Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\dev\power-genai'
     .NOTES
         PowerShell 7.6+. Private (not exported). Resolution only - writes and creates nothing - but
-        the -WorkingDir-omitted workspace branch READS the current location, so it is not pure.
+        the -WorkingDir-omitted workspace branch READS the current location, so it is not pure; the
+        workspace branch also probes with Test-Path (via Resolve-GenAISafeNamePath's legacy-name
+        fallback), which likewise never creates anything.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -39,8 +41,10 @@ function Get-GenAIMemoryPath {
         'global' { return (Join-Path $base 'global') }
         'workspace' {
             $wd = if (-not [string]::IsNullOrWhiteSpace($WorkingDir)) { $WorkingDir } else { (Get-Location).Path }
-            $safe = ConvertTo-GenAISessionSafeName -Name $wd
-            return (Join-Path (Join-Path $base 'workspaces') $safe)
+            # Legacy-aware: a working dir with a non-ASCII path segment used to sanitize differently,
+            # so resolve through Resolve-GenAISafeNamePath or every memory in that workspace would
+            # vanish from the listing and the prompt index behind a new, empty directory.
+            return (Resolve-GenAISafeNamePath -Root (Join-Path $base 'workspaces') -Name $wd)
         }
         default { return $base }
     }

@@ -20,8 +20,9 @@ function Import-GenAITask {
         [string]$Root
     )
     if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-GenAITaskPath }
-    $safe = ConvertTo-GenAITaskSafeName -Name $Name
-    $file = Join-Path (Join-Path $Root $safe) 'task.json'
+    # Resolve-GenAISafeNamePath, not the bare sanitizer: a task directory created under the
+    # pre-Unicode ASCII spelling must still be found (see that helper).
+    $file = Join-Path (Resolve-GenAISafeNamePath -Root $Root -Name $Name -Kind task) 'task.json'
     if (-not (Test-Path -LiteralPath $file)) { return $null }
     try { $obj = (Get-Content -LiteralPath $file -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop) } catch { return $null }
     if (-not $obj) { return $null }

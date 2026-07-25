@@ -245,7 +245,9 @@ function Set-GenAITask {
             if (-not $rec) { Write-GenAIOutput -Text ("`n• No task named '" + $name + "'.`n") -Color 'Yellow'; return }
             $ans = (Read-GenAIPrompt -Prompt ("Remove task '" + $name + "'? (y/N)")).Trim()
             if ($ans -notmatch '^(y|yes)$') { Write-GenAIOutput -Text "`n• Cancelled.`n" -Color 'DarkGray'; return }
-            $dir = Join-Path (Get-GenAITaskPath) (ConvertTo-GenAITaskSafeName -Name $name)
+            # The directory Import-GenAITask just read the record from, legacy spelling included -
+            # otherwise /task rm would report success and leave the task and its audit log on disk.
+            $dir = Resolve-GenAISafeNamePath -Root (Get-GenAITaskPath) -Name $name -Kind task
             if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
             if ($activeName -eq [string]$rec.Name) { $script:genAITaskActive = $null }
             if ($script:genAIVerifyConfirmedTasks) { $script:genAIVerifyConfirmedTasks.Remove([string]$rec.Name) }
