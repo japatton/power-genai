@@ -31,9 +31,16 @@ function Set-GenAIMemory {
     if ($raw -match '^(\S+)\s*(.*)$') { $verb = $Matches[1].ToLower(); $arg = $Matches[2].Trim() }
 
     $all = @(Get-GenAIMemoryList -WorkingDir $wd -Root $Root)
-    $find = {
+    $resolve = {
         param($n)
-        @($all | Where-Object { [string]$_.Name -eq $n }) | Select-Object -First 1
+        $hits = @($all | Where-Object { [string]$_.Name -eq $n })
+        [pscustomobject]@{ Record = ($hits | Select-Object -First 1); Count = $hits.Count }
+    }
+    $noteDup = {
+        param($m, $count, $verbing)
+        if ($count -gt 1) {
+            Write-Host "`n• Note: '$($m.Name)' also exists in the other scope; $verbing the $($m.Scope) copy.`n" -ForegroundColor DarkGray
+        }
     }
 
     switch ($verb) {
@@ -53,8 +60,10 @@ function Set-GenAIMemory {
             return
         }
         'show' {
-            $m = & $find $arg
+            $r = & $resolve $arg
+            $m = $r.Record
             if (-not $m) { Write-Host "`n• No memory named '$arg'. Try /memory list.`n" -ForegroundColor Yellow; return }
+            & $noteDup $m $r.Count 'showing'
             Write-Host "`n$($m.Name) ($($m.Type), $($m.Scope) scope, source: $($m.Source))" -ForegroundColor Cyan
             if (@($m.Triggers).Count -gt 0) { Write-Host ("  triggers: " + (@($m.Triggers) -join ', ')) -ForegroundColor DarkGray }
             Write-Host ("  " + [string]$m.Path) -ForegroundColor DarkGray
@@ -64,12 +73,19 @@ function Set-GenAIMemory {
             return
         }
         'rm' {
-            $m = & $find $arg
+            $r = & $resolve $arg
+            $m = $r.Record
             if (-not $m) { Write-Host "`n• No memory named '$arg'. Try /memory list.`n" -ForegroundColor Yellow; return }
+            & $noteDup $m $r.Count 'targeting'
             Write-Host "`nRemove '$($m.Name)' ($($m.Scope) scope)? This deletes $($m.Path)" -ForegroundColor Yellow
             $ans = Read-GenAIPrompt -Prompt 'Delete? (y/N) '
             if ([string]$ans -notmatch '^(y|yes)$') { Write-Host "`n• Kept.`n" -ForegroundColor Cyan; return }
-            if (Remove-GenAIMemory -Name $m.Name -WorkingDir $wd -Root $Root) {
+            # Delete the exact file the confirm prompt named ($m.Path), not a re-search by name -
+            # Remove-GenAIMemory searches workspace-before-global independently of $resolve's
+            # global-first tie-break, so by-name re-resolution could delete the OTHER scope's copy
+            # when the same name exists in both. See Remove-GenAIMemory's own tests for that helper.
+            if (Test-Path -LiteralPath ([string]$m.Path) -PathType Leaf) {
+                Remove-Item -LiteralPath ([string]$m.Path) -Force
                 Import-GenAIMemoryStore -WorkingDir $wd -Root $Root
                 Write-Host "`n• Removed '$($m.Name)'.`n" -ForegroundColor Cyan
             } else {
@@ -95,17 +111,30 @@ function Set-GenAIMemory {
             return
         }
         { $_ -in @('promote', 'demote') } {
-            $m = & $find $arg
+            $r = & $resolve $arg
+            $m = $r.Record
             if (-not $m) { Write-Host "`n• No memory named '$arg'. Try /memory list.`n" -ForegroundColor Yellow; return }
+            & $noteDup $m $r.Count 'moving'
             $target = if ($verb -eq 'promote') { 'global' } else { 'workspace' }
             if ([string]$m.Scope -eq $target) { Write-Host "`n• '$($m.Name)' is already in the $target scope.`n" -ForegroundColor Yellow; return }
+            $origPath = [string]$m.Path
+            # Source is carried through UNCHANGED - promote/demote is a location move only, never a
+            # provenance rewrite. A human-authored fact stays 'human'; a distilled one stays 'distilled'.
             $copy = @{
                 Name = $m.Name; Description = $m.Description; Type = $m.Type; Triggers = @($m.Triggers)
                 Source = $m.Source; Created = $m.Created; Updated = (Get-Date).ToString('s'); Body = $m.Body
             }
-            Save-GenAIMemory -Memory $copy -Scope $target -WorkingDir $wd -Root $Root | Out-Null
-            Remove-Item -LiteralPath ([string]$m.Path) -Force -ErrorAction SilentlyContinue
+            $newPath = Save-GenAIMemory -Memory $copy -Scope $target -WorkingDir $wd -Root $Root
+            Remove-Item -LiteralPath $origPath -Force -ErrorAction SilentlyContinue
             Import-GenAIMemoryStore -WorkingDir $wd -Root $Root
+            if (Test-Path -LiteralPath $origPath -PathType Leaf) {
+                # The write succeeded but the delete didn't - do NOT claim success, and do NOT try to
+                # undo the copy we just wrote (a clever rollback could itself fail and lose data).
+                # Leave both copies in place with an explicit warning naming both paths so the user
+                # can resolve it by hand.
+                Write-Host "`n• Warning: '$($m.Name)' was copied to the $target scope, but the original could not be removed - a copy now exists in BOTH scopes. Resolve manually.`n  new ($target): $newPath`n  original ($($m.Scope), still present): $origPath`n" -ForegroundColor Red
+                return
+            }
             Write-Host "`n• Moved '$($m.Name)' to the $target scope.`n" -ForegroundColor Cyan
             return
         }
@@ -116,7 +145,7 @@ function Set-GenAIMemory {
     }
 }
 
-Register-GenAISlashCommand -Name "memory" -Description "List/curate remembered facts (/memory [list|show|rm|search|promote])" -Type "Action" -Action {
+Register-GenAISlashCommand -Name "memory" -Description "List/curate remembered facts (/memory [list|show|rm|search|promote|demote])" -Type "Action" -Action {
     param($CommandInput)
     Set-GenAIMemory -CommandInput $CommandInput
 }
