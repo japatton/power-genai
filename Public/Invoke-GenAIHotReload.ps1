@@ -41,6 +41,15 @@
     $script:GenAISkills = @{}
     Import-GenAISkill -BuiltinPath (Join-Path $moduleRoot 'Skills')
 
+    # Re-read the markdown memory store. The store is human-editable by design, so /reload is the
+    # documented way to pick up a hand edit; without this the stale cached index keeps riding into
+    # every prompt for the rest of the session. This lands in MODULE scope (verified empirically,
+    # including through the registered /reload action and across two consecutive reloads): the
+    # reload's `. $sb` dot-sources into this function's own local scope rather than the global one,
+    # so the running Invoke-GenAIHotReload keeps the module's session state and $script: here is the
+    # same $script: that Get-GenAISystemPrompt reads.
+    Import-GenAIMemoryStore
+
     Write-Host "• Hot-Reload complete! Type /help to see your new commands.`n" -ForegroundColor Green
 }
 

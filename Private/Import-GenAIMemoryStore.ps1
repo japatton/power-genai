@@ -7,7 +7,8 @@ function Import-GenAIMemoryStore {
         than re-read per turn (the same pattern as Import-GenAISkill -> $script:GenAISkills; the
         perf audit flags per-turn rework). Sets $script:GenAIMemory (always an array) and
         $script:GenAIMemoryIndex (the string Get-GenAISystemPrompt injects). Re-runnable: called at
-        module load, by /reload, and by every write path as its invalidation step.
+        module load, by /reload (to pick up hand edits), on every session activation/switch (to
+        re-key the index to the new working dir), and by every write path as its invalidation step.
     .PARAMETER WorkingDir
         The workspace scope to load alongside global; defaults to the active session's working dir.
     .PARAMETER Root

@@ -268,6 +268,12 @@ function Switch-GenAISessionTo {
         $local = Join-Path ([string]$Session.WorkingDir) 'POWERGENAI.md'
         $script:genAIProjectContext = (Import-GenAIProjectContext -LocalPath $local).Context
     } catch { }
+    # Re-key the memory store to THIS session's working dir. The cached index
+    # ($script:GenAIMemoryIndex) is injected into the standing prompt on every turn, so a switch that
+    # only moved POWERGENAI.md would keep feeding the model the PREVIOUS workspace's facts while
+    # /memory list (which re-reads by working dir) showed the new ones - a silent, invisible mismatch.
+    # Every startup activation path also funnels through here, so the launch case is covered too.
+    try { Import-GenAIMemoryStore -WorkingDir ([string]$Session.WorkingDir) } catch { }
     $script:genAITuiForceRepaint = $true
 }
 

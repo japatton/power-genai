@@ -27,6 +27,13 @@ Describe 'Slash command registration' {
 }
 
 Describe '/reload re-registers commands' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            # /reload now re-reads the memory store; keep it off the REAL per-user store.
+            $script:mroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+            Mock Get-GenAIAppDataRoot { $script:mroot }
+        }
+    }
     It 'repopulates the registry after a clear + reload' {
         InModuleScope PowerGenAI {
             $script:GenAISlashCommands.Clear()
@@ -34,6 +41,26 @@ Describe '/reload re-registers commands' {
             Invoke-GenAIHotReload
             @($script:GenAISlashCommands.Keys) | Should -Contain 'models'
             @($script:GenAISlashCommands.Keys) | Should -Contain 'buildfeature'
+        }
+    }
+    It 'invalidates the memory cache so a hand-edited memory reaches the standing prompt' {
+        InModuleScope PowerGenAI {
+            Mock Write-Host { }
+            $script:genAISessionWorkingDir = Join-Path $script:mroot 'ws'
+            $script:genAIProjectContext = $null
+            $script:genAIActiveRole = $null
+            Import-GenAIMemoryStore
+            (Get-GenAISystemPrompt) | Should -Not -Match 'hand-edited-fact'
+            # Simulate the user editing the store by hand while the session is live.
+            Save-GenAIMemory -Scope global -Memory @{
+                Name = 'hand-edited-fact'; Description = 'added by a hand edit'; Type = 'user'
+                Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'b'
+            } | Out-Null
+            (Get-GenAISystemPrompt) | Should -Not -Match 'hand-edited-fact'
+            Invoke-GenAIHotReload
+            # Assert on what Get-GenAISystemPrompt actually reads, not merely on the cache variable:
+            # /reload dot-sources into other scopes, so module-scope visibility is the real contract.
+            (Get-GenAISystemPrompt) | Should -Match 'hand-edited-fact'
         }
     }
 }

@@ -157,3 +157,61 @@ Describe 'Set-GenAIMemory (/memory)' {
         }
     }
 }
+
+Describe 'memory index follows the active session' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:aroot = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            # Redirect BOTH persistence roots into TestDrive: the memory store resolves under
+            # Get-GenAIAppDataRoot, and Switch-GenAISessionTo saves the activated record.
+            Mock Get-GenAIAppDataRoot { $script:aroot }
+            Mock Get-GenAISessionPath { Join-Path $script:aroot 'Sessions' }
+            Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
+            Mock Write-Host { }
+            $script:wsA = Join-Path $script:aroot 'projA'
+            $script:wsB = Join-Path $script:aroot 'projB'
+            $base = @{ Type = 'project'; Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u' }
+            Save-GenAIMemory -Scope workspace -WorkingDir $script:wsA -Memory ($base + @{
+                Name = 'fact-alpha'; Description = 'alpha belongs to workspace A'; Body = 'alpha body' }) | Out-Null
+            Save-GenAIMemory -Scope workspace -WorkingDir $script:wsB -Memory ($base + @{
+                Name = 'fact-bravo'; Description = 'bravo belongs to workspace B'; Body = 'bravo body' }) | Out-Null
+            $script:genAISessionWorkingDir = $script:wsA
+            $script:genAIActiveRole = $null
+            $script:genAIProjectContext = $null
+            Import-GenAIMemoryStore -WorkingDir $script:wsA
+        }
+    }
+    It 'injects the new workspace facts and drops the old ones after a session switch' {
+        InModuleScope PowerGenAI {
+            # Precondition: the index the standing prompt injects holds workspace A's fact only.
+            $script:GenAIMemoryIndex | Should -Match 'fact-alpha'
+            $rec = New-GenAISessionRecord -Name 'projB' -WorkingDir $script:wsB -Model 'm' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $script:GenAIMemoryIndex | Should -Match 'fact-bravo'
+            $script:GenAIMemoryIndex | Should -Not -Match 'fact-alpha'
+            # The value actually injected into every outbound turn, not just the cache variable.
+            $sys = Get-GenAISystemPrompt
+            $sys | Should -Match 'fact-bravo'
+            $sys | Should -Not -Match 'fact-alpha'
+        }
+    }
+    It 'keeps the injected index and /memory list in agreement after a switch' {
+        InModuleScope PowerGenAI {
+            $rec = New-GenAISessionRecord -Name 'projB' -WorkingDir $script:wsB -Model 'm' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $listed = @(Get-GenAIMemoryList -WorkingDir $script:genAISessionWorkingDir)
+            @($listed).Count | Should -Be 1
+            $listed[0].Name  | Should -Be 'fact-bravo'
+            $script:GenAIMemoryIndex | Should -Match ([regex]::Escape($listed[0].Name))
+        }
+    }
+    It 'survives an unreadable memory store without aborting the switch' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIMemoryList { throw 'store exploded' }
+            $rec = New-GenAISessionRecord -Name 'projB' -WorkingDir $script:wsB -Model 'm' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $script:genAIActiveSession.Name     | Should -Be 'projB'
+            $script:genAISessionWorkingDir      | Should -Be $script:wsB
+        }
+    }
+}
