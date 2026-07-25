@@ -218,12 +218,13 @@ function Resolve-GenAIMemoryScope {
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0; Invoke-Pester -Path ./tests/Private.MemoryPath.Tests.ps1 -Output Detailed"`
-Expected: PASS, 11 tests.
+Expected: PASS, 10 tests.
 
 - [ ] **Step 5: Lint and commit**
 
 ```bash
-pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Get-GenAIMemoryPath.ps1,./Private/Resolve-GenAIMemoryScope.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
+pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Get-GenAIMemoryPath.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
+pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Resolve-GenAIMemoryScope.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
 git add Private/Get-GenAIMemoryPath.ps1 Private/Resolve-GenAIMemoryScope.ps1 tests/Private.MemoryPath.Tests.ps1
 git commit -m "feat(memory): memory store path + type-driven scope resolution"
 ```
@@ -747,7 +748,8 @@ Expected: PASS, 5 tests.
 - [ ] **Step 5: Lint and commit**
 
 ```bash
-pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Save-GenAIMemory.ps1,./Private/Import-GenAIMemory.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
+pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Save-GenAIMemory.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
+pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Import-GenAIMemory.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
 git add Private/Save-GenAIMemory.ps1 Private/Import-GenAIMemory.ps1 tests/Private.MemoryStore.Tests.ps1
 git commit -m "feat(memory): save and load single memory files"
 ```
@@ -926,7 +928,8 @@ Expected: PASS, 10 tests.
 - [ ] **Step 5: Lint and commit**
 
 ```bash
-pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Get-GenAIMemoryList.ps1,./Private/Remove-GenAIMemory.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
+pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Get-GenAIMemoryList.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
+pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Remove-GenAIMemory.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
 git add Private/Get-GenAIMemoryList.ps1 Private/Remove-GenAIMemory.ps1 tests/Private.MemoryStore.Tests.ps1
 git commit -m "feat(memory): enumerate both scopes and remove by name"
 ```
@@ -1206,7 +1209,8 @@ Expected: the whole suite still passes (module import must not break — `Import
 - [ ] **Step 6: Lint and commit**
 
 ```bash
-pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Import-GenAIMemoryStore.ps1,./PowerGenAI.psm1 -Settings ./PSScriptAnalyzerSettings.psd1"
+pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Import-GenAIMemoryStore.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
+pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./PowerGenAI.psm1 -Settings ./PSScriptAnalyzerSettings.psd1"
 git add Private/Import-GenAIMemoryStore.ps1 PowerGenAI.psm1 tests/Private.MemoryCache.Tests.ps1
 git commit -m "feat(memory): cache the store in module state, loaded at import"
 ```
@@ -1922,7 +1926,8 @@ Expected: every existing `/context` and meter test still passes (the three origi
 - [ ] **Step 6: Lint and commit**
 
 ```bash
-pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Get-GenAIContextMeter.ps1,./Public/Set-GenAIContext.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
+pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Private/Get-GenAIContextMeter.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
+pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./Public/Set-GenAIContext.ps1 -Settings ./PSScriptAnalyzerSettings.psd1"
 git add Private/Get-GenAIContextMeter.ps1 Public/Set-GenAIContext.ps1 tests/Private.ContextMeter.Tests.ps1
 git commit -m "feat(context): report standing-prompt tokens beside history in /context"
 ```
