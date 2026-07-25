@@ -7,9 +7,12 @@ function Format-GenAIMemoryIndex {
         short header that tells the model this is an INDEX (bodies are not included), so it asks
         rather than inventing detail. The result NEVER exceeds -MaxChars (default 8000, mirroring
         the 16000-char POWERGENAI.md cap in Import-GenAIProjectContext) because this text is paid
-        for on EVERY turn: room for the "... N more not shown" notice is reserved before deciding
-        how many item lines fit (dropping a line rather than emitting an over-length block), and a
-        defensive final Substring enforces the limit structurally even if the header alone would
+        for on EVERY turn: the "... N more not shown" notice is all-or-nothing - it is appended
+        only when it fits in FULL, dropping already-rendered item lines (which grows N, and so the
+        notice's own text) to make room for it rather than ever emitting a partial phrase. If even
+        the header plus a complete notice cannot fit MaxChars, the notice is omitted entirely (an
+        acceptable degradation for a pathologically small cap) rather than truncated. A defensive
+        final Substring still enforces the limit structurally even if the header alone would
         overflow it. MaxChars <= 0 returns ''.
     .PARAMETER Memories
         Memory records (Name, Description, Type, Scope) - typically Get-GenAIMemoryList output.
@@ -59,7 +62,21 @@ function Format-GenAIMemoryIndex {
         $shown++
     }
     if ($shown -lt $items.Count) {
-        [void]$sb.Append("`n- ... $($items.Count - $shown) more not shown (index cap reached; prune with /memory rm)")
+        # The notice must be all-or-nothing: never let the trailing clamp cut it mid-phrase.
+        # Drop already-appended lines (each drop grows the omitted count, and so the notice text
+        # itself) until the complete notice fits, or until there is nothing left to drop.
+        while ($true) {
+            $omitted = $items.Count - $shown
+            $notice = "`n- ... $omitted more not shown (index cap reached; prune with /memory rm)"
+            if (($sb.Length + $notice.Length) -le $MaxChars) {
+                [void]$sb.Append($notice)
+                break
+            }
+            if ($shown -eq 0) { break }
+            $lastLine = $lines[$shown - 1]
+            [void]$sb.Remove($sb.Length - $lastLine.Length, $lastLine.Length)
+            $shown--
+        }
     }
 
     $result = $sb.ToString()

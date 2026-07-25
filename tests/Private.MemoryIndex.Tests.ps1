@@ -61,4 +61,15 @@ Describe 'Format-GenAIMemoryIndex' {
             $txt.Length | Should -BeLessOrEqual $cap
         }
     }
+    It 'never emits a partial omitted-count notice for a cap too small to fit the full phrase' {
+        InModuleScope PowerGenAI {
+            $many = 1..400 | ForEach-Object {
+                @{ Name = "fact-$_"; Description = ('x' * 60); Type = 'project'; Scope = 'workspace' }
+            }
+            $txt = Format-GenAIMemoryIndex -Memories $many -MaxChars 160
+            $txt.Length | Should -BeLessOrEqual 160
+            $hasPartialNotice = ($txt -match '- \.\.\.') -and ($txt -notmatch 'more not shown')
+            $hasPartialNotice | Should -Be $false
+        }
+    }
 }
