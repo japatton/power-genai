@@ -69,3 +69,57 @@ Describe 'Save-GenAIMemory / Import-GenAIMemory' {
         }
     }
 }
+
+Describe 'Get-GenAIMemoryList / Remove-GenAIMemory' {
+    BeforeEach {
+        $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+    }
+
+    It 'returns an empty array when the store does not exist' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
+            $null -eq $l | Should -BeFalse
+            $l.Count | Should -Be 0
+        }
+    }
+    It 'merges global and the given workspace, tagging Scope, sorted by name' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Save-GenAIMemory -Root $R -Scope global -Memory @{ Name = 'zeta'; Type = 'user'; Source = 'human'; Triggers = @(); Body = 'g' } | Out-Null
+            Save-GenAIMemory -Root $R -Scope workspace -WorkingDir 'C:\w' -Memory @{ Name = 'alpha'; Type = 'project'; Source = 'human'; Triggers = @(); Body = 'w' } | Out-Null
+            $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
+            $l.Count | Should -Be 2
+            $l[0].Name | Should -Be 'alpha'
+            $l[0].Scope | Should -Be 'workspace'
+            $l[1].Name | Should -Be 'zeta'
+            $l[1].Scope | Should -Be 'global'
+        }
+    }
+    It 'excludes memories belonging to a different workspace' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Save-GenAIMemory -Root $R -Scope workspace -WorkingDir 'C:\one' -Memory @{ Name = 'only-one'; Type = 'project'; Source = 'human'; Triggers = @(); Body = 'x' } | Out-Null
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\two').Count | Should -Be 0
+        }
+    }
+    It 'skips a malformed file instead of failing the whole listing' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Save-GenAIMemory -Root $R -Scope global -Memory @{ Name = 'good'; Type = 'user'; Source = 'human'; Triggers = @(); Body = 'ok' } | Out-Null
+            Set-Content -LiteralPath (Join-Path (Join-Path $R 'global') 'broken.md') -Value 'garbage' -Encoding UTF8
+            $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
+            $l.Count | Should -Be 1
+            $l[0].Name | Should -Be 'good'
+        }
+    }
+    It 'removes by name from either scope and reports whether it deleted anything' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Save-GenAIMemory -Root $R -Scope global -Memory @{ Name = 'gone'; Type = 'user'; Source = 'human'; Triggers = @(); Body = 'x' } | Out-Null
+            Remove-GenAIMemory -Root $R -Name 'gone' -WorkingDir 'C:\w' | Should -BeTrue
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
+            Remove-GenAIMemory -Root $R -Name 'never-existed' -WorkingDir 'C:\w' | Should -BeFalse
+        }
+    }
+}
