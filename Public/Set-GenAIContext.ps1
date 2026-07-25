@@ -21,14 +21,17 @@
     param ([string]$ContextDescription = '')
 
     if ([string]::IsNullOrWhiteSpace($ContextDescription)) {
-        $m = Get-GenAIContextMeter -Messages @($script:genAIChatHistory) -Budget 12000
+        $standing = Get-GenAISystemPrompt
+        $m = Get-GenAIContextMeter -Messages @($script:genAIChatHistory) -Budget 12000 -StandingPrompt $standing
         $barWidth = 20
         $filled = [Math]::Min($barWidth, [int][Math]::Round($barWidth * $m.Percent / 100.0))
         $bar = ('#' * $filled) + ('-' * ($barWidth - $filled))
         $color = if ($m.Percent -ge 90) { 'Yellow' } else { 'Cyan' }
         Write-Host "`nContext window" -ForegroundColor Cyan
         Write-Host ("  [{0}] {1}%" -f $bar, $m.Percent) -ForegroundColor $color
-        Write-Host ("  ~{0} / {1} tokens across {2} message(s)`n" -f $m.Tokens, $m.Budget, $m.Messages) -ForegroundColor Gray
+        Write-Host ("  history:  ~{0} / {1} tokens across {2} message(s)" -f $m.Tokens, $m.Budget, $m.Messages) -ForegroundColor Gray
+        Write-Host ("  standing: ~{0} tokens (POWERGENAI.md + memory index + role; never trimmed)" -f $m.StandingTokens) -ForegroundColor Gray
+        Write-Host ("  total:    ~{0} tokens`n" -f $m.TotalTokens) -ForegroundColor Gray
         return
     }
 
