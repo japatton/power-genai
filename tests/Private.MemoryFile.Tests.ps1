@@ -111,3 +111,46 @@ Describe 'ConvertFrom-GenAIMemoryFile' {
         }
     }
 }
+
+Describe 'ConvertTo-GenAIMemoryFile' {
+    It 'renders frontmatter then body' {
+        InModuleScope PowerGenAI {
+            $txt = ConvertTo-GenAIMemoryFile -Memory @{
+                Name = 'n'; Description = 'd'; Type = 'user'; Triggers = @('a', 'b')
+                Source = 'human'; Created = 'c1'; Updated = 'u1'; Body = 'the fact'
+            }
+            $txt | Should -Match '(?m)^---$'
+            $txt | Should -Match '(?m)^name: n$'
+            $txt | Should -Match '(?m)^type: user$'
+            $txt | Should -Match '(?m)^triggers: a, b$'
+            $txt | Should -Match '(?m)^source: human$'
+            $txt | Should -Match 'the fact'
+        }
+    }
+    It 'round-trips through the parser without loss' {
+        InModuleScope PowerGenAI {
+            $orig = @{
+                Name = 'round-trip'; Description = 'desc here'; Type = 'feedback'
+                Triggers = @('x', 'y', 'z'); Source = 'distilled'
+                Created = '2026-07-25T00:00:00'; Updated = '2026-07-25T01:00:00'
+                Body = "line one`n`nline two"
+            }
+            $back = ConvertFrom-GenAIMemoryFile -Content (ConvertTo-GenAIMemoryFile -Memory $orig)
+            $back.IsValid     | Should -BeTrue
+            $back.Name        | Should -Be $orig.Name
+            $back.Description | Should -Be $orig.Description
+            $back.Type        | Should -Be $orig.Type
+            $back.Source      | Should -Be $orig.Source
+            $back.Created     | Should -Be $orig.Created
+            $back.Updated     | Should -Be $orig.Updated
+            ($back.Triggers -join ',') | Should -Be ($orig.Triggers -join ',')
+            $back.Body        | Should -Be $orig.Body
+        }
+    }
+    It 'renders an empty triggers list as an empty value that parses back to zero triggers' {
+        InModuleScope PowerGenAI {
+            $txt = ConvertTo-GenAIMemoryFile -Memory @{ Name = 'n'; Triggers = @(); Type = 'project'; Source = 'human' }
+            @((ConvertFrom-GenAIMemoryFile -Content $txt).Triggers).Count | Should -Be 0
+        }
+    }
+}
