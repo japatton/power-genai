@@ -21,8 +21,10 @@ function Save-GenAITask {
         [string]$Root
     )
     if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-GenAITaskPath }
-    $safe = ConvertTo-GenAITaskSafeName -Name ([string]$Task.Name)
-    $dir = Join-Path $Root $safe
+    # Legacy-aware on the WRITE side on purpose: writing the new spelling while this task already
+    # lives under the pre-Unicode ASCII spelling would fork it into two directories (and two audit
+    # logs) that both enumerate under the same display name.
+    $dir = Resolve-GenAISafeNamePath -Root $Root -Name ([string]$Task.Name) -Kind task
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     ($Task | ConvertTo-Json -Depth 12) | Set-Content -LiteralPath (Join-Path $dir 'task.json') -Encoding UTF8
 }

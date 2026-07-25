@@ -62,6 +62,14 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `%APPDATA%\PowerGenAI\Themes\*.json`. Selected by `/theme` / `$POWERGENAI_THEME`.
   Sessions/workspaces: `Get-GenAISessionPath` (registry dir, mirrors `Get-GenAIConversationPath`;
   accepts `-Root` for tests) + `ConvertTo-GenAISessionSafeName` (name -> filesystem-safe dir) +
+  `Resolve-GenAISafeNamePath` (**the** by-name resolution point: `<root>\<safe><suffix>`, falling back
+  to the pre-Unicode ASCII spelling when only that exists on disk). Both sanitizers
+  (`ConvertTo-GenAISessionSafeName`/`ConvertTo-GenAITaskSafeName`) keep **Unicode** letters/digits
+  (`[^\p{L}\p{N}_-]` -> `-`), so all-ASCII names are byte-identical to the old ASCII-only rule and
+  `-Legacy` reproduces that rule for the fallback; every by-name read AND write (sessions, tasks,
+  audit log, checkpoints, memory files, the memory workspace dir) goes through
+  `Resolve-GenAISafeNamePath` - writing the new spelling beside a legacy directory would FORK the
+  record. Enumeration paths read directories as-found and need no fallback. Then
   `New-GenAISessionRecord` (build the record `@{ Name; WorkingDir; Created; LastUsed; Pinned; Model;
   Role; Provider; Messages }`) + `Save-GenAISession`/`Import-GenAISession` (persist/load one record
   as `session.json`) + `Get-GenAISessionList` (all records, sorted Pinned desc then LastUsed desc) +

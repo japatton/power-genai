@@ -20,8 +20,8 @@ function Add-GenAITaskAuditRecord {
     try {
         $ErrorActionPreference = 'Stop'
         if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-GenAITaskPath }
-        $safe = ConvertTo-GenAITaskSafeName -Name $Name
-        $dir = Join-Path $Root $safe
+        # Must land in the SAME directory as the task record, including a legacy ASCII-spelled one.
+        $dir = Resolve-GenAISafeNamePath -Root $Root -Name $Name -Kind task
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
         Add-Content -Path (Join-Path $dir 'task-audit.jsonl') -Value ($Record | ConvertTo-Json -Depth 6 -Compress) -Encoding utf8
     } catch {

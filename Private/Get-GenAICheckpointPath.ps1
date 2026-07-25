@@ -3,6 +3,7 @@ function Get-GenAICheckpointPath {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$SessionName, [string]$Root)
     if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-GenAISessionPath }
-    $safe = ConvertTo-GenAISessionSafeName -Name $SessionName
-    return (Join-Path (Join-Path $Root $safe) 'checkpoints')
+    # Checkpoints hang off the session's own directory, so resolve it the way the session store does
+    # (Resolve-GenAISafeNamePath) - a legacy ASCII-spelled session keeps its existing checkpoints.
+    return (Join-Path (Resolve-GenAISafeNamePath -Root $Root -Name $SessionName) 'checkpoints')
 }
