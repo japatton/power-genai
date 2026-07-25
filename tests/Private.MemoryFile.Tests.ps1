@@ -127,6 +127,15 @@ Describe 'ConvertTo-GenAIMemoryFile' {
             $txt | Should -Match 'the fact'
         }
     }
+    It 'never emits a carriage return, so output is LF-terminated on every platform' {
+        InModuleScope PowerGenAI {
+            $txt = ConvertTo-GenAIMemoryFile -Memory @{
+                Name = 'n'; Description = 'd'; Type = 'user'; Triggers = @('a', 'b')
+                Source = 'human'; Created = 'c1'; Updated = 'u1'; Body = 'the fact'
+            }
+            $txt.IndexOf([char]13) | Should -Be -1
+        }
+    }
     It 'round-trips through the parser without loss' {
         InModuleScope PowerGenAI {
             $orig = @{
