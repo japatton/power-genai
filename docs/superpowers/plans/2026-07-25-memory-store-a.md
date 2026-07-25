@@ -16,6 +16,7 @@
 - **Memory record shape (exact):** `@{ Name; Description; Type; Triggers=@(); Source; Created; Updated; Body }`. `Type` ∈ `user|project|feedback|reference`. `Source` ∈ `human|distilled`. `Triggers` is a string array.
 - **Store layout (exact):** `<AppDataRoot>\Memory\global\<safe-name>.md` and `<AppDataRoot>\Memory\workspaces\<workspace-safe-name>\<safe-name>.md`, where the base is `Join-Path (Get-GenAIAppDataRoot) 'Memory'`. The `workspaces\` interlevel is mandatory so a workspace can never collide with `global`.
 - **Scope rule (exact):** `user`/`feedback` → `global`; everything else → `workspace`; an explicit `global`/`workspace` override always wins.
+- **Collection-return convention (binding):** a function returning a collection uses a plain `return @(...)`, and **every call site wraps the call in `@()`**. Do NOT use the leading-comma idiom (`return , @(...)`) for these: it emits one wrapped object, so `@(Get-Thing).Count` is always 1 — a silently wrong answer. Verified empirically on this box. (`Get-GenAIGitIgnoreRule` elsewhere in the repo uses the comma idiom with unwrapped call sites; the memory store deliberately uses the wrap-at-call-site convention instead, because all of its consumers wrap and some pipe.)
 - **Index cap:** 8000 chars, enforced inside `Format-GenAIMemoryIndex` (mirrors the 16000-char cap in `Import-GenAIProjectContext.ps1:40`).
 - **Safe names:** always via `ConvertTo-GenAISessionSafeName` — never hand-roll path sanitizing.
 - **App-data root:** always via `Get-GenAIAppDataRoot` — never read `$env:APPDATA` directly (cross-platform; see `Private/Get-GenAIAppDataRoot.ps1`).
@@ -766,7 +767,7 @@ git commit -m "feat(memory): save and load single memory files"
 **Interfaces:**
 - Consumes: `Get-GenAIMemoryPath`, `Import-GenAIMemory`, `Save-GenAIMemory`.
 - Produces:
-  - `Get-GenAIMemoryList [-WorkingDir <string>] [-Root <string>] -> <object[]>` — every valid memory from the global scope plus the given workspace, each with `Path` and a `Scope` key (`'global'`/`'workspace'`), sorted by `Name`. Always an array (never `$null`).
+  - `Get-GenAIMemoryList [-WorkingDir <string>] [-Root <string>] -> <object[]>` — every valid memory from the global scope plus the given workspace, each with `Path` and a `Scope` key (`'global'`/`'workspace'`), sorted by `Name`. **Emits its records normally (plain `return @(...)`); every call site wraps in `@()`** — see the collection-return convention in Global Constraints.
   - `Remove-GenAIMemory -Name <string> [-WorkingDir <string>] [-Root <string>] -> <bool>` — `$true` if a file was deleted.
 
 - [ ] **Step 1: Write the failing test** (append to `tests/Private.MemoryStore.Tests.ps1`)
@@ -776,9 +777,9 @@ Describe 'Get-GenAIMemoryList / Remove-GenAIMemory' {
     It 'returns an empty array when the store does not exist' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
-            $l = Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w'
+            $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
             $null -eq $l | Should -BeFalse
-            @($l).Count | Should -Be 0
+            $l.Count | Should -Be 0
         }
     }
     It 'merges global and the given workspace, tagging Scope, sorted by name' {
@@ -839,9 +840,10 @@ function Get-GenAIMemoryList {
     .DESCRIPTION
         Reads <root>\global\*.md and <root>\workspaces\<safe(WorkingDir)>\*.md, parsing each via
         Import-GenAIMemory and tagging it with a Scope key. Malformed files are skipped so one bad
-        hand-edit cannot break the listing or the per-turn index. Sorted by Name; always returns an
-        array (the leading comma keeps an empty result an empty array rather than $null, which
-        downstream Mandatory params reject).
+        hand-edit cannot break the listing or the per-turn index. Sorted by Name. Emits its records
+        normally, so callers MUST wrap the call in @() to get a reliable array - deliberately NOT the
+        leading-comma idiom, which would return one wrapped object and make every @() call site
+        report a count of 1.
     .PARAMETER WorkingDir
         The workspace whose scope to include alongside global.
     .PARAMETER Root
@@ -872,7 +874,7 @@ function Get-GenAIMemoryList {
             $out.Add($m)
         }
     }
-    return , @($out | Sort-Object { [string]$_.Name })
+    return @($out | Sort-Object { [string]$_.Name })
 }
 ```
 
