@@ -20,10 +20,10 @@ Describe 'Format-GenAIMemoryIndex' {
             $txt | Should -Match '(?m)^- b-fact \(project\): about b$'
         }
     }
-    It 'states that bodies are available on request so the model does not invent them' {
+    It 'tells the model to ask when it needs a facts detail' {
         InModuleScope PowerGenAI {
             $txt = Format-GenAIMemoryIndex -Memories @(@{ Name = 'n'; Description = 'd'; Type = 'user'; Scope = 'global' })
-            $txt | Should -Match 'index'
+            $txt | Should -Match "if you need a fact's detail, say which one you need"
         }
     }
     It 'caps the output and says how many were omitted' {
@@ -32,7 +32,7 @@ Describe 'Format-GenAIMemoryIndex' {
                 @{ Name = "fact-$_"; Description = ('x' * 60); Type = 'project'; Scope = 'workspace' }
             }
             $txt = Format-GenAIMemoryIndex -Memories $many -MaxChars 1000
-            $txt.Length | Should -BeLessOrEqual 1200
+            $txt.Length | Should -BeLessOrEqual 1000
             $txt | Should -Match 'more not shown'
         }
     }
@@ -40,6 +40,25 @@ Describe 'Format-GenAIMemoryIndex' {
         InModuleScope PowerGenAI {
             $txt = Format-GenAIMemoryIndex -Memories @(@{ Name = 'bare'; Description = ''; Type = 'user'; Scope = 'global' })
             $txt | Should -Match '(?m)^- bare \(user\)$'
+        }
+    }
+    It 'returns an empty string when MaxChars is zero' {
+        InModuleScope PowerGenAI {
+            $txt = Format-GenAIMemoryIndex -Memories @(@{ Name = 'n'; Description = 'd'; Type = 'user'; Scope = 'global' }) -MaxChars 0
+            $txt | Should -Be ''
+        }
+    }
+    It 'returns an empty string when MaxChars is negative' {
+        InModuleScope PowerGenAI {
+            $txt = Format-GenAIMemoryIndex -Memories @(@{ Name = 'n'; Description = 'd'; Type = 'user'; Scope = 'global' }) -MaxChars -5
+            $txt | Should -Be ''
+        }
+    }
+    It 'never exceeds MaxChars even when a single record line alone is longer than the cap' {
+        InModuleScope PowerGenAI {
+            $cap = 200
+            $txt = Format-GenAIMemoryIndex -Memories @(@{ Name = 'huge'; Description = ('y' * 250); Type = 'user'; Scope = 'global' }) -MaxChars $cap
+            $txt.Length | Should -BeLessOrEqual $cap
         }
     }
 }
