@@ -1,0 +1,263 @@
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
+    Import-PowerGenAIForTest
+}
+
+Describe 'Set-GenAIMemory (/memory)' {
+    BeforeEach {
+        $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $script:genAISessionWorkingDir = 'C:\w'
+            Save-GenAIMemory -Root $R -Scope global -Memory @{
+                Name = 'human-fact'; Description = 'written by me'; Type = 'user'
+                Triggers = @('pref'); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'body one'
+            } | Out-Null
+            Save-GenAIMemory -Root $R -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'ai-fact'; Description = 'proposed by the model'; Type = 'project'
+                Triggers = @('build'); Source = 'distilled'; Created = 'c'; Updated = 'u'; Body = 'body two'
+            } | Out-Null
+        }
+    }
+    It 'registers the memory slash command' {
+        InModuleScope PowerGenAI {
+            $script:GenAISlashCommands.ContainsKey('memory') | Should -BeTrue
+            $script:GenAISlashCommands['memory'].Type | Should -Be 'Action'
+        }
+    }
+    It 'lists both memories and shows their source (provenance is visible)' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Set-GenAIMemory -CommandInput '' -Root $R
+            $joined = $out -join "`n"
+            $joined | Should -Match 'human-fact'
+            $joined | Should -Match 'ai-fact'
+            $joined | Should -Match 'distilled'
+            # 'human' must appear as the rendered SOURCE column, not merely as a substring of the
+            # 'human-fact' name - the row's own trailing column is Source, so require it as the
+            # last token on the human-fact row (would fail if the source column were dropped).
+            $humanFactRow = $out | Where-Object { $_ -match 'human-fact' } | Select-Object -First 1
+            $humanFactRow | Should -Match '\bhuman\s*$'
+        }
+    }
+    It 'shows one memory body by name' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Set-GenAIMemory -CommandInput 'show human-fact' -Root $R
+            ($out -join "`n") | Should -Match 'body one'
+        }
+    }
+    It 'searches names, descriptions, triggers, and bodies' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Set-GenAIMemory -CommandInput 'search body two' -Root $R
+            $joined = $out -join "`n"
+            $joined | Should -Match 'ai-fact'
+            $joined | Should -Not -Match 'human-fact'
+        }
+    }
+    It 'removes on a y confirm and refreshes the cache' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            Mock Read-GenAIPrompt { 'y' }
+            Set-GenAIMemory -CommandInput 'rm human-fact' -Root $R
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'human-fact' }).Count | Should -Be 0
+            $script:GenAIMemoryIndex | Should -Not -Match 'human-fact'
+        }
+    }
+    It 'keeps the memory when the confirm is declined' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            Mock Read-GenAIPrompt { 'n' }
+            Set-GenAIMemory -CommandInput 'rm human-fact' -Root $R
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'human-fact' }).Count | Should -Be 1
+        }
+    }
+    It 'promotes a workspace memory to global, preserving its content and refreshing the cache' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            Set-GenAIMemory -CommandInput 'promote ai-fact' -Root $R
+            $m = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'ai-fact' })
+            $m.Count     | Should -Be 1
+            $m[0].Scope  | Should -Be 'global'
+            $m[0].Body   | Should -Be 'body two'
+            $m[0].Source | Should -Be 'distilled'
+            $cached = @($script:GenAIMemory | Where-Object { $_.Name -eq 'ai-fact' })
+            $cached.Count    | Should -Be 1
+            $cached[0].Scope | Should -Be 'global'
+        }
+    }
+    It 'demotes a global memory to workspace, preserving its content and refreshing the cache' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            Set-GenAIMemory -CommandInput 'demote human-fact' -Root $R
+            $m = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'human-fact' })
+            $m.Count     | Should -Be 1
+            $m[0].Scope  | Should -Be 'workspace'
+            $m[0].Body   | Should -Be 'body one'
+            $m[0].Source | Should -Be 'human'
+            $cached = @($script:GenAIMemory | Where-Object { $_.Name -eq 'human-fact' })
+            $cached.Count    | Should -Be 1
+            $cached[0].Scope | Should -Be 'workspace'
+        }
+    }
+    It 'rm deletes the exact scope named in the confirm prompt when the same name exists in both scopes' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Save-GenAIMemory -Root $R -Scope global -Memory @{
+                Name = 'dup'; Description = ''; Type = 'user'; Triggers = @()
+                Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'global body'
+            } | Out-Null
+            Save-GenAIMemory -Root $R -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'dup'; Description = ''; Type = 'project'; Triggers = @()
+                Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'workspace body'
+            } | Out-Null
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            # The name/scope/path now live in the PROMPT string (they must render live in the TUI,
+            # where Write-Host output is captured and replayed only after the command returns), so
+            # capture what Read-GenAIPrompt was asked, not what Write-Host buffered.
+            $script:askedPrompt = ''
+            Mock Read-GenAIPrompt { $script:askedPrompt = [string]$Prompt; 'y' }
+            Set-GenAIMemory -CommandInput 'rm dup' -Root $R
+            $script:askedPrompt | Should -Match 'global scope'
+            $remaining = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'dup' })
+            $remaining.Count    | Should -Be 1
+            $remaining[0].Scope | Should -Be 'workspace'
+            $remaining[0].Body  | Should -Be 'workspace body'
+        }
+    }
+    It 'promote does not report success and leaves both copies when the source delete fails' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Mock Remove-Item { } -ParameterFilter { $LiteralPath -like '*ai-fact*' }
+            Set-GenAIMemory -CommandInput 'promote ai-fact' -Root $R
+            $joined = $out -join "`n"
+            $joined | Should -Not -Match "Moved 'ai-fact'"
+            $joined | Should -Match 'both scopes'
+            $copies = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'ai-fact' })
+            $copies.Count | Should -Be 2
+        }
+    }
+    It 'reports a helpful message for an unknown name' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Set-GenAIMemory -CommandInput 'show nope' -Root $R
+            ($out -join "`n") | Should -Match 'No memory'
+        }
+    }
+}
+
+Describe 'memory index follows the active session' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:aroot = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            # Redirect BOTH persistence roots into TestDrive: the memory store resolves under
+            # Get-GenAIAppDataRoot, and Switch-GenAISessionTo saves the activated record.
+            Mock Get-GenAIAppDataRoot { $script:aroot }
+            Mock Get-GenAISessionPath { Join-Path $script:aroot 'Sessions' }
+            Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
+            Mock Write-Host { }
+            $script:wsA = Join-Path $script:aroot 'projA'
+            $script:wsB = Join-Path $script:aroot 'projB'
+            $base = @{ Type = 'project'; Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u' }
+            Save-GenAIMemory -Scope workspace -WorkingDir $script:wsA -Memory ($base + @{
+                Name = 'fact-alpha'; Description = 'alpha belongs to workspace A'; Body = 'alpha body' }) | Out-Null
+            Save-GenAIMemory -Scope workspace -WorkingDir $script:wsB -Memory ($base + @{
+                Name = 'fact-bravo'; Description = 'bravo belongs to workspace B'; Body = 'bravo body' }) | Out-Null
+            $script:genAISessionWorkingDir = $script:wsA
+            $script:genAIActiveRole = $null
+            $script:genAIProjectContext = $null
+            Import-GenAIMemoryStore -WorkingDir $script:wsA
+        }
+    }
+    It 'injects the new workspace facts and drops the old ones after a session switch' {
+        InModuleScope PowerGenAI {
+            # Precondition: the index the standing prompt injects holds workspace A's fact only.
+            $script:GenAIMemoryIndex | Should -Match 'fact-alpha'
+            $rec = New-GenAISessionRecord -Name 'projB' -WorkingDir $script:wsB -Model 'm' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $script:GenAIMemoryIndex | Should -Match 'fact-bravo'
+            $script:GenAIMemoryIndex | Should -Not -Match 'fact-alpha'
+            # The value actually injected into every outbound turn, not just the cache variable.
+            $sys = Get-GenAISystemPrompt
+            $sys | Should -Match 'fact-bravo'
+            $sys | Should -Not -Match 'fact-alpha'
+        }
+    }
+    It 'keeps the injected index and /memory list in agreement after a switch' {
+        InModuleScope PowerGenAI {
+            $rec = New-GenAISessionRecord -Name 'projB' -WorkingDir $script:wsB -Model 'm' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $listed = @(Get-GenAIMemoryList -WorkingDir $script:genAISessionWorkingDir)
+            @($listed).Count | Should -Be 1
+            $listed[0].Name  | Should -Be 'fact-bravo'
+            $script:GenAIMemoryIndex | Should -Match ([regex]::Escape($listed[0].Name))
+        }
+    }
+    It 'survives an unreadable memory store without aborting the switch' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIMemoryList { throw 'store exploded' }
+            $rec = New-GenAISessionRecord -Name 'projB' -WorkingDir $script:wsB -Model 'm' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $script:genAIActiveSession.Name     | Should -Be 'projB'
+            $script:genAISessionWorkingDir      | Should -Be $script:wsB
+        }
+    }
+}
+
+Describe 'Set-GenAIMemory rm confirm names its target in the prompt' {
+    BeforeEach {
+        $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $script:genAISessionWorkingDir = 'C:\w'
+            Save-GenAIMemory -Root $R -Scope global -Memory @{
+                Name = 'doomed'; Description = 'about to go'; Type = 'user'
+                Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'bye'
+            } | Out-Null
+        }
+    }
+    It 'puts the name, the scope, and the file path into the prompt itself' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            $script:askedPrompt = ''
+            Mock Read-GenAIPrompt { $script:askedPrompt = [string]$Prompt; 'n' }
+            Set-GenAIMemory -CommandInput 'rm doomed' -Root $R
+            $expected = (@(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w'))[0].Path
+            $script:askedPrompt | Should -Match 'doomed'
+            $script:askedPrompt | Should -Match 'global scope'
+            $script:askedPrompt | Should -Match ([regex]::Escape($expected))
+            $script:askedPrompt | Should -Match '\(y/N\)'
+        }
+    }
+    It 'deletes on yes and on Y but not on anything else' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            foreach ($answer in @('', 'no', 'yep', 'yesss', 'd')) {
+                Mock Read-GenAIPrompt { $answer }.GetNewClosure()
+                Set-GenAIMemory -CommandInput 'rm doomed' -Root $R
+                @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 1 -Because "answer '$answer' must not delete"
+            }
+            Mock Read-GenAIPrompt { 'YES' }
+            Set-GenAIMemory -CommandInput 'rm doomed' -Root $R
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
+        }
+    }
+}

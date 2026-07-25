@@ -7,6 +7,9 @@ Describe 'Set-GenAISession list/pin' {
         InModuleScope PowerGenAI {
             $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sroot }
+            # Session activation re-keys the memory store (Switch-GenAISessionTo); redirect the
+            # app-data root so no test reads or writes the REAL per-user memory store.
+            Mock Get-GenAIAppDataRoot { Join-Path $script:sroot 'appdata' }
             Save-GenAISession -Session (New-GenAISessionRecord -Name 'alpha' -WorkingDir 'C:\a' -Model 'm' -Now '2026-06-01T00:00:00')
             Save-GenAISession -Session (New-GenAISessionRecord -Name 'beta'  -WorkingDir 'C:\b' -Model 'm' -Now '2026-06-02T00:00:00')
             $script:genAIActiveSession = $null
@@ -51,6 +54,9 @@ Describe 'Set-GenAISession new/switch' {
         InModuleScope PowerGenAI {
             $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sroot }
+            # Session activation re-keys the memory store (Switch-GenAISessionTo); redirect the
+            # app-data root so no test reads or writes the REAL per-user memory store.
+            Mock Get-GenAIAppDataRoot { Join-Path $script:sroot 'appdata' }
             Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
             $script:genAIActiveSession = $null
@@ -176,6 +182,9 @@ Describe 'Set-GenAISession rename/rm' {
         InModuleScope PowerGenAI {
             $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sroot }
+            # Session activation re-keys the memory store (Switch-GenAISessionTo); redirect the
+            # app-data root so no test reads or writes the REAL per-user memory store.
+            Mock Get-GenAIAppDataRoot { Join-Path $script:sroot 'appdata' }
             Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
             # /session rm now confirms via Read-GenAIPrompt (A2); default the answer to 'y' so the
@@ -255,6 +264,9 @@ Describe 'Switch-GenAISessionTo rehydrates role/provider' {
         InModuleScope PowerGenAI {
             $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sroot }
+            # Session activation re-keys the memory store (Switch-GenAISessionTo); redirect the
+            # app-data root so no test reads or writes the REAL per-user memory store.
+            Mock Get-GenAIAppDataRoot { Join-Path $script:sroot 'appdata' }
             Mock Write-Host { }
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
             # Stub the loaders so no real role files / providers are required.
@@ -303,6 +315,9 @@ Describe 'Set-GenAISession new single-save' {
         InModuleScope PowerGenAI {
             $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sroot }
+            # Session activation re-keys the memory store (Switch-GenAISessionTo); redirect the
+            # app-data root so no test reads or writes the REAL per-user memory store.
+            Mock Get-GenAIAppDataRoot { Join-Path $script:sroot 'appdata' }
             Mock Import-GenAIProjectContext { @{ Context = '' } }   # Switch reloads POWERGENAI.md; stub it
             $script:genAIActiveSession = $null                       # no current session -> Save-GenAIActiveSession no-ops
             $script:genAIChatHistory = @()
@@ -347,6 +362,9 @@ Describe 'Set-GenAISession show' {
         InModuleScope PowerGenAI {
             $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sroot }
+            # Session activation re-keys the memory store (Switch-GenAISessionTo); redirect the
+            # app-data root so no test reads or writes the REAL per-user memory store.
+            Mock Get-GenAIAppDataRoot { Join-Path $script:sroot 'appdata' }
             Mock Write-Host { }
             $p = (Get-Item $TestDrive).FullName
             $rec = New-GenAISessionRecord -Name 'alpha' -WorkingDir $p -Model 'gpt-x' -Role 'ops-analyst' -Provider 'ollama' -Now '2026-06-01T00:00:00'
@@ -432,6 +450,9 @@ Describe 'Set-GenAISession list enrichment' {
         InModuleScope PowerGenAI {
             $script:sroot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
             Mock Get-GenAISessionPath { $script:sroot }
+            # Session activation re-keys the memory store (Switch-GenAISessionTo); redirect the
+            # app-data root so no test reads or writes the REAL per-user memory store.
+            Mock Get-GenAIAppDataRoot { Join-Path $script:sroot 'appdata' }
             Mock Write-Host { }
             Save-GenAISession -Session (New-GenAISessionRecord -Name 'alpha' -WorkingDir 'C:\a' -Model 'claude-3-opus' -Now (Get-Date).ToString('o'))
             $script:genAIActiveSession = $null

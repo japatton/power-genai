@@ -5,9 +5,11 @@
     .DESCRIPTION
         With text, appends a system turn to $script:genAIChatHistory so subsequent AI replies take the
         given context into account (persists for the session until /clear). With NO text, prints the
-        context-window meter: an estimate of how full the conversation is against the outbound token
-        budget (Get-GenAIContextMeter), shown as used/budget tokens, a percent bar, and the message
-        count. Read-only in that mode.
+        context-window meter (Get-GenAIContextMeter) as three labelled lines: history (used/budget
+        tokens across the trimmed message count, plus a percent bar), standing (POWERGENAI.md +
+        memory index + role), and total. Standing context is reported BESIDE the history budget, not
+        inside it, because it is prepended to every outbound turn but never trimmed and never counted
+        against the history budget. Read-only in that mode.
     .PARAMETER ContextDescription
         The context/instruction text to remember. Empty shows the meter instead.
     .EXAMPLE
@@ -21,14 +23,17 @@
     param ([string]$ContextDescription = '')
 
     if ([string]::IsNullOrWhiteSpace($ContextDescription)) {
-        $m = Get-GenAIContextMeter -Messages @($script:genAIChatHistory) -Budget 12000
+        $standing = Get-GenAISystemPrompt
+        $m = Get-GenAIContextMeter -Messages @($script:genAIChatHistory) -Budget 12000 -StandingPrompt $standing
         $barWidth = 20
         $filled = [Math]::Min($barWidth, [int][Math]::Round($barWidth * $m.Percent / 100.0))
         $bar = ('#' * $filled) + ('-' * ($barWidth - $filled))
         $color = if ($m.Percent -ge 90) { 'Yellow' } else { 'Cyan' }
         Write-Host "`nContext window" -ForegroundColor Cyan
         Write-Host ("  [{0}] {1}%" -f $bar, $m.Percent) -ForegroundColor $color
-        Write-Host ("  ~{0} / {1} tokens across {2} message(s)`n" -f $m.Tokens, $m.Budget, $m.Messages) -ForegroundColor Gray
+        Write-Host ("  history:  ~{0} / {1} tokens across {2} message(s)" -f $m.Tokens, $m.Budget, $m.Messages) -ForegroundColor Gray
+        Write-Host ("  standing: ~{0} tokens (POWERGENAI.md + memory index + role; never trimmed)" -f $m.StandingTokens) -ForegroundColor Gray
+        Write-Host ("  total:    ~{0} tokens`n" -f $m.TotalTokens) -ForegroundColor Gray
         return
     }
 

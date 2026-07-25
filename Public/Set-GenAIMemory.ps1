@@ -1,0 +1,154 @@
+function Set-GenAIMemory {
+    <#
+    .SYNOPSIS
+        Lists and curates the markdown memory store (/memory).
+    .DESCRIPTION
+        Subcommands: bare or 'list' (every memory with type, scope, and SOURCE), 'show <name>'
+        (full body), 'rm <name>' (typed confirm), 'search <term>' (name/description/triggers/body),
+        'promote <name>' (workspace -> global) and 'demote <name>' (global -> workspace). The list
+        deliberately surfaces 'source' so a model-distilled fact is visibly distinct from one you
+        wrote - memories are injected into every subsequent prompt, so provenance must be legible
+        at read time, not just recorded at write time. No AI call anywhere in this command.
+    .PARAMETER CommandInput
+        The raw text after /memory.
+    .PARAMETER Root
+        Override for the Memory base dir (tests pass a TestDrive path).
+    .EXAMPLE
+        Set-GenAIMemory -CommandInput 'list'
+    .NOTES
+        PowerShell 7.6+. Registered as the /memory slash command.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Curates per-user memory records at explicit user request; rm confirms.')]
+    [CmdletBinding()]
+    param(
+        [string]$CommandInput = '',
+        [string]$Root
+    )
+
+    $wd = [string]$script:genAISessionWorkingDir
+    $raw = ([string]$CommandInput).Trim()
+    $verb = 'list'; $arg = ''
+    if ($raw -match '^(\S+)\s*(.*)$') { $verb = $Matches[1].ToLower(); $arg = $Matches[2].Trim() }
+
+    $all = @(Get-GenAIMemoryList -WorkingDir $wd -Root $Root)
+    $resolve = {
+        param($n)
+        $hits = @($all | Where-Object { [string]$_.Name -eq $n })
+        [pscustomobject]@{ Record = ($hits | Select-Object -First 1); Count = $hits.Count }
+    }
+    $noteDup = {
+        param($m, $count, $verbing)
+        if ($count -gt 1) {
+            Write-Host "`n• Note: '$($m.Name)' also exists in the other scope; $verbing the $($m.Scope) copy.`n" -ForegroundColor DarkGray
+        }
+    }
+
+    switch ($verb) {
+        'list' {
+            if ($all.Count -eq 0) {
+                Write-Host "`n• No memories yet. Add one with /remember <fact>.`n" -ForegroundColor Yellow
+                return
+            }
+            Write-Host "`nMemories ($($all.Count))" -ForegroundColor Cyan
+            foreach ($m in $all) {
+                Write-Host ("  {0,-28} {1,-10} {2,-10} {3}" -f $m.Name, $m.Type, $m.Scope, $m.Source) -ForegroundColor Gray
+                if (-not [string]::IsNullOrWhiteSpace([string]$m.Description)) {
+                    Write-Host ("      " + [string]$m.Description) -ForegroundColor DarkGray
+                }
+            }
+            Write-Host ''
+            return
+        }
+        'show' {
+            $r = & $resolve $arg
+            $m = $r.Record
+            if (-not $m) { Write-Host "`n• No memory named '$arg'. Try /memory list.`n" -ForegroundColor Yellow; return }
+            & $noteDup $m $r.Count 'showing'
+            Write-Host "`n$($m.Name) ($($m.Type), $($m.Scope) scope, source: $($m.Source))" -ForegroundColor Cyan
+            if (@($m.Triggers).Count -gt 0) { Write-Host ("  triggers: " + (@($m.Triggers) -join ', ')) -ForegroundColor DarkGray }
+            Write-Host ("  " + [string]$m.Path) -ForegroundColor DarkGray
+            Write-Host ''
+            Write-Host ([string]$m.Body) -ForegroundColor Gray
+            Write-Host ''
+            return
+        }
+        'rm' {
+            $r = & $resolve $arg
+            $m = $r.Record
+            if (-not $m) { Write-Host "`n• No memory named '$arg'. Try /memory list.`n" -ForegroundColor Yellow; return }
+            & $noteDup $m $r.Count 'targeting'
+            # The whole decision lives IN the prompt string (the /checkpoint rm and /git checkout
+            # convention). /memory is not in $script:genAIInteractiveCommands, so the TUI runs it
+            # captured: a Write-Host context line would be buffered and printed only AFTER the
+            # command returns, leaving the user staring at a bare "Delete? (y/N)" with no idea which
+            # memory or which file they were agreeing to destroy.
+            $ans = Read-GenAIPrompt -Prompt "Delete memory '$($m.Name)' ($($m.Scope) scope) at $($m.Path)? (y/N)"
+            if ([string]$ans -notmatch '^(y|yes)$') { Write-Host "`n• Kept.`n" -ForegroundColor Cyan; return }
+            # Delete the exact file the confirm prompt named ($m.Path), never a re-search by name:
+            # when the same name exists in BOTH scopes, any by-name re-resolution could pick the
+            # other scope's copy and delete something the user was not shown.
+            if (Test-Path -LiteralPath ([string]$m.Path) -PathType Leaf) {
+                Remove-Item -LiteralPath ([string]$m.Path) -Force
+                Import-GenAIMemoryStore -WorkingDir $wd -Root $Root
+                Write-Host "`n• Removed '$($m.Name)'.`n" -ForegroundColor Cyan
+            } else {
+                Write-Host "`n• Nothing removed.`n" -ForegroundColor Yellow
+            }
+            return
+        }
+        'search' {
+            if ([string]::IsNullOrWhiteSpace($arg)) { Write-Host "`n• Usage: /memory search <term>`n" -ForegroundColor Yellow; return }
+            $needle = $arg.ToLower()
+            $hits = @($all | Where-Object {
+                ([string]$_.Name).ToLower().Contains($needle) -or
+                ([string]$_.Description).ToLower().Contains($needle) -or
+                ([string]$_.Body).ToLower().Contains($needle) -or
+                (@($_.Triggers) -join ' ').ToLower().Contains($needle)
+            })
+            if ($hits.Count -eq 0) { Write-Host "`n• No memory matches '$arg'.`n" -ForegroundColor Yellow; return }
+            Write-Host "`nMatches for '$arg' ($($hits.Count))" -ForegroundColor Cyan
+            foreach ($m in $hits) {
+                Write-Host ("  {0,-28} {1,-10} {2,-10} {3}" -f $m.Name, $m.Type, $m.Scope, $m.Source) -ForegroundColor Gray
+            }
+            Write-Host ''
+            return
+        }
+        { $_ -in @('promote', 'demote') } {
+            $r = & $resolve $arg
+            $m = $r.Record
+            if (-not $m) { Write-Host "`n• No memory named '$arg'. Try /memory list.`n" -ForegroundColor Yellow; return }
+            & $noteDup $m $r.Count 'moving'
+            $target = if ($verb -eq 'promote') { 'global' } else { 'workspace' }
+            if ([string]$m.Scope -eq $target) { Write-Host "`n• '$($m.Name)' is already in the $target scope.`n" -ForegroundColor Yellow; return }
+            $origPath = [string]$m.Path
+            # Source is carried through UNCHANGED - promote/demote is a location move only, never a
+            # provenance rewrite. A human-authored fact stays 'human'; a distilled one stays 'distilled'.
+            $copy = @{
+                Name = $m.Name; Description = $m.Description; Type = $m.Type; Triggers = @($m.Triggers)
+                Source = $m.Source; Created = $m.Created; Updated = (Get-Date).ToString('s'); Body = $m.Body
+            }
+            $newPath = Save-GenAIMemory -Memory $copy -Scope $target -WorkingDir $wd -Root $Root
+            Remove-Item -LiteralPath $origPath -Force -ErrorAction SilentlyContinue
+            Import-GenAIMemoryStore -WorkingDir $wd -Root $Root
+            if (Test-Path -LiteralPath $origPath -PathType Leaf) {
+                # The write succeeded but the delete didn't - do NOT claim success, and do NOT try to
+                # undo the copy we just wrote (a clever rollback could itself fail and lose data).
+                # Leave both copies in place with an explicit warning naming both paths so the user
+                # can resolve it by hand.
+                Write-Host "`n• Warning: '$($m.Name)' was copied to the $target scope, but the original could not be removed - a copy now exists in BOTH scopes. Resolve manually.`n  new ($target): $newPath`n  original ($($m.Scope), still present): $origPath`n" -ForegroundColor Red
+                return
+            }
+            Write-Host "`n• Moved '$($m.Name)' to the $target scope.`n" -ForegroundColor Cyan
+            return
+        }
+        default {
+            Write-Host "`n• Usage: /memory [list|show <name>|rm <name>|search <term>|promote <name>|demote <name>]`n" -ForegroundColor Yellow
+            return
+        }
+    }
+}
+
+Register-GenAISlashCommand -Name "memory" -Description "List/curate remembered facts (/memory [list|show|rm|search|promote|demote])" -Type "Action" -Action {
+    param($CommandInput)
+    Set-GenAIMemory -CommandInput $CommandInput
+}

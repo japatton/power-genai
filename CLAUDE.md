@@ -74,6 +74,24 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   (one-time, idempotent conversations->sessions import at startup).
   Header battery: `Format-GenAIBattery` (pure formatter: level color + charging bolt) +
   `Get-GenAIBatteryStatus` (probe the combined battery level/charging state).
+  Memory (wiki-style markdown facts): `Get-GenAIMemoryPath` + `Resolve-GenAIMemoryScope` (store dirs
+  + type-driven scope: user/feedback->global, project/reference->workspace) +
+  `ConvertFrom-GenAIMemoryFile`/`ConvertTo-GenAIMemoryFile` (frontmatter+body parse/render, validated
+  `type` and `source`; scalar frontmatter fields are newline-flattened so a value can't forge a
+  sibling key) + `Save-GenAIMemory`/`Import-GenAIMemory`/`Get-GenAIMemoryList` (store IO) +
+  `Format-GenAIMemoryIndex` (the 8000-char capped index) +
+  `Import-GenAIMemoryStore` (parses once into `$script:GenAIMemory`/`$script:GenAIMemoryIndex` at
+  module load). **Every** cache-invalidation point must re-run it: each write path, `/reload`
+  (hand edits), and `Switch-GenAISessionTo` (re-keys the index to the new workspace - otherwise the
+  prompt silently carries the PREVIOUS workspace's facts while `/memory list` shows the new ones).
+  The index is the THIRD part of
+  `Get-GenAISystemPrompt` (project context -> memory -> role). Every memory carries
+  `source: human|distilled`; `/remember` only ever writes `human`, and refuses to overwrite a
+  different fact that shares its derived six-word name.
+  **Collection-return convention:** the memory helpers use plain `return @(...)` and EVERY call site
+  wraps in `@()`; `Private/GenAIGitIgnore.ps1:62` instead uses the leading-comma idiom (`return ,$a`)
+  with unwrapped call sites. Don't mix them - a leading-comma return read through `@()` yields
+  `Count = 1`.
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing; opt-in vim keybindings (`/vimode`, `$POWERGENAI_VIMODE`) add
@@ -160,6 +178,10 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `POWERGENAI_NO_WELCOME` opt-out) shows a condensed capability intro via `Format-GenAIWelcomeText`.
   Headless: `Start-GenAIChat -Prompt <text> -OutputFormat text|markdown|json`
   runs one turn through `Invoke-GenAIHeadlessChat` (no banner/TUI/REPL).
+- Memory: `/remember` (New-GenAIMemory) writes one human-authored fact; `/memory` (Set-GenAIMemory)
+  lists/shows/searches/removes/promotes them, surfacing `source` so distilled facts stay visibly
+  distinct. Data lives under the app-data root (`Memory\global\`, `Memory\workspaces\<safe>\`), not
+  in the repo. Spec: `docs/superpowers/specs/2026-07-25-memory-store-design.md`.
 - Editor affordances in the TUI line: `/` opens the slash-command dropdown and `@` opens a
   filesystem path dropdown (`Get-GenAITuiCompletionState` chooses command vs `Get-GenAITuiPathComplete`;
   accept/navigate handled by the `Autocomplete` state). Ctrl+R is reverse-incremental input-history

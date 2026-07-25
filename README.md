@@ -32,6 +32,8 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
   `claude` (shells out to your logged-in Claude Code CLI in pure-chat mode).
 - **Personas & context** — `/role` presets, `POWERGENAI.md` standing instructions (global +
   per-directory), `/context` for ad-hoc memory, `/attach` for one-shot file context.
+- **Markdown memory** — `/remember` a fact and it persists as an editable markdown file (global or
+  per-workspace); an index of what you've told it rides into every prompt, and `/memory` curates it.
 - **Sessions / workspaces** — persistence is built on switchable **sessions**: each binds a
   conversation plus its settings to a working directory. A launch **picker** resumes or starts
   one, a TUI **sidebar** (Ctrl+S) shows them at a glance, and old `/save` conversations are
@@ -199,6 +201,8 @@ footer collapse back to the classic single-row input.)
 | `/role [name\|none]` | List, activate, or clear a persona (built-ins: `ops-analyst`, `ps-engineer`) |
 | `/context [text]` | Add a standing note, or with no text show the context-window meter |
 | `/attach [path\|clear]` | Stage a file (≤200KB) to send with your next message |
+| `/remember [--global\|--workspace] [--type <t>] <fact>` | Record a durable fact in the markdown memory store |
+| `/memory [list\|show <name>\|rm <name>\|search <term>\|promote <name>\|demote <name>]` | List and curate remembered facts |
 
 **Host triage & utilities** *(read-only collection → AI analysis; secrets redacted)*
 
@@ -310,6 +314,34 @@ mechanism; they live in a central registry at
   or per-project facts the model should always know.
 - Both compose into a system prompt that is sent with every turn but never trimmed and never
   stored in your history.
+
+## Memory
+
+PowerGenAI keeps a **wiki-style markdown memory**: one fact per file, human-readable and
+human-editable, living beside Sessions under the app-data dir
+(`%APPDATA%\PowerGenAI\Memory\` on Windows, `~/.config/PowerGenAI/Memory/` elsewhere).
+
+- **`/remember <fact>`** writes a fact. `--type user|project|feedback|reference` sets its kind
+  (**default `project`**); scope follows the type — `user` and `feedback` facts go to the **global**
+  store (they follow you between projects), `project` and `reference` facts to the **current
+  workspace** — and `--global`/`--workspace` overrides that. `--type` with no value is an error, not
+  a fact.
+- A fact's **name comes from its first ~6 words**, and the name is the file's identity. Two facts
+  with the same six-word opening would collide, so `/remember` **refuses** rather than overwrite:
+  it prints the existing fact and its path, and you reword the opening, edit that file, or
+  `/memory rm <name>` first. Re-remembering the *same* text updates it in place. A fact whose
+  opening words contain no ASCII letters or digits is also refused — file names are ASCII-only, so
+  no name could be derived (the rest of the fact may be in any script).
+- **`/memory`** lists every fact with its type, scope, and **source** (`human` for anything you
+  wrote, `distilled` for a model-proposed fact you approved). `show`, `search`, `rm` (confirms),
+  and `promote`/`demote` (move between scopes) round it out.
+- A generated **index** of names and summaries rides into the standing prompt on every turn, capped
+  at 8000 characters. `/context` reports what the standing prompt costs, separately from history.
+  The index is re-read on every write, on `/session switch` (so it always matches the active
+  workspace), and on `/reload` — which is how you pick up a **hand edit** to a memory file
+  mid-session.
+- Each file's `triggers:` line is a comma-separated keyword list; `/memory search` matches against
+  it today, and it's reserved for automatic relevance recall in a later sub-project.
 
 ## Themes
 
