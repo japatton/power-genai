@@ -21,6 +21,16 @@ Describe 'ConvertTo-GenAIMarkdownTranscript' {
             (ConvertTo-GenAIMarkdownTranscript -Messages @() -Model 'm' -Provider 'p') | Should -Match 'turns: 0'
         }
     }
+    It 'never emits a carriage return, so output is LF-terminated on every platform' {
+        InModuleScope PowerGenAI {
+            $msgs = @(
+                @{ role = 'user'; content = 'first question' },
+                @{ role = 'assistant'; content = 'first answer' }
+            )
+            $md = ConvertTo-GenAIMarkdownTranscript -Messages $msgs -Model 'm1' -Provider 'stark'
+            $md.IndexOf([char]13) | Should -Be -1
+        }
+    }
 }
 
 Describe 'Export-GenAIConversation (/export)' {
