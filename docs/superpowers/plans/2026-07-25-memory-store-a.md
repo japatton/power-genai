@@ -25,6 +25,7 @@
   `[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '...')]`
 - **Each `Public\*.ps1` self-registers** its slash command via `Register-GenAISlashCommand` at the bottom of the file. The file's base name IS the exported function name (`Export-ModuleMember -Function $public.BaseName`).
 - **Never use a `'C:\...'` literal as a path a test will join onto** (a `-Root`, or the left side of `Join-Path`). PowerShell's `Join-Path` resolves the drive qualifier, so on macOS/Linux it throws `DriveNotFoundException` — the exact class of bug fixed repo-wide in commit `bfeae95`. Derive roots from `$TestDrive` and pass them into `InModuleScope` via `-Parameters @{ R = $TestDrive }`. A Windows-style *string* that is only munged (e.g. a `-WorkingDir` fed to `ConvertTo-GenAISessionSafeName`) is fine.
+- **Put `BeforeEach`/`AfterEach` INSIDE a `Describe` block, never at file root.** Pester 5.7 rejects root-level test setup with "Each test setup is not supported in root" — and it fails at discovery, so it masks the real red-phase failure you are trying to observe. `BeforeAll` at root is fine.
 - **Never put `<angle brackets>` in a Pester `It` name.** Pester 5.7 parses `<...>` as a data-driven template placeholder and throws a `ParseException` even without `-ForEach`. Describe the shape in words instead.
 - **Tests:** Pester 5, `InModuleScope PowerGenAI`, no network and no real host. IO tests pass `-Root $TestDrive`. Single file: `pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0; Invoke-Pester -Path ./tests/<file> -Output Detailed"`. Full suite: `pwsh -NoProfile -File ./build.ps1 -Task Test`.
 - **Lint:** `pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./<path> -Settings ./PSScriptAnalyzerSettings.psd1"` — must be 0 Errors.
@@ -591,11 +592,11 @@ BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
 }
-BeforeEach {
-    $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
-}
 
 Describe 'Save-GenAIMemory / Import-GenAIMemory' {
+    BeforeEach {
+        $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+    }
     It 'writes a global memory into the global dir as safe-name.md' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
@@ -1100,9 +1101,9 @@ BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
 }
-BeforeEach { $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N')) }
 
 Describe 'Import-GenAIMemoryStore' {
+    BeforeEach { $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N')) }
     It 'populates an empty array and an empty index for an empty store' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
@@ -1352,9 +1353,9 @@ BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
 }
-BeforeEach { $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N')) }
 
 Describe 'New-GenAIMemory (/remember)' {
+    BeforeEach { $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N')) }
     It 'registers the remember slash command' {
         InModuleScope PowerGenAI {
             $script:GenAISlashCommands.ContainsKey('remember') | Should -BeTrue
@@ -1558,23 +1559,23 @@ BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
 }
-BeforeEach {
-    $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
-    InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
-        param($R)
-        $script:genAISessionWorkingDir = 'C:\w'
-        Save-GenAIMemory -Root $R -Scope global -Memory @{
-            Name = 'human-fact'; Description = 'written by me'; Type = 'user'
-            Triggers = @('pref'); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'body one'
-        } | Out-Null
-        Save-GenAIMemory -Root $R -Scope workspace -WorkingDir 'C:\w' -Memory @{
-            Name = 'ai-fact'; Description = 'proposed by the model'; Type = 'project'
-            Triggers = @('build'); Source = 'distilled'; Created = 'c'; Updated = 'u'; Body = 'body two'
-        } | Out-Null
-    }
-}
 
 Describe 'Set-GenAIMemory (/memory)' {
+    BeforeEach {
+        $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $script:genAISessionWorkingDir = 'C:\w'
+            Save-GenAIMemory -Root $R -Scope global -Memory @{
+                Name = 'human-fact'; Description = 'written by me'; Type = 'user'
+                Triggers = @('pref'); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'body one'
+            } | Out-Null
+            Save-GenAIMemory -Root $R -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'ai-fact'; Description = 'proposed by the model'; Type = 'project'
+                Triggers = @('build'); Source = 'distilled'; Created = 'c'; Updated = 'u'; Body = 'body two'
+            } | Out-Null
+        }
+    }
     It 'registers the memory slash command' {
         InModuleScope PowerGenAI {
             $script:GenAISlashCommands.ContainsKey('memory') | Should -BeTrue
