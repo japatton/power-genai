@@ -5,9 +5,11 @@
     .DESCRIPTION
         With text, appends a system turn to $script:genAIChatHistory so subsequent AI replies take the
         given context into account (persists for the session until /clear). With NO text, prints the
-        context-window meter: an estimate of how full the conversation is against the outbound token
-        budget (Get-GenAIContextMeter), shown as used/budget tokens, a percent bar, and the message
-        count. Read-only in that mode.
+        context-window meter (Get-GenAIContextMeter) as three labelled lines: history (used/budget
+        tokens across the trimmed message count, plus a percent bar), standing (POWERGENAI.md +
+        memory index + role), and total. Standing context is reported BESIDE the history budget, not
+        inside it, because it is prepended to every outbound turn but never trimmed and never counted
+        against the history budget. Read-only in that mode.
     .PARAMETER ContextDescription
         The context/instruction text to remember. Empty shows the meter instead.
     .EXAMPLE
