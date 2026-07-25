@@ -941,6 +941,14 @@ git commit -m "feat(memory): enumerate both scopes and remove by name"
 
 ### Task 6: `Format-GenAIMemoryIndex` (the injected index, capped)
 
+> **⚠ Superseded by fix commit `f99100c`.** The Step 3 code below does NOT enforce a hard cap: the
+> header and the `"... N more not shown"` line are appended unconditionally, outside the per-item
+> budget check. Measured: `-MaxChars 0/-5/10` all returned the same 215-char string, and
+> `-MaxChars 1000` returned 1028. The Step 1 test hid it with a padded `-BeLessOrEqual 1200`
+> assertion. The shipped implementation reserves room for the notice, returns `''` for a
+> non-positive cap, and ends with a defensive clamp; the test asserts `-le` the requested cap.
+> **Read `Private/Format-GenAIMemoryIndex.ps1` on disk, not the block below, if reimplementing.**
+
 **Files:**
 - Create: `Private/Format-GenAIMemoryIndex.ps1`
 - Test: `tests/Private.MemoryIndex.Tests.ps1`
