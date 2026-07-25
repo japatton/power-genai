@@ -18,6 +18,13 @@ function ConvertTo-GenAIMarkdownTranscript {
         ConvertTo-GenAIMarkdownTranscript -Messages $script:genAIChatHistory -Model 'm' -Provider 'stark'
     .NOTES
         PowerShell 7.6+. Private (not exported). Pure given its inputs.
+
+        Output is always LF-terminated ("`n"), regardless of platform - lines are built with
+        StringBuilder.Append() and an explicit "`n", never AppendLine(), because AppendLine() emits
+        [Environment]::NewLine (CRLF on Windows). This text is written to disk by /export
+        (Export-GenAIConversation), and exported transcripts are meant to be diffable/portable
+        evidence (docs, tickets) - platform-dependent line endings would produce spurious diffs and
+        inconsistent byte content depending on which OS ran the export.
     #>
     [CmdletBinding()]
     param(
@@ -27,23 +34,25 @@ function ConvertTo-GenAIMarkdownTranscript {
         [string]$Exported = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
     )
 
+    # Explicit "`n" appends (never AppendLine, which emits [Environment]::NewLine) so the rendered
+    # text is byte-identical LF-terminated output on Windows, macOS, and Linux.
     $sb = [System.Text.StringBuilder]::new()
-    [void]$sb.AppendLine('---')
-    [void]$sb.AppendLine("exported: $Exported")
-    [void]$sb.AppendLine("model: $Model")
-    [void]$sb.AppendLine("provider: $Provider")
-    [void]$sb.AppendLine("turns: $(@($Messages).Count)")
-    [void]$sb.AppendLine('---')
+    [void]$sb.Append("---`n")
+    [void]$sb.Append("exported: $Exported`n")
+    [void]$sb.Append("model: $Model`n")
+    [void]$sb.Append("provider: $Provider`n")
+    [void]$sb.Append("turns: $(@($Messages).Count)`n")
+    [void]$sb.Append("---`n")
     foreach ($m in @($Messages)) {
         $heading = switch ([string]$m.role) {
             'user' { '## User' }
             'assistant' { '## Assistant' }
             default { '## System' }
         }
-        [void]$sb.AppendLine('')
-        [void]$sb.AppendLine($heading)
-        [void]$sb.AppendLine('')
-        [void]$sb.AppendLine([string]$m.content)
+        [void]$sb.Append("`n")
+        [void]$sb.Append("$heading`n")
+        [void]$sb.Append("`n")
+        [void]$sb.Append("$([string]$m.content)`n")
     }
     return $sb.ToString()
 }
