@@ -24,6 +24,8 @@
 - **State-changing private helpers** carry the repo's suppression attribute rather than `SupportsShouldProcess`, exactly as `Private/Save-GenAISession.ps1` does:
   `[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '...')]`
 - **Each `Public\*.ps1` self-registers** its slash command via `Register-GenAISlashCommand` at the bottom of the file. The file's base name IS the exported function name (`Export-ModuleMember -Function $public.BaseName`).
+- **Never use a `'C:\...'` literal as a path a test will join onto** (a `-Root`, or the left side of `Join-Path`). PowerShell's `Join-Path` resolves the drive qualifier, so on macOS/Linux it throws `DriveNotFoundException` — the exact class of bug fixed repo-wide in commit `bfeae95`. Derive roots from `$TestDrive` and pass them into `InModuleScope` via `-Parameters @{ R = $TestDrive }`. A Windows-style *string* that is only munged (e.g. a `-WorkingDir` fed to `ConvertTo-GenAISessionSafeName`) is fine.
+- **Never put `<angle brackets>` in a Pester `It` name.** Pester 5.7 parses `<...>` as a data-driven template placeholder and throws a `ParseException` even without `-ForEach`. Describe the shape in words instead.
 - **Tests:** Pester 5, `InModuleScope PowerGenAI`, no network and no real host. IO tests pass `-Root $TestDrive`. Single file: `pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0; Invoke-Pester -Path ./tests/<file> -Output Detailed"`. Full suite: `pwsh -NoProfile -File ./build.ps1 -Task Test`.
 - **Lint:** `pwsh -NoProfile -Command "Invoke-ScriptAnalyzer -Path ./<path> -Settings ./PSScriptAnalyzerSettings.psd1"` — must be 0 Errors.
 - **Two CI drift guards will fail** until Task 12: `tests/Docs.ReadmeCoverage.Tests.ps1` (every registered command needs a README entry) and `tests/Docs.HelpCoverage.Tests.ps1` (every registered command needs a `Get-GenAIHelpCategories` category). Expect them red from Task 9 to Task 12; Task 12 closes both.
@@ -57,21 +59,28 @@ Describe 'Get-GenAIMemoryPath' {
         }
     }
     It 'returns the global scope dir' {
-        InModuleScope PowerGenAI {
-            Get-GenAIMemoryPath -Scope global -Root 'C:\r' | Should -Be (Join-Path 'C:\r' 'global')
+        # NOTE: never use a 'C:\...' literal as -Root. PowerShell's Join-Path resolves the drive
+        # qualifier, so on macOS/Linux it throws DriveNotFoundException. Roots come from $TestDrive.
+        InModuleScope PowerGenAI -Parameters @{ R = $TestDrive } {
+            param($R)
+            Get-GenAIMemoryPath -Scope global -Root $R | Should -Be (Join-Path $R 'global')
         }
     }
-    It 'returns a workspaces\<safe-name> dir for the workspace scope' {
-        InModuleScope PowerGenAI {
-            $p = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\dev\power-genai' -Root 'C:\r'
-            $expected = Join-Path (Join-Path 'C:\r' 'workspaces') (ConvertTo-GenAISessionSafeName -Name 'C:\dev\power-genai')
+    It 'names the workspace dir from the working dir safe-name' {
+        # A Windows-style WorkingDir is fine here: it is only string-munged by
+        # ConvertTo-GenAISessionSafeName, never used as a path to join onto.
+        InModuleScope PowerGenAI -Parameters @{ R = $TestDrive } {
+            param($R)
+            $p = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\dev\power-genai' -Root $R
+            $expected = Join-Path (Join-Path $R 'workspaces') (ConvertTo-GenAISessionSafeName -Name 'C:\dev\power-genai')
             $p | Should -Be $expected
         }
     }
     It 'never collides a workspace with the global dir' {
-        InModuleScope PowerGenAI {
-            $g = Get-GenAIMemoryPath -Scope global -Root 'C:\r'
-            $w = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'global' -Root 'C:\r'
+        InModuleScope PowerGenAI -Parameters @{ R = $TestDrive } {
+            param($R)
+            $g = Get-GenAIMemoryPath -Scope global -Root $R
+            $w = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'global' -Root $R
             $w | Should -Not -Be $g
         }
     }
@@ -586,7 +595,7 @@ BeforeEach {
 }
 
 Describe 'Save-GenAIMemory / Import-GenAIMemory' {
-    It 'writes a global memory to <root>\global\<safe-name>.md' {
+    It 'writes a global memory into the global dir as safe-name.md' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
             $p = Save-GenAIMemory -Root $R -Scope global -Memory @{
@@ -598,7 +607,7 @@ Describe 'Save-GenAIMemory / Import-GenAIMemory' {
             Test-Path -LiteralPath $p | Should -BeTrue
         }
     }
-    It 'writes a workspace memory under workspaces\<safe-dir>' {
+    It 'writes a workspace memory under the workspaces safe-dir' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
             $p = Save-GenAIMemory -Root $R -Scope workspace -WorkingDir 'C:\dev\proj' -Memory @{
