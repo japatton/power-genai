@@ -36,4 +36,9 @@ Import-GenAISkill -BuiltinPath (Join-Path $PSScriptRoot 'Skills')
 # Discover built-in + user themes (%APPDATA%\PowerGenAI\Themes).
 Import-GenAITheme
 
+# Load the markdown memory store (index rides into the standing prompt; see Get-GenAISystemPrompt).
+$script:GenAIMemory = @()
+$script:GenAIMemoryIndex = ''
+Import-GenAIMemoryStore
+
 Export-ModuleMember -Function $public.BaseName
