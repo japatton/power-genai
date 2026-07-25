@@ -86,6 +86,34 @@ Describe 'ConvertTo-GenAITaskSafeName' {
                 ConvertTo-GenAITaskSafeName -Name $cjk -Legacy | Should -Be 'task'
             }
         }
+
+        # Same NFD-vs-NFC proof as ConvertTo-GenAISessionSafeName: 'e' + COMBINING ACUTE ACCENT
+        # (U+0301) is the same text as precomposed 'e-acute' (U+00E9), just a different code-point
+        # spelling, and both must sanitize to the same task directory name. Built from explicit code
+        # points so the two forms are provably distinct before sanitizing.
+        It 'produces the identical safe name for NFC and NFD spellings of the same text' {
+            InModuleScope PowerGenAI {
+                $nfc = 'caf' + [string][char]0xE9 + '-task'
+                $nfd = 'cafe' + [string][char]0x0301 + '-task'
+                # PowerShell's -eq/-Be use a culture-aware comparer that already treats NFC and NFD
+                # as equal, so proving these are two DIFFERENT code-point sequences needs an ORDINAL
+                # comparison (and their differing .Length), not -Be.
+                [string]::Equals($nfc, $nfd, [System.StringComparison]::Ordinal) | Should -BeFalse `
+                    -Because 'the two spellings must be distinct code-point sequences for this test to prove anything'
+                $nfc.Length | Should -Be ($nfd.Length - 1) -Because 'the NFD spelling has one extra combining-mark code unit'
+                $safeNfc = ConvertTo-GenAITaskSafeName -Name $nfc
+                $safeNfd = ConvertTo-GenAITaskSafeName -Name $nfd
+                $safeNfd | Should -Be $safeNfc -Because 'NFC and NFD spellings of the same text are the same text to a user'
+                $safeNfc | Should -Be $nfc -Because 'the precomposed spelling should sanitize unchanged'
+            }
+        }
+        It 'agrees with -Legacy on an NFD spelling too, after normalization' {
+            InModuleScope PowerGenAI {
+                $nfd = 'cafe' + [string][char]0x0301 + '-task'
+                ConvertTo-GenAITaskSafeName -Name $nfd -Legacy | Should -Be 'caf-task' `
+                    -Because 'normalizing before the legacy rule keeps it consistent with the precomposed spelling too'
+            }
+        }
     }
 }
 Describe 'New-GenAITaskRecord' {

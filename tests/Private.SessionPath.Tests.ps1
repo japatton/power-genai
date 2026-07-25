@@ -131,5 +131,37 @@ Describe 'ConvertTo-GenAISessionSafeName' {
                 ConvertTo-GenAISessionSafeName -Name $cyr -Legacy | Should -Be 'session'
             }
         }
+
+        # NFD vs NFC: 'e' + COMBINING ACUTE ACCENT (U+0301) is canonically the SAME text as the
+        # precomposed 'e-acute' (U+00E9), just a different code-point spelling. macOS hands back
+        # NFD-decomposed paths from the filesystem, and Get-GenAIMemoryPath -Scope workspace derives
+        # a directory name from the session's working-dir path, so the two spellings reaching the
+        # sanitizer must land on one safe name - otherwise a user's workspace memories could silently
+        # fork or vanish depending on how the path happened to be spelled. Built from explicit code
+        # points (not the editor's own encoding of an accented literal) so the two forms are provably
+        # distinct before sanitizing.
+        It 'produces the identical safe name for NFC and NFD spellings of the same text' {
+            InModuleScope PowerGenAI {
+                $nfc = 'caf' + [string][char]0xE9 + '-notes'
+                $nfd = 'cafe' + [string][char]0x0301 + '-notes'
+                # PowerShell's -eq/-Be use a culture-aware comparer that already treats NFC and NFD
+                # as equal, so proving these are two DIFFERENT code-point sequences needs an ORDINAL
+                # comparison (and their differing .Length), not -Be.
+                [string]::Equals($nfc, $nfd, [System.StringComparison]::Ordinal) | Should -BeFalse `
+                    -Because 'the two spellings must be distinct code-point sequences for this test to prove anything'
+                $nfc.Length | Should -Be ($nfd.Length - 1) -Because 'the NFD spelling has one extra combining-mark code unit'
+                $safeNfc = ConvertTo-GenAISessionSafeName -Name $nfc
+                $safeNfd = ConvertTo-GenAISessionSafeName -Name $nfd
+                $safeNfd | Should -Be $safeNfc -Because 'NFC and NFD spellings of the same text are the same text to a user'
+                $safeNfc | Should -Be $nfc -Because 'the precomposed spelling should sanitize unchanged'
+            }
+        }
+        It 'agrees with -Legacy on an NFD spelling too, after normalization' {
+            InModuleScope PowerGenAI {
+                $nfd = 'cafe' + [string][char]0x0301 + '-notes'
+                ConvertTo-GenAISessionSafeName -Name $nfd -Legacy | Should -Be 'caf-notes' `
+                    -Because 'normalizing before the legacy rule keeps it consistent with the precomposed spelling too'
+            }
+        }
     }
 }

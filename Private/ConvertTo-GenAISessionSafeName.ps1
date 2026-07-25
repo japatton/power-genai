@@ -11,6 +11,17 @@ function ConvertTo-GenAISessionSafeName {
         sanitizes byte-identically to the pre-Unicode rule (\p{L}\p{N} is a strict superset of
         [A-Za-z0-9]), which is what keeps existing session/task/checkpoint/memory directories
         resolving to the same paths - see tests/Private.SessionPath.Tests.ps1 for the proof table.
+
+        The input is normalized to Unicode Normalization Form C (precomposed) before sanitizing,
+        for BOTH the default and -Legacy rules. \p{L} matches a base letter but not a combining mark
+        (\p{Mn}), so a canonically-DECOMPOSED accented letter (e.g. 'e' + COMBINING ACUTE ACCENT,
+        U+0301) would keep the base letter and dash out the accent, while the precomposed spelling
+        (U+00E9) survives whole - the same text, two different safe names. macOS in particular hands
+        back NFD-decomposed paths from the filesystem, and Get-GenAIMemoryPath derives a workspace's
+        memory directory from the session's working-dir path, so this is not just a paste-buffer
+        edge case. FormC-normalizing first makes both spellings sanitize identically. Normalizing
+        pure ASCII text is a documented no-op, so this cannot change any all-ASCII result (including
+        under -Legacy).
     .PARAMETER Name
         The display name to sanitize.
     .PARAMETER Legacy
@@ -24,6 +35,7 @@ function ConvertTo-GenAISessionSafeName {
     [CmdletBinding()]
     param([string]$Name = '', [switch]$Legacy)
     $s = ([string]$Name).Trim()
+    $s = $s.Normalize([Text.NormalizationForm]::FormC)
     $s = if ($Legacy) { $s -replace '[^A-Za-z0-9_-]', '-' } else { $s -replace '[^\p{L}\p{N}_-]', '-' }
     $s = ($s -replace '-{2,}', '-').Trim('-')
     if ([string]::IsNullOrEmpty($s)) { return 'session' }

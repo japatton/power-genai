@@ -92,7 +92,11 @@ function New-GenAIMemory {
         return
     }
 
-    $name = (ConvertTo-GenAISessionSafeName -Name $nameSource).ToLower()
+    # Invariant-culture lowercasing: culture-sensitive .ToLower() would turn 'I' into dotless 'ı'
+    # under a Turkish-locale host, so the identical fact would derive a different file name on a
+    # differently-configured machine (this tool runs on both Windows and macOS boxes). The memory
+    # name is a filesystem identity, not user-facing prose, so it must be locale-independent.
+    $name = (ConvertTo-GenAISessionSafeName -Name $nameSource).ToLowerInvariant()
     $desc = if ($text -match '^(.*?[.!?])(\s|$)') { $Matches[1].Trim() } else { $text }
     if ($desc.Length -gt 100) { $desc = $desc.Substring(0, 100).Trim() }
 

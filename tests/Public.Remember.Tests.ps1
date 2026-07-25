@@ -246,4 +246,27 @@ Describe 'New-GenAIMemory (/remember)' {
             @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
         }
     }
+    # Culture-invariant lowercasing: under a Turkish-locale host, culture-sensitive .ToLower() turns
+    # 'I' into dotless 'i' (U+0131), not ASCII 'i' - so the identical fact would derive a different
+    # file name depending on which machine remembered it (this tool runs on both Windows and macOS
+    # boxes). New-GenAIMemory must use .ToLowerInvariant() so the name is locale-independent. This
+    # actually flips CurrentCulture to tr-TR for the duration of the call and restores it in a
+    # finally block, so it fails loudly if the culture-sensitive rule ever creeps back in.
+    It 'lowercases the derived name with invariant culture, never the Turkish dotless i' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            $script:genAISessionWorkingDir = 'C:\w'
+            $originalCulture = [System.Threading.Thread]::CurrentThread.CurrentCulture
+            try {
+                [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('tr-TR')
+                New-GenAIMemory -CommandInput 'I prefer pros and cons lists over prose' -Root $R
+            } finally {
+                [System.Threading.Thread]::CurrentThread.CurrentCulture = $originalCulture
+            }
+            $m = (@(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w'))[0]
+            $m.Name | Should -Match '^i-' -Because 'ToLowerInvariant must yield ascii i even under tr-TR'
+            $m.Name | Should -Not -Match ([string][char]0x131) -Because 'must never contain the Turkish dotless i'
+        }
+    }
 }
