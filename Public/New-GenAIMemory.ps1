@@ -13,12 +13,13 @@ function New-GenAIMemory {
         and ! executing only what you typed.
 
         Guard 1 (undecidable name): if the fact's opening words (the ones used to derive the name)
-        carry no ASCII letter or digit at all - '!!!', or a fact written entirely in a non-Latin
-        script - ConvertTo-GenAISessionSafeName (ASCII-only by design, shared with session and task
-        directory naming) would sanitize them to an empty string and silently fall back to the
-        generic name 'session', so a second such fact would overwrite the first under that same
-        meaningless name. Rejected up front, before any write. A fact that genuinely starts with the
-        word "session" is unaffected, because its opening words DO contain ASCII alphanumerics.
+        carry no letter or digit at all - '!!!' - ConvertTo-GenAISessionSafeName would sanitize them
+        to an empty string and silently fall back to the generic name 'session', so a second such
+        fact would overwrite the first under that same meaningless name. Rejected up front, before
+        any write. A fact that genuinely starts with the word "session" is unaffected, because its
+        opening words DO contain alphanumerics. "Letter or digit" is UNICODE-aware, matching the
+        sanitizer: a fact written entirely in Cyrillic, CJK, or accented Latin names itself in its
+        own script and is ACCEPTED.
 
         Guard 2 (prefix collision): the name is only the first ~6 words, and Save-GenAIMemory
         overwrites by name, so two facts sharing a six-word opening ("the build must always pass
@@ -79,15 +80,15 @@ function New-GenAIMemory {
     $words = @($text -split '\s+' | Where-Object { $_ } | Select-Object -First 6)
     $nameSource = $words -join '-'
 
-    # Guard 1: opening words with no ASCII alphanumeric content would sanitize to empty and silently
-    # fall back to the generic name 'session', letting unrelated facts collide/overwrite. Reject
-    # instead of writing a meaninglessly-named file. A fact that legitimately starts with the word
-    # "session" always has alphanumeric content here, so it is never caught by this check. The
-    # message names the REAL constraint (file names are ASCII-only, because
-    # ConvertTo-GenAISessionSafeName is shared with session/task directory naming) rather than
-    # telling a user who wrote a perfectly good CJK or Cyrillic sentence to "use a real word".
-    if ($nameSource -notmatch '[A-Za-z0-9]') {
-        Write-Host "`n• Can't name that memory - memory file names are ASCII-only, and the fact's opening words contain no ASCII letters or digits. Start it with a few ASCII words (the rest of the fact can be in any script) and try again.`n" -ForegroundColor Yellow
+    # Guard 1: opening words with no alphanumeric content at all ('!!!') would sanitize to empty and
+    # silently fall back to the generic name 'session', letting unrelated facts collide/overwrite.
+    # Reject instead of writing a meaninglessly-named file. A fact that legitimately starts with the
+    # word "session" always has alphanumeric content here, so it is never caught by this check.
+    # The class is \p{L}\p{N}, deliberately the SAME alphabet ConvertTo-GenAISessionSafeName keeps,
+    # so this guard rejects exactly the input that has no derivable name - a perfectly good CJK or
+    # Cyrillic sentence names itself in its own script and sails through.
+    if ($nameSource -notmatch '[\p{L}\p{N}]') {
+        Write-Host "`n• Can't name that memory - the fact's opening words contain no letters or digits at all, so no file name could be derived. Start it with a word (in any script) and try again.`n" -ForegroundColor Yellow
         return
     }
 
