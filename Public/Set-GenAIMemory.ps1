@@ -77,8 +77,12 @@ function Set-GenAIMemory {
             $m = $r.Record
             if (-not $m) { Write-Host "`n• No memory named '$arg'. Try /memory list.`n" -ForegroundColor Yellow; return }
             & $noteDup $m $r.Count 'targeting'
-            Write-Host "`nRemove '$($m.Name)' ($($m.Scope) scope)? This deletes $($m.Path)" -ForegroundColor Yellow
-            $ans = Read-GenAIPrompt -Prompt 'Delete? (y/N) '
+            # The whole decision lives IN the prompt string (the /checkpoint rm and /git checkout
+            # convention). /memory is not in $script:genAIInteractiveCommands, so the TUI runs it
+            # captured: a Write-Host context line would be buffered and printed only AFTER the
+            # command returns, leaving the user staring at a bare "Delete? (y/N)" with no idea which
+            # memory or which file they were agreeing to destroy.
+            $ans = Read-GenAIPrompt -Prompt "Delete memory '$($m.Name)' ($($m.Scope) scope) at $($m.Path)? (y/N)"
             if ([string]$ans -notmatch '^(y|yes)$') { Write-Host "`n• Kept.`n" -ForegroundColor Cyan; return }
             # Delete the exact file the confirm prompt named ($m.Path), not a re-search by name -
             # Remove-GenAIMemory searches workspace-before-global independently of $resolve's

@@ -124,9 +124,13 @@ Describe 'Set-GenAIMemory (/memory)' {
             } | Out-Null
             $out = [System.Collections.Generic.List[string]]::new()
             Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
-            Mock Read-GenAIPrompt { 'y' }
+            # The name/scope/path now live in the PROMPT string (they must render live in the TUI,
+            # where Write-Host output is captured and replayed only after the command returns), so
+            # capture what Read-GenAIPrompt was asked, not what Write-Host buffered.
+            $script:askedPrompt = ''
+            Mock Read-GenAIPrompt { $script:askedPrompt = [string]$Prompt; 'y' }
             Set-GenAIMemory -CommandInput 'rm dup' -Root $R
-            ($out -join "`n") | Should -Match 'global scope'
+            $script:askedPrompt | Should -Match 'global scope'
             $remaining = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'dup' })
             $remaining.Count    | Should -Be 1
             $remaining[0].Scope | Should -Be 'workspace'
@@ -212,6 +216,48 @@ Describe 'memory index follows the active session' {
             Switch-GenAISessionTo -Session $rec
             $script:genAIActiveSession.Name     | Should -Be 'projB'
             $script:genAISessionWorkingDir      | Should -Be $script:wsB
+        }
+    }
+}
+
+Describe 'Set-GenAIMemory rm confirm names its target in the prompt' {
+    BeforeEach {
+        $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $script:genAISessionWorkingDir = 'C:\w'
+            Save-GenAIMemory -Root $R -Scope global -Memory @{
+                Name = 'doomed'; Description = 'about to go'; Type = 'user'
+                Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'bye'
+            } | Out-Null
+        }
+    }
+    It 'puts the name, the scope, and the file path into the prompt itself' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            $script:askedPrompt = ''
+            Mock Read-GenAIPrompt { $script:askedPrompt = [string]$Prompt; 'n' }
+            Set-GenAIMemory -CommandInput 'rm doomed' -Root $R
+            $expected = (@(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w'))[0].Path
+            $script:askedPrompt | Should -Match 'doomed'
+            $script:askedPrompt | Should -Match 'global scope'
+            $script:askedPrompt | Should -Match ([regex]::Escape($expected))
+            $script:askedPrompt | Should -Match '\(y/N\)'
+        }
+    }
+    It 'deletes on yes and on Y but not on anything else' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            foreach ($answer in @('', 'no', 'yep', 'yesss', 'd')) {
+                Mock Read-GenAIPrompt { $answer }.GetNewClosure()
+                Set-GenAIMemory -CommandInput 'rm doomed' -Root $R
+                @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 1 -Because "answer '$answer' must not delete"
+            }
+            Mock Read-GenAIPrompt { 'YES' }
+            Set-GenAIMemory -CommandInput 'rm doomed' -Root $R
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
         }
     }
 }

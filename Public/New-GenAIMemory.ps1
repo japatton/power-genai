@@ -12,13 +12,20 @@ function New-GenAIMemory {
         meaningful. Ungated by design: this is human-authored input, the same trust basis as /run
         and ! executing only what you typed.
 
-        Guard: if the fact's opening words (the ones used to derive the name) carry no alphanumeric
-        content at all (e.g. '!!!' or '...'), ConvertTo-GenAISessionSafeName would sanitize them to
-        an empty string and silently fall back to the generic name 'session' - and a second such fact
-        would then overwrite the first under that same meaningless name. So that case is rejected
-        up front, before any write, with a message telling the user to rephrase. A fact that
-        genuinely starts with the word "session" is unaffected, because its opening words DO contain
-        alphanumeric characters and never hit this path.
+        Guard 1 (undecidable name): if the fact's opening words (the ones used to derive the name)
+        carry no ASCII letter or digit at all - '!!!', or a fact written entirely in a non-Latin
+        script - ConvertTo-GenAISessionSafeName (ASCII-only by design, shared with session and task
+        directory naming) would sanitize them to an empty string and silently fall back to the
+        generic name 'session', so a second such fact would overwrite the first under that same
+        meaningless name. Rejected up front, before any write. A fact that genuinely starts with the
+        word "session" is unaffected, because its opening words DO contain ASCII alphanumerics.
+
+        Guard 2 (prefix collision): the name is only the first ~6 words, and Save-GenAIMemory
+        overwrites by name, so two facts sharing a six-word opening ("the build must always pass
+        before merging" / "... before deploying to IL5") would silently destroy the first. If the
+        derived name already exists IN THE TARGET SCOPE with a DIFFERENT body, the write is refused
+        with the existing memory's path and concrete next steps. Re-saving the same text under the
+        same name still updates in place - that is an intentional refresh, not a collision.
     .PARAMETER CommandInput
         The raw text after /remember, including any --flags.
     .PARAMETER Root
@@ -44,8 +51,16 @@ function New-GenAIMemory {
         if ($text -match '^\s*--(global|workspace)\b\s*(.*)$') {
             $override = $Matches[1]; $text = $Matches[2]; continue
         }
-        if ($text -match '^\s*--type\s+([A-Za-z]+)\s*(.*)$') {
-            $type = $Matches[1].ToLower(); $text = $Matches[2]; continue
+        if ($text -match '^\s*--type\b\s*(.*)$') {
+            # Take the next whitespace-delimited token as the value WHATEVER it looks like, so a
+            # bad value lands in the "unknown type" error below instead of being swallowed as fact
+            # text. A bare '--type' with nothing after it is a usage error, not a fact named 'type'.
+            $rest = $Matches[1]
+            if ($rest -match '^(\S+)\s*(.*)$') {
+                $type = $Matches[1].ToLower(); $text = $Matches[2]; continue
+            }
+            Write-Host "`n• /remember --type needs a value (user|project|feedback|reference).`n" -ForegroundColor Yellow
+            return
         }
         break
     }
@@ -64,12 +79,15 @@ function New-GenAIMemory {
     $words = @($text -split '\s+' | Where-Object { $_ } | Select-Object -First 6)
     $nameSource = $words -join '-'
 
-    # Guard: opening words with no alphanumeric content would sanitize to empty and silently
+    # Guard 1: opening words with no ASCII alphanumeric content would sanitize to empty and silently
     # fall back to the generic name 'session', letting unrelated facts collide/overwrite. Reject
     # instead of writing a meaninglessly-named file. A fact that legitimately starts with the word
-    # "session" always has alphanumeric content here, so it is never caught by this check.
+    # "session" always has alphanumeric content here, so it is never caught by this check. The
+    # message names the REAL constraint (file names are ASCII-only, because
+    # ConvertTo-GenAISessionSafeName is shared with session/task directory naming) rather than
+    # telling a user who wrote a perfectly good CJK or Cyrillic sentence to "use a real word".
     if ($nameSource -notmatch '[A-Za-z0-9]') {
-        Write-Host "`n• Can't derive a name from that fact - its opening words have no letters or digits. Rephrase it to start with a real word and try again.`n" -ForegroundColor Yellow
+        Write-Host "`n• Can't name that memory - memory file names are ASCII-only, and the fact's opening words contain no ASCII letters or digits. Start it with a few ASCII words (the rest of the fact can be in any script) and try again.`n" -ForegroundColor Yellow
         return
     }
 
@@ -81,9 +99,29 @@ function New-GenAIMemory {
     $scope = Resolve-GenAIMemoryScope -Type $type -Override $override
     $wd = [string]$script:genAISessionWorkingDir
 
+    # Guard 2: Save-GenAIMemory overwrites by name, and the name is only the first ~6 words - so a
+    # different fact with the same opening would silently destroy this one (there is no git in the
+    # memory dir to recover from). Refuse rather than disambiguate: an auto-suffixed
+    # '<name>-2' would quietly grow a set of near-identical index entries the user never chose,
+    # each one riding into every prompt. A refusal costs one retry and loses nothing.
+    $existing = @(Get-GenAIMemoryList -WorkingDir $wd -Root $Root |
+        Where-Object { [string]$_.Name -eq $name -and [string]$_.Scope -eq $scope })
+    if ($existing.Count -gt 0 -and ([string]$existing[0].Body).Trim() -ne $text) {
+        Write-Host "`n• Refusing to overwrite '$name' ($scope scope) - a different fact already has that name." -ForegroundColor Yellow
+        Write-Host ("  existing: " + [string]$existing[0].Body) -ForegroundColor DarkGray
+        Write-Host ("  file:     " + [string]$existing[0].Path) -ForegroundColor DarkGray
+        Write-Host "  The name comes from the first 6 words, so reword the opening to differ, edit that file directly, or /memory rm $name first.`n" -ForegroundColor DarkGray
+        return
+    }
+
     $memory = @{
         Name = $name; Description = $desc; Type = $type; Triggers = @()
         Source = 'human'; Created = $now; Updated = $now; Body = $text
+    }
+    # Re-saving the SAME text under the same name is an intentional refresh: keep the original
+    # Created stamp so an update does not masquerade as a brand-new memory.
+    if ($existing.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$existing[0].Created)) {
+        $memory.Created = [string]$existing[0].Created
     }
     $path = Save-GenAIMemory -Memory $memory -Scope $scope -WorkingDir $wd -Root $Root
     Import-GenAIMemoryStore -WorkingDir $wd -Root $Root   # invalidate the per-turn cache

@@ -95,4 +95,110 @@ Describe 'New-GenAIMemory (/remember)' {
             $l[0].Body | Should -Be 'session timeouts must be 30 minutes for the gateway'
         }
     }
+    It 'refuses to overwrite a different fact that shares the derived six-word name' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAISessionWorkingDir = 'C:\w'
+            New-GenAIMemory -CommandInput 'the build must always pass before merging anything' -Root $R
+            $out.Clear()
+            New-GenAIMemory -CommandInput 'the build must always pass before deploying to IL5' -Root $R
+            ($out -join "`n") | Should -Match 'Refusing to overwrite'
+            # The FIRST fact must survive intact, and no second file may appear.
+            $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
+            $l.Count   | Should -Be 1
+            $l[0].Body | Should -Be 'the build must always pass before merging anything'
+        }
+    }
+    It 'names the existing file and a way forward when it refuses' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAISessionWorkingDir = 'C:\w'
+            New-GenAIMemory -CommandInput 'always use the provider choke point for calls' -Root $R
+            $expected = (@(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w'))[0].Path
+            $out.Clear()
+            New-GenAIMemory -CommandInput 'always use the provider choke point instead' -Root $R
+            $joined = $out -join "`n"
+            $joined | Should -Match ([regex]::Escape($expected))
+            $joined | Should -Match '/memory rm'
+        }
+    }
+    It 'still updates in place when the same fact is remembered again' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAISessionWorkingDir = 'C:\w'
+            New-GenAIMemory -CommandInput 'Pester 5 is pinned for this suite' -Root $R
+            $created = (@(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w'))[0].Created
+            $out.Clear()
+            New-GenAIMemory -CommandInput 'Pester 5 is pinned for this suite' -Root $R
+            ($out -join "`n") | Should -Not -Match 'Refusing to overwrite'
+            $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
+            $l.Count      | Should -Be 1
+            $l[0].Created | Should -Be $created
+        }
+    }
+    It 'allows the same derived name in the other scope (only the target scope collides)' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            $script:genAISessionWorkingDir = 'C:\w'
+            New-GenAIMemory -CommandInput 'never hardcode the model id anywhere' -Root $R
+            New-GenAIMemory -CommandInput '--global never hardcode the model id ever' -Root $R
+            $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
+            $l.Count | Should -Be 2
+            (@($l | Where-Object { $_.Scope -eq 'workspace' })).Count | Should -Be 1
+            (@($l | Where-Object { $_.Scope -eq 'global' })).Count    | Should -Be 1
+        }
+    }
+    It 'errors on --type with no value instead of storing it as the fact' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAISessionWorkingDir = 'C:\w'
+            New-GenAIMemory -CommandInput '--type' -Root $R
+            ($out -join "`n") | Should -Match 'needs a value'
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
+        }
+    }
+    It 'errors on --type with trailing whitespace only' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAISessionWorkingDir = 'C:\w'
+            New-GenAIMemory -CommandInput '--type   ' -Root $R
+            ($out -join "`n") | Should -Match 'needs a value'
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
+        }
+    }
+    It 'rejects a non-alphanumeric type value rather than swallowing it as fact text' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAISessionWorkingDir = 'C:\w'
+            New-GenAIMemory -CommandInput '--type 42 some fact text' -Root $R
+            ($out -join "`n") | Should -Match "Unknown type"
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
+        }
+    }
+    It 'tells a user writing in a non-Latin script that names are ASCII-only' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAISessionWorkingDir = 'C:\w'
+            New-GenAIMemory -CommandInput ([string][char]0x30C6 + [string][char]0x30B9 + [string][char]0x30C8) -Root $R
+            $joined = $out -join "`n"
+            $joined | Should -Match 'ASCII'
+            $joined | Should -Not -Match 'real word'
+            @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
+        }
+    }
 }
