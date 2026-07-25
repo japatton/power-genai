@@ -1,0 +1,95 @@
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
+    Import-PowerGenAIForTest
+    $script:good = @'
+---
+name: pester-5-pinned
+description: The suite needs Pester 5, not 6
+type: project
+triggers: pester, Test, bootstrap
+source: human
+created: 2026-07-25T10:30:00
+updated: 2026-07-25T11:00:00
+---
+
+Bootstrap installs Pester 6; the suite is Pester 5.
+
+See also [[winci-runner]].
+'@
+}
+
+Describe 'ConvertFrom-GenAIMemoryFile' {
+    It 'parses every frontmatter field and the body' {
+        InModuleScope PowerGenAI -Parameters @{ C = $script:good } {
+            param($C)
+            $m = ConvertFrom-GenAIMemoryFile -Content $C
+            $m.IsValid     | Should -BeTrue
+            $m.Name        | Should -Be 'pester-5-pinned'
+            $m.Description | Should -Be 'The suite needs Pester 5, not 6'
+            $m.Type        | Should -Be 'project'
+            $m.Source      | Should -Be 'human'
+            $m.Created     | Should -Be '2026-07-25T10:30:00'
+            $m.Updated     | Should -Be '2026-07-25T11:00:00'
+            $m.Body        | Should -Match 'Bootstrap installs Pester 6'
+            $m.Body        | Should -Match '\[\[winci-runner\]\]'
+        }
+    }
+    It 'splits triggers into a lowercased array' {
+        InModuleScope PowerGenAI -Parameters @{ C = $script:good } {
+            param($C)
+            $m = ConvertFrom-GenAIMemoryFile -Content $C
+            @($m.Triggers).Count | Should -Be 3
+            $m.Triggers | Should -Contain 'pester'
+            $m.Triggers | Should -Contain 'test'
+            $m.Triggers | Should -Contain 'bootstrap'
+        }
+    }
+    It 'defaults type to project and source to human when omitted' {
+        InModuleScope PowerGenAI {
+            $m = ConvertFrom-GenAIMemoryFile -Content "---`nname: n`n---`nbody"
+            $m.IsValid | Should -BeTrue
+            $m.Type    | Should -Be 'project'
+            $m.Source  | Should -Be 'human'
+            @($m.Triggers).Count | Should -Be 0
+        }
+    }
+    It 'fails without frontmatter' {
+        InModuleScope PowerGenAI {
+            $m = ConvertFrom-GenAIMemoryFile -Content 'just a body'
+            $m.IsValid | Should -BeFalse
+            $m.Error   | Should -Match 'frontmatter'
+        }
+    }
+    It 'fails without a name' {
+        InModuleScope PowerGenAI {
+            $m = ConvertFrom-GenAIMemoryFile -Content "---`ndescription: d`n---`nbody"
+            $m.IsValid | Should -BeFalse
+            $m.Error   | Should -Match 'name'
+        }
+    }
+    It 'rejects an unknown type' {
+        InModuleScope PowerGenAI {
+            $m = ConvertFrom-GenAIMemoryFile -Content "---`nname: n`ntype: episodic`n---`nb"
+            $m.IsValid | Should -BeFalse
+            $m.Error   | Should -Match 'type'
+        }
+    }
+    It 'rejects an unknown source (provenance must be trustworthy)' {
+        InModuleScope PowerGenAI {
+            $m = ConvertFrom-GenAIMemoryFile -Content "---`nname: n`nsource: fabricated`n---`nb"
+            $m.IsValid | Should -BeFalse
+            $m.Error   | Should -Match 'source'
+        }
+    }
+    It 'accepts source distilled' {
+        InModuleScope PowerGenAI {
+            (ConvertFrom-GenAIMemoryFile -Content "---`nname: n`nsource: distilled`n---`nb").Source | Should -Be 'distilled'
+        }
+    }
+    It 'tolerates CRLF and an empty string without throwing' {
+        InModuleScope PowerGenAI {
+            (ConvertFrom-GenAIMemoryFile -Content "---`r`nname: n`r`n---`r`nbody").Name | Should -Be 'n'
+            { ConvertFrom-GenAIMemoryFile -Content '' } | Should -Not -Throw
+        }
+    }
+}
