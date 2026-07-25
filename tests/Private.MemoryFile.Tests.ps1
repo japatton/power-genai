@@ -60,6 +60,13 @@ Describe 'ConvertFrom-GenAIMemoryFile' {
             $m.Error   | Should -Match 'frontmatter'
         }
     }
+    It 'fails when the frontmatter fence is never closed' {
+        InModuleScope PowerGenAI {
+            $m = ConvertFrom-GenAIMemoryFile -Content "---`nname: n"
+            $m.IsValid | Should -BeFalse
+            $m.Error   | Should -Match 'unterminated'
+        }
+    }
     It 'fails without a name' {
         InModuleScope PowerGenAI {
             $m = ConvertFrom-GenAIMemoryFile -Content "---`ndescription: d`n---`nbody"
@@ -86,9 +93,20 @@ Describe 'ConvertFrom-GenAIMemoryFile' {
             (ConvertFrom-GenAIMemoryFile -Content "---`nname: n`nsource: distilled`n---`nb").Source | Should -Be 'distilled'
         }
     }
-    It 'tolerates CRLF and an empty string without throwing' {
+    It 'treats a --- line inside the body as literal text, not a re-opened fence' {
+        InModuleScope PowerGenAI {
+            $m = ConvertFrom-GenAIMemoryFile -Content "---`nname: n`n---`nbody line`n---`nmore body"
+            $m.IsValid | Should -BeTrue
+            $m.Body    | Should -Match '---'
+        }
+    }
+    It 'tolerates CRLF line endings' {
         InModuleScope PowerGenAI {
             (ConvertFrom-GenAIMemoryFile -Content "---`r`nname: n`r`n---`r`nbody").Name | Should -Be 'n'
+        }
+    }
+    It 'tolerates an empty string without throwing' {
+        InModuleScope PowerGenAI {
             { ConvertFrom-GenAIMemoryFile -Content '' } | Should -Not -Throw
         }
     }
