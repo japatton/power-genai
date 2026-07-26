@@ -40,6 +40,21 @@ function Invoke-GenAIChatTurn {
     }
     $outbound = @($script:genAIChatHistory) + @{ role = "user"; content = $effectiveInput }
     $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens $MaxHistoryTokens)
+
+    # Recall runs BEFORE the system prompt is composed, and writes module state rather than taking a
+    # parameter - Invoke-GenAIClaudeTurn composes its own prompt further down, and reading state means
+    # both providers get recall without either call site knowing about it. The notice is gated on
+    # $script:genAITuiActive - the same signal Write-GenAIOutput itself branches on - so headless turns
+    # (the TUI is never entered) still recall, but stay silent: a "Recalled:" line would corrupt
+    # Invoke-GenAIHeadlessChat's -OutputFormat json contract.
+    $lastAssistant = ''
+    $priorAssistant = @(@($script:genAIChatHistory) | Where-Object { $_.role -eq 'assistant' })
+    if ($priorAssistant.Count -gt 0) { $lastAssistant = [string]$priorAssistant[-1].content }
+    Update-GenAIRecallBlock -UserText $effectiveInput -AssistantText $lastAssistant
+    if ($script:genAITuiActive -and (@($script:GenAIRecalledNames).Count -gt 0)) {
+        Write-GenAIOutput -Text ("  Recalled: " + (@($script:GenAIRecalledNames) -join ', ')) -Color 'notice-dim'
+    }
+
     $systemPrompt = Get-GenAISystemPrompt
     if (-not [string]::IsNullOrWhiteSpace($systemPrompt)) {
         $sendMessages = @(@{ role = 'system'; content = $systemPrompt }) + $sendMessages
