@@ -1187,17 +1187,28 @@ Describe 'Recall on the turn path' {
             ($said -join "`n") | Should -Not -Match 'Recalled:'
         }
     }
-    It 'reaches the claude provider too, which composes its own system prompt' {
+    It 'reaches the claude provider, which composes its own system prompt' {
         # This is the hazard the spec calls out: there are TWO system-prompt call sites on the turn
         # path. Because the block is module state rather than a parameter, the claude path picks it up
-        # without knowing recall exists. If someone converts this to a parameter, this test fails.
+        # without knowing recall exists. Invoke-GenAIClaudeTurn writes the composed prompt to a temp
+        # file and passes --system-prompt-file, so capture that path inside the mocked CLI invoker and
+        # read it. If anyone converts recall back to a parameter, this test fails.
         InModuleScope PowerGenAI {
             $script:GenAIRecalledBlock = 'RECALL-VISIBLE-TO-CLAUDE'
-            $captured = ''
-            Mock Invoke-GenAIClaudeStreamProcess { @{ Text = 'ok'; Interrupted = $false } }
-            Mock Invoke-GenAIClaudeProcess { param($SystemPrompt) $captured = $SystemPrompt; @{ Text = 'ok' } }
-            # Compose the prompt the way the claude turn does and assert the block is present.
-            (Get-GenAISystemPrompt) | Should -Match 'RECALL-VISIBLE-TO-CLAUDE'
+            $script:genAIChatHistory = @()
+            $script:genAIClaudeSessionId = $null
+            $script:seenSystemText = ''
+            Mock Invoke-GenAIClaudeCliProcess {
+                param($Arguments, $StdinText)
+                $a = @($Arguments)
+                $i = [array]::IndexOf($a, '--system-prompt-file')
+                if ($i -ge 0 -and ($i + 1) -lt $a.Count) {
+                    $script:seenSystemText = [System.IO.File]::ReadAllText([string]$a[$i + 1])
+                }
+                @{ ExitCode = 0; Result = 'ok'; SessionId = 's1'; Usage = $null; IsError = $false }
+            }
+            Invoke-GenAIClaudeTurn -UserInput 'anything at all' | Out-Null
+            $script:seenSystemText | Should -Match 'RECALL-VISIBLE-TO-CLAUDE'
         }
     }
 }
