@@ -72,6 +72,43 @@ Describe 'Recall on the turn path' {
             $script:GenAIRecalledBlock | Should -Be ''
         }
     }
+    It 'does not let a staged attachment trigger a recall by itself' {
+        # $effectiveInput has the /attach payload (up to 200KB) prepended, and a 200KB file yields
+        # ~470 distinct tokens - scoring it at full USER weight would select nearly any fact whose
+        # trigger appears anywhere in the file, making recall least precise when the prompt is
+        # largest. Recall is scored against the TYPED message only; /recall is the escape hatch for a
+        # fact relevant to attached content. The attachment must still reach the model in the message.
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            $script:capturedBody = $null
+            Mock Write-GenAIOutput { }
+            Mock Invoke-GenAIStreamCall { throw 'streaming disabled - must not be used' }
+            Mock Invoke-GenAIRestCall {
+                $script:capturedBody = $Body
+                New-GatewayResponse -Content 'ok'
+            }
+            $script:genAIPendingAttachment = @{ Path = 'suite.log'; Content = 'a pester failure trace' }
+            Invoke-GenAIChatTurn -UserInput 'what is in this file' -OnLine { param($Text, $Color) } 6>$null | Out-Null
+            $script:GenAIRecalledBlock | Should -Be ''            # the file's 'pester' did NOT recall
+            @($script:GenAIRecalledNames).Count | Should -Be 0
+            # ...and the attachment still went to the model, only the scorer ignored it.
+            $userMsg = @(@($script:capturedBody.messages) | Where-Object { $_.role -eq 'user' })[-1]
+            [string]$userMsg.content | Should -Match 'a pester failure trace'
+            $script:genAIPendingAttachment = $null
+        }
+    }
+    It 'still recalls from the typed words when an attachment is staged' {
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            Mock Write-GenAIOutput { }
+            Mock Invoke-GenAIStreamCall { throw 'streaming disabled - must not be used' }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'ok' }
+            $script:genAIPendingAttachment = @{ Path = 'notes.txt'; Content = 'nothing relevant here' }
+            Invoke-GenAIChatTurn -UserInput 'why does pester fail' -OnLine { param($Text, $Color) } 6>$null | Out-Null
+            $script:GenAIRecalledBlock | Should -Match 'pin to Pester 5'
+            $script:genAIPendingAttachment = $null
+        }
+    }
     It 'prints a dim notice naming what was recalled when the TUI is live' {
         InModuleScope PowerGenAI {
             $script:genAITuiActive = $true

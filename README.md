@@ -350,7 +350,9 @@ weight, its own previous reply) and injects the **full bodies** of the top match
 6000 characters — alongside the always-on index. A match is scored on `triggers` (heaviest), then
 `name` and `description`, then `body`; one trigger word in your own message is enough to qualify.
 `/remember` derives trigger keywords from your fact automatically, and you can edit the `triggers:`
-line to tune what fires.
+line to tune what fires. Only the message you **type** is scored — a file staged with `/attach` is
+sent to the model but never scored, so hundreds of words of attached data can't drown out your own;
+use `/recall <name>` when you want a fact that relates to the attachment.
 
 When anything is injected, an interactive session shows a dim `Recalled: <names>` line, so an answer
 is never silently shaped by a fact you cannot see (a headless `-OutputFormat json` run still recalls

@@ -18,6 +18,10 @@ function Invoke-GenAIChatTurn {
         history - mirroring $script:genAIPendingAttachment, which likewise survives a failed turn so
         /retry can use it again. A successful commit (or an interrupt that keeps a non-empty partial)
         leaves the consume in place, i.e. the forced name is spent exactly like the attachment.
+
+        Recall is scored against -UserInput ONLY, never the attachment-prepended text that is actually
+        sent (see the call site's comment): a staged file is data, and hundreds of tokens of it drowns
+        the intent signal in the user's own words.
     .PARAMETER UserInput
         The user's message (or a Prompt-command's composed prompt).
     .PARAMETER MaxHistoryTokens
@@ -66,7 +70,13 @@ function Invoke-GenAIChatTurn {
     # exit that does NOT commit to history; a no-op when nothing was forced.
     $forcedSnapshot = @($script:genAIRecallForced)
     $requeueForced = { if ($forcedSnapshot.Count -gt 0) { $script:genAIRecallForced = @($forcedSnapshot) } }
-    Update-GenAIRecallBlock -UserText $effectiveInput -AssistantText $lastAssistant
+    # Score $UserInput, NOT $effectiveInput: the attachment (up to 200KB) is prepended to
+    # $effectiveInput, and a 200KB file yields ~470 distinct tokens - enough that nearly any fact whose
+    # trigger appears anywhere in the file gets selected at full USER weight, making recall least
+    # precise exactly when the prompt is already largest. The user's typed words are the intent signal;
+    # an attachment is data. /recall <name> stays the escape hatch for a fact relevant to attached
+    # content. (The attachment still reaches the model in the message itself - only the SCORER ignores it.)
+    Update-GenAIRecallBlock -UserText $UserInput -AssistantText $lastAssistant
     if ($script:genAITuiActive -and $script:genAITuiState -and (@($script:GenAIRecalledNames).Count -gt 0)) {
         Write-GenAIOutput -Text ("  Recalled: " + (@($script:GenAIRecalledNames) -join ', ')) -Color 'notice-dim'
     }
