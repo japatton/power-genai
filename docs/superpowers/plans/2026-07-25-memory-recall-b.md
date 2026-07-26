@@ -729,6 +729,18 @@ git commit -m "feat(memory): select recalled facts (threshold, top-K, whole-fact
 
 ### Task 5: `Format-GenAIRecalledMemory` — the injected block, with the wikilink hop
 
+> **⚠ Superseded — the Step 3 code below has a Critical defect.** Its final
+> `Substring(0, $CapChars)` acts as the *primary* truncation mechanism, not a backstop, and cuts
+> recalled fact **bodies** mid-word: a 5985-char body that `Select-GenAIRecalledMemory -CapChars 6000`
+> legitimately admits (Select counts only `Body.Length`) overflows once this function's header and
+> per-fact headings are added, and the blind slice then cuts mid-token — feeding the model a
+> half-sentence presented as complete recalled truth. It also mixes a case-insensitive `@{}` lookup
+> with case-sensitive `HashSet`s, so `[[Bravo]]` is not recognised as an already-recalled `bravo`.
+> The shipped implementation checks each whole unit against the remaining budget (mirroring
+> `Format-GenAIMemoryIndex`), truncates an unavoidably-oversized body at a word boundary **with an
+> explicit marker** rather than dropping or silently slicing it, and uses one case-insensitive
+> comparer throughout. **Read `Private/Format-GenAIRecalledMemory.ps1` on disk, not the block below.**
+
 **Files:**
 - Create: `Private/Format-GenAIRecalledMemory.ps1`
 - Test: `tests/Private.MemoryRecallFormat.Tests.ps1`
