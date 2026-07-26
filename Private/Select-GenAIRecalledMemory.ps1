@@ -4,15 +4,25 @@ function Select-GenAIRecalledMemory {
         Chooses which memory bodies to inject into the current turn.
     .DESCRIPTION
         Pure helper (no I/O). Scores every record with Get-GenAIMemoryScore against the turn's user
-        and assistant text, keeps those scoring >= -Threshold, takes the top -K, then drops whole
-        facts from the end until the total body size fits -CapChars. A body is NEVER truncated
-        mid-fact: a half-quoted fact in a prompt is worse than an absent one.
+        and assistant text, keeps those scoring >= -Threshold, then fills the result (up to -K
+        records) in priority order while tracking the running total of body characters. When adding
+        the next candidate would push that total over -CapChars, that ONE candidate is skipped -
+        not truncated - and the next, smaller/lower-priority candidate is tried; a fact can therefore
+        be skipped in favor of a smaller one that scored lower. A body is NEVER truncated mid-fact: a
+        half-quoted fact in a prompt is worse than an absent one.
 
         Ordering is score descending, ties by Name ascending - the injected prompt must be
         reproducible for identical inputs, or the model's behavior varies turn to turn for no reason.
 
         -Force names facts to include regardless of score (the /recall escape hatch). Forced facts
-        are placed first and are not duplicated if they also scored.
+        are placed first, are not duplicated if they also scored, and are added UNCONDITIONALLY -
+        the -CapChars skip-if-it-doesn't-fit check never applies to them (though they still count
+        against -K and their size still consumes the budget remaining -CapChars for scored facts).
+        An explicit /recall of a fact must never silently return nothing just because that one fact's
+        body is large.
+
+        Records may be hashtables or PSCustomObjects (e.g. from a pipeline); either shape is accepted
+        without mutating the caller's records.
     .PARAMETER Memories
         All candidate records (typically $script:GenAIMemory).
     .PARAMETER UserText
@@ -51,9 +61,21 @@ function Select-GenAIRecalledMemory {
     $asstTokens = @(Get-GenAIMemoryTokenSet -Text $AssistantText)
     $forced = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Force))
 
+    # Get-GenAIMemoryScore requires a [hashtable]; a caller-supplied PSCustomObject cannot be cast
+    # to one (it throws), so copy its properties into a fresh hashtable instead. The caller's record
+    # object itself is never touched - only this local copy is used for scoring.
+    $toHashtable = {
+        param($Record)
+        if ($Record -is [hashtable]) { return $Record }
+        $h = @{}
+        foreach ($prop in $Record.PSObject.Properties) { $h[$prop.Name] = $prop.Value }
+        return $h
+    }
+
     $scored = [System.Collections.Generic.List[object]]::new()
     foreach ($m in $all) {
-        $s = Get-GenAIMemoryScore -Memory ([hashtable]$m) -UserTokens $userTokens -AssistantTokens $asstTokens
+        $mh = & $toHashtable $m
+        $s = Get-GenAIMemoryScore -Memory $mh -UserTokens $userTokens -AssistantTokens $asstTokens
         $scored.Add([pscustomobject]@{ Record = $m; Score = [int]$s; Forced = $forced.Contains([string]$m.Name) })
     }
 
@@ -69,7 +91,9 @@ function Select-GenAIRecalledMemory {
     foreach ($row in $ordered) {
         if ($out.Count -ge $K) { break }
         $len = ([string]$row.Record.Body).Length
-        if (($used + $len) -gt $CapChars) { continue }   # drop this whole fact, try the next
+        # Forced facts are never skipped for size - an explicit /recall must never come back empty.
+        # Only non-forced (scored) facts are skipped-and-continued when they would blow the cap.
+        if (-not $row.Forced -and ($used + $len) -gt $CapChars) { continue }
         $out.Add($row.Record)
         $used += $len
     }

@@ -23,6 +23,14 @@ Describe 'Select-GenAIRecalledMemory' {
             $sel[0].Name | Should -Be 'alpha'
         }
     }
+    It 'accepts a PSCustomObject record without crashing on the hashtable cast' {
+        InModuleScope PowerGenAI {
+            $rec = [pscustomobject]@{ Name = 'delta'; Description = 'about pester'; Triggers = @('pester'); Body = 'ddd'; Type = 'project'; Source = 'human' }
+            $sel = @(Select-GenAIRecalledMemory -Memories @($rec) -UserText 'why does pester fail' -AssistantText '')
+            $sel.Count | Should -Be 1
+            $sel[0].Name | Should -Be 'delta'
+        }
+    }
     It 'does not select on an assistant-only trigger mention (below threshold)' {
         InModuleScope PowerGenAI -Parameters @{ F = $script:facts } {
             param($F)
@@ -55,6 +63,17 @@ Describe 'Select-GenAIRecalledMemory' {
             $sel[0].Body.Length | Should -Be 400
         }
     }
+    It 'skips an oversized higher-scoring fact and selects a smaller lower-scoring one instead' {
+        InModuleScope PowerGenAI {
+            $facts = @(
+                @{ Name = 'bigscore'; Description = 'about pester deploy'; Triggers = @('pester', 'deploy'); Body = ('x' * 700); Type = 'project'; Source = 'human' }
+                @{ Name = 'smallscore'; Description = 'about pester'; Triggers = @('pester'); Body = ('y' * 100); Type = 'project'; Source = 'human' }
+            )
+            $sel = @(Select-GenAIRecalledMemory -Memories $facts -UserText 'pester deploy' -AssistantText '' -K 5 -CapChars 500)
+            $sel.Count | Should -Be 1
+            $sel[0].Name | Should -Be 'smallscore'
+        }
+    }
     It 'includes a Force-named fact even when it scores zero' {
         InModuleScope PowerGenAI -Parameters @{ F = $script:facts } {
             param($F)
@@ -69,6 +88,17 @@ Describe 'Select-GenAIRecalledMemory' {
             $sel = @(Select-GenAIRecalledMemory -Memories $F -UserText 'pester' -AssistantText '' -Force @('alpha'))
             $sel.Count | Should -Be 1
             $sel[0].Name | Should -Be 'alpha'
+        }
+    }
+    It 'returns a Force-named fact whole even when its body alone exceeds CapChars' {
+        InModuleScope PowerGenAI {
+            $big = @(
+                @{ Name = 'huge'; Description = 'anything'; Triggers = @(); Body = ('z' * 900); Type = 'project'; Source = 'human' }
+            )
+            $sel = @(Select-GenAIRecalledMemory -Memories $big -UserText 'nothing relevant' -AssistantText '' -Force @('huge') -CapChars 500)
+            $sel.Count | Should -Be 1
+            $sel[0].Name | Should -Be 'huge'
+            $sel[0].Body.Length | Should -Be 900
         }
     }
     It 'tolerates an empty memory set and empty turn text' {
