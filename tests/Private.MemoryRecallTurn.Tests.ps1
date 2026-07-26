@@ -14,6 +14,7 @@ Describe 'Recall on the turn path' {
             $script:genAIRecallForced = @()
             $script:genAIChatHistory = @()
             $script:genAITuiActive = $false
+            $script:genAITuiState = $null
         }
     }
     It 'computes the recall block from the user input before the prompt is composed' {
@@ -23,6 +24,38 @@ Describe 'Recall on the turn path' {
             Mock Invoke-GenAIStreamCall { 'ok' }
             Invoke-GenAIChatTurn -UserInput 'why does pester fail' -OnLine { param($Text, $Color) } 6>$null | Out-Null
             $script:GenAIRecalledBlock | Should -Match 'pin to Pester 5'
+        }
+    }
+    It 'sends the recalled fact in the outbound system message on the streaming path (the default)' {
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $true
+            $script:capturedStreamBody = $null
+            Mock Write-GenAIOutput { }
+            Mock Invoke-GenAIStreamCall {
+                $script:capturedStreamBody = $Body
+                'ok'
+            }
+            Mock Invoke-GenAIRestCall { throw 'buffered path must not be used when streaming succeeds' }
+            Invoke-GenAIChatTurn -UserInput 'why does pester fail' -OnLine { param($Text, $Color) } 6>$null | Out-Null
+            $script:capturedStreamBody | Should -Not -BeNullOrEmpty
+            $sysMsg = @($script:capturedStreamBody.messages) | Where-Object { $_.role -eq 'system' }
+            ($sysMsg | ForEach-Object { $_.content }) -join "`n" | Should -Match 'pin to Pester 5'
+        }
+    }
+    It 'sends the recalled fact in the outbound system message on the buffered path' {
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            $script:capturedRestBody = $null
+            Mock Write-GenAIOutput { }
+            Mock Invoke-GenAIStreamCall { throw 'streaming disabled - must not be used' }
+            Mock Invoke-GenAIRestCall {
+                $script:capturedRestBody = $Body
+                New-GatewayResponse -Content 'ok'
+            }
+            Invoke-GenAIChatTurn -UserInput 'why does pester fail' -OnLine { param($Text, $Color) } 6>$null | Out-Null
+            $script:capturedRestBody | Should -Not -BeNullOrEmpty
+            $sysMsg = @($script:capturedRestBody.messages) | Where-Object { $_.role -eq 'system' }
+            ($sysMsg | ForEach-Object { $_.content }) -join "`n" | Should -Match 'pin to Pester 5'
         }
     }
     It 'scores the previous assistant reply at half weight' {
@@ -42,6 +75,7 @@ Describe 'Recall on the turn path' {
     It 'prints a dim notice naming what was recalled when the TUI is live' {
         InModuleScope PowerGenAI {
             $script:genAITuiActive = $true
+            $script:genAITuiState = @{ Fake = $true }   # Write-GenAIOutput is mocked - never dereferenced
             $said = [System.Collections.Generic.List[string]]::new()
             Mock Write-GenAIOutput { $said.Add([string]$Text) }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'ok' }
@@ -53,6 +87,7 @@ Describe 'Recall on the turn path' {
     It 'prints no notice when nothing was recalled even with the TUI live' {
         InModuleScope PowerGenAI {
             $script:genAITuiActive = $true
+            $script:genAITuiState = @{ Fake = $true }   # Write-GenAIOutput is mocked - never dereferenced
             $said = [System.Collections.Generic.List[string]]::new()
             Mock Write-GenAIOutput { $said.Add([string]$Text) }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'ok' }
@@ -64,6 +99,24 @@ Describe 'Recall on the turn path' {
     It 'recalls silently when the TUI is not live, the headless guarantee' {
         InModuleScope PowerGenAI {
             $script:genAITuiActive = $false
+            $said = [System.Collections.Generic.List[string]]::new()
+            Mock Write-GenAIOutput { $said.Add([string]$Text) }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'ok' }
+            Mock Invoke-GenAIStreamCall { 'ok' }
+            Invoke-GenAIChatTurn -UserInput 'why does pester fail' -OnLine { param($Text, $Color) } 6>$null | Out-Null
+            $script:GenAIRecalledBlock | Should -Match 'pin to Pester 5'
+            ($said -join "`n") | Should -Not -Match 'Recalled:'
+        }
+    }
+    It 'suppresses the notice when genAITuiActive and genAITuiState are decoupled' {
+        # Regression for the 'notice-dim' crash: Write-GenAIOutput's own non-TUI fallback is
+        # `Write-Host -ForegroundColor $Color`, which throws on a semantic role name instead of a real
+        # ConsoleColor. The gate must match Write-GenAIOutput's compound condition (genAITuiActive AND
+        # genAITuiState), not just genAITuiActive alone, or a decoupled state fires straight into that
+        # crash.
+        InModuleScope PowerGenAI {
+            $script:genAITuiActive = $true
+            $script:genAITuiState = $null
             $said = [System.Collections.Generic.List[string]]::new()
             Mock Write-GenAIOutput { $said.Add([string]$Text) }
             Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'ok' }

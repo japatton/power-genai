@@ -43,15 +43,18 @@ function Invoke-GenAIChatTurn {
 
     # Recall runs BEFORE the system prompt is composed, and writes module state rather than taking a
     # parameter - Invoke-GenAIClaudeTurn composes its own prompt further down, and reading state means
-    # both providers get recall without either call site knowing about it. The notice is gated on
-    # $script:genAITuiActive - the same signal Write-GenAIOutput itself branches on - so headless turns
-    # (the TUI is never entered) still recall, but stay silent: a "Recalled:" line would corrupt
-    # Invoke-GenAIHeadlessChat's -OutputFormat json contract.
+    # both providers get recall without either call site knowing about it. The notice is gated on the
+    # SAME compound condition Write-GenAIOutput itself branches on (genAITuiActive AND genAITuiState -
+    # not just the former): its non-TUI fallback is `Write-Host -ForegroundColor $Color`, which throws
+    # on a semantic role name like 'notice-dim' rather than a real ConsoleColor, so this gate must match
+    # the sink's real contract, not just approximate it. Headless turns (TUI never entered) still
+    # recall, but stay silent: a "Recalled:" line would corrupt Invoke-GenAIHeadlessChat's -OutputFormat
+    # json contract.
     $lastAssistant = ''
     $priorAssistant = @(@($script:genAIChatHistory) | Where-Object { $_.role -eq 'assistant' })
     if ($priorAssistant.Count -gt 0) { $lastAssistant = [string]$priorAssistant[-1].content }
     Update-GenAIRecallBlock -UserText $effectiveInput -AssistantText $lastAssistant
-    if ($script:genAITuiActive -and (@($script:GenAIRecalledNames).Count -gt 0)) {
+    if ($script:genAITuiActive -and $script:genAITuiState -and (@($script:GenAIRecalledNames).Count -gt 0)) {
         Write-GenAIOutput -Text ("  Recalled: " + (@($script:GenAIRecalledNames) -join ', ')) -Color 'notice-dim'
     }
 
