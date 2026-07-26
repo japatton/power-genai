@@ -51,6 +51,38 @@ Describe 'Invoke-GenAIRecall (/recall)' {
             ($said -join "`n") | Should -Match 'pester-pin'
         }
     }
+    It 'clear empties the queue and names what it dropped' {
+        # /attach has a clear; a queued recall was otherwise uncancellable, and would go on to spend up
+        # to 6000 characters of the standing prompt on a fact the user changed their mind about.
+        InModuleScope PowerGenAI {
+            $said = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $said.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Invoke-GenAIRecall -CommandInput 'pester-pin'
+            @($script:genAIRecallForced).Count | Should -Be 1
+            Invoke-GenAIRecall -CommandInput 'clear'
+            @($script:genAIRecallForced).Count | Should -Be 0
+            ($said -join "`n") | Should -Match 'cleared: pester-pin'
+        }
+    }
+    It 'clear on an empty queue says so instead of erroring' {
+        InModuleScope PowerGenAI {
+            $said = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $said.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            { Invoke-GenAIRecall -CommandInput 'clear' } | Should -Not -Throw
+            @($script:genAIRecallForced).Count | Should -Be 0
+            ($said -join "`n") | Should -Match 'Nothing was queued'
+        }
+    }
+    It 'clear does not report a missing memory named clear' {
+        # `clear` is matched before the store lookup, so it must never fall through to the
+        # "No memory named 'clear'" path.
+        InModuleScope PowerGenAI {
+            $said = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $said.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Invoke-GenAIRecall -CommandInput 'CLEAR'
+            ($said -join "`n") | Should -Not -Match 'No memory named'
+        }
+    }
     It 'is consumed by the next recall computation and not the one after' {
         InModuleScope PowerGenAI {
             Mock Write-Host { }

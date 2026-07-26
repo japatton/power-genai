@@ -9,11 +9,19 @@ function Invoke-GenAIRecall {
         next turn, not sticky).
 
         Bare /recall lists what is currently queued. An unknown name queues nothing and says so.
+        `/recall clear` empties the queue and reports what was dropped, mirroring /attach clear - a
+        queued recall is otherwise uncancellable, and it would go on to spend up to 6000 characters of
+        the standing prompt on a fact the user changed their mind about. `clear` is matched before the
+        store lookup, so a memory literally named 'clear' cannot be recalled by name; that name is
+        six-words-derived prose, and the collision is worth the cancel path (use a different name, or
+        /memory show it).
         No AI call.
     .PARAMETER CommandInput
-        A memory name, or empty to list the queue.
+        A memory name, `clear` to empty the queue, or empty to list it.
     .EXAMPLE
         Invoke-GenAIRecall -CommandInput 'pester-5-pinned'
+    .EXAMPLE
+        Invoke-GenAIRecall -CommandInput 'clear'
     .NOTES
         PowerShell 7.6+. Registered as the /recall slash command.
     #>
@@ -27,9 +35,20 @@ function Invoke-GenAIRecall {
     if ([string]::IsNullOrWhiteSpace($name)) {
         $q = @($script:genAIRecallForced)
         if ($q.Count -eq 0) {
-            Write-Host "`n• Nothing queued. Usage: /recall <name> (see /memory list).`n" -ForegroundColor Yellow
+            Write-Host "`n• Nothing queued. Usage: /recall <name> (see /memory list), /recall clear.`n" -ForegroundColor Yellow
         } else {
             Write-Host "`nQueued for the next turn: $($q -join ', ')`n" -ForegroundColor Cyan
+        }
+        return
+    }
+
+    if ($name -eq 'clear') {
+        $dropped = @($script:genAIRecallForced)
+        $script:genAIRecallForced = @()
+        if ($dropped.Count -eq 0) {
+            Write-Host "`n• Nothing was queued.`n" -ForegroundColor Yellow
+        } else {
+            Write-Host "`n• Recall queue cleared: $($dropped -join ', ').`n" -ForegroundColor Cyan
         }
         return
     }
@@ -53,7 +72,7 @@ function Invoke-GenAIRecall {
     Write-Host "`n• '$canonicalName' will be recalled in full on your next message.`n" -ForegroundColor Cyan
 }
 
-Register-GenAISlashCommand -Name "recall" -Description "Force a remembered fact into the next turn (/recall <name>)" -Type "Action" -Action {
+Register-GenAISlashCommand -Name "recall" -Description "Force a remembered fact into the next turn (/recall <name>|clear)" -Type "Action" -Action {
     param($CommandInput)
     Invoke-GenAIRecall -CommandInput $CommandInput
 }

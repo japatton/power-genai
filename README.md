@@ -203,7 +203,7 @@ footer collapse back to the classic single-row input.)
 | `/attach [path\|clear]` | Stage a file (≤200KB) to send with your next message |
 | `/remember [--global\|--workspace] [--type <t>] <fact>` | Record a durable fact in the markdown memory store |
 | `/memory [list\|show <name>\|rm <name>\|search <term>\|promote <name>\|demote <name>]` | List and curate remembered facts |
-| `/recall <name>` | Force a remembered fact into your next message in full, whatever it scores |
+| `/recall [name\|clear]` | Force a remembered fact into your next message in full, whatever it scores (no arg lists the queue; `clear` empties it) |
 
 **Host triage & utilities** *(read-only collection → AI analysis; secrets redacted)*
 
