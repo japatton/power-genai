@@ -209,8 +209,13 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   lists/shows/searches/removes/promotes them, surfacing `source` so distilled facts stay visibly
   distinct. Data lives under the app-data root (`Memory\global\`, `Memory\workspaces\<safe>\`), not
   in the repo. Spec: `docs/superpowers/specs/2026-07-25-memory-store-design.md`.
-- Recall: `/recall <name>` (Invoke-GenAIRecall) force-injects one fact into the next turn regardless
-  of score, one-shot like `/attach`. It is what makes the scorer's lexical imprecision acceptable.
+- Recall: `/recall [name|clear]` (Invoke-GenAIRecall) force-injects one fact into the next turn
+  regardless of score, one-shot like `/attach` (`clear` empties the queue; bare lists it). It is what
+  makes the scorer's lexical imprecision acceptable. The per-turn scorer reads the **typed** message
+  only - `Invoke-GenAIChatTurn` passes `$UserInput`, NOT `$effectiveInput`, so a 200KB `/attach`
+  payload (~470 distinct tokens) cannot drown the intent signal; the attachment still reaches the
+  model, only the scorer ignores it. `Switch-GenAISessionTo` clears `GenAIRecalledBlock`/
+  `GenAIRecalledNames`/`genAIRecallForced` beside the index re-key (same workspace-scoping reason).
   Spec: `docs/superpowers/specs/2026-07-25-memory-recall-design.md`.
 - Editor affordances in the TUI line: `/` opens the slash-command dropdown and `@` opens a
   filesystem path dropdown (`Get-GenAITuiCompletionState` chooses command vs `Get-GenAITuiPathComplete`;

@@ -48,6 +48,27 @@ Describe 'Set-GenAIContext window meter' {
             Should -Invoke Write-Host -ParameterFilter { $Object -match 'Context window' } -Times 1
         }
     }
+    It 'names recall in the standing line and counts its cost' {
+        # /context visibility is the stated justification for accepting recall's standing-prompt cost,
+        # so the label must not omit the part that can be ~1500 of those tokens.
+        InModuleScope PowerGenAI {
+            $said = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $said.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAIChatHistory = @()
+            $script:genAIProjectContext = $null
+            $script:GenAIMemoryIndex = ''
+            $script:genAIActiveRole = $null
+            $script:GenAIRecalledBlock = ('recalledword ' * 400).Trim()
+            Set-GenAIContext -ContextDescription ''
+            $out = $said -join "`n"
+            $out | Should -Match 'standing:.*recalled'
+            # ...and the block is really inside the counted figure, not just named in the label.
+            $m = [regex]::Match($out, 'standing: ~(\d+) tokens')
+            $m.Success | Should -BeTrue
+            [int]$m.Groups[1].Value | Should -BeGreaterThan 0
+            $script:GenAIRecalledBlock = ''
+        }
+    }
     It 'still adds a standing context note when given text' {
         InModuleScope PowerGenAI {
             Mock Write-Host { }

@@ -360,7 +360,14 @@ the same facts but skips the notice, to keep its output machine-parseable). If t
 matches words, not meaning, so it will — **`/recall <name>`** forces a fact in for your next message.
 
 A recalled fact's `[[wikilinks]]` contribute one hop of "see also" names and summaries, never whole
-bodies, so linking facts together stays cheap.
+bodies, so linking facts together stays cheap. `/context` counts recall in its **standing** figure,
+but that figure reflects the **most recent turn's** recall — it reads 0 before your first message of
+a session and after a turn that recalled nothing, even though the next turn may spend ~1500 tokens on
+it.
+
+Matching is lexical and word-based, so recall is weak for scripts that don't delimit words with
+spaces (Chinese, Japanese, Thai …): such a fact **stores** and lists fine, but the scorer is unlikely
+to fire on it — reach for `/recall <name>`, or give the fact ASCII `triggers:`.
 
 ## Themes
 
