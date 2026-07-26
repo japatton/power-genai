@@ -198,6 +198,25 @@ Describe 'Invoke-GenAIChatTurn' {
             @($script:genAIRecallForced).Count | Should -Be 0                 # consumed on success
         }
     }
+    It 'requeues a forced /recall name when choices is present but message.content is null (missed fallthrough branch)' {
+        # $response.choices present but message.content $null does NOT hit either explicit "return
+        # $null" branch (the catch, or the "no usable response" else) - it falls through with
+        # $aiText still $null, commits nothing, and returns $null. That fallthrough was the one exit
+        # path the original requeue fix missed. New-GatewayResponse's -Content is [string]-typed, so
+        # passing $null through it silently coerces to '' (a truthy, non-null aiText) rather than
+        # reproducing this case - build the response object directly instead.
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            $script:genAIRecallForced = @('pester-pin')
+            Mock Invoke-GenAIRestCall {
+                [pscustomobject]@{ choices = @([pscustomobject]@{ message = [pscustomobject]@{ content = $null } }) }
+            }
+            $r = Invoke-GenAIChatTurn -UserInput 'why does pester fail' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+            $null -eq $r | Should -BeTrue
+            $script:genAIChatHistory.Count | Should -Be 0
+            @($script:genAIRecallForced) | Should -Contain 'pester-pin'   # requeued, not lost
+        }
+    }
 
     # --- Esc interrupt (Task 3) ---------------------------------------------------------------
     It 'http interrupt: keeps the partial, commits the marker, no buffered fallback, flag set' {

@@ -39,10 +39,18 @@ function Invoke-GenAIRecall {
         Write-Host "`n• No memory named '$name'. Try /memory list.`n" -ForegroundColor Yellow
         return
     }
-    if (@($script:genAIRecallForced) -notcontains $name) {
-        $script:genAIRecallForced = @(@($script:genAIRecallForced) + $name)
+    # Queue the STORED (canonical, lowercased) name, not the user's typed casing: -eq above is
+    # ordinal-ignorecase so 'Pester-Pin' matches the stored 'pester-pin', but the -Force set consumed
+    # by Select-GenAIRecalledMemory is a default (ordinal, case-SENSITIVE) HashSet[string] - queuing
+    # the raw input would never match during force-selection, silently defeating the whole command
+    # while still claiming success below. Using the canonical name also keeps the dedup check
+    # (-notcontains, also ordinal-ignorecase) from wedging: a mismatched-case entry would otherwise
+    # block a later correctly-cased /recall as "already queued" with no way to fix it.
+    $canonicalName = [string]$match.Name
+    if (@($script:genAIRecallForced) -notcontains $canonicalName) {
+        $script:genAIRecallForced = @(@($script:genAIRecallForced) + $canonicalName)
     }
-    Write-Host "`n• '$name' will be recalled in full on your next message.`n" -ForegroundColor Cyan
+    Write-Host "`n• '$canonicalName' will be recalled in full on your next message.`n" -ForegroundColor Cyan
 }
 
 Register-GenAISlashCommand -Name "recall" -Description "Force a remembered fact into the next turn (/recall <name>)" -Type "Action" -Action {

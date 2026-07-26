@@ -196,6 +196,10 @@ function Invoke-GenAIChatTurn {
         $script:genAIChatHistory = $outbound + @{ role = "assistant"; content = $aiText }
         $script:genAIPendingAttachment = $null
         Add-GenAISessionUsage -Usage $script:genAILastUsage
+    } else {
+        # Reachable when $response.choices was present but message.content was $null (the two
+        # explicit-error branches above already return before here) - nothing commits, so requeue too.
+        & $requeueForced
     }
     return $aiText
 }
