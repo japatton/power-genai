@@ -92,10 +92,21 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   module load). **Every** cache-invalidation point must re-run it: each write path, `/reload`
   (hand edits), and `Switch-GenAISessionTo` (re-keys the index to the new workspace - otherwise the
   prompt silently carries the PREVIOUS workspace's facts while `/memory list` shows the new ones).
-  The index is the THIRD part of
-  `Get-GenAISystemPrompt` (project context -> memory -> role). Every memory carries
+  The index is the SECOND part of
+  `Get-GenAISystemPrompt` (project context -> memory -> recall -> role). Every memory carries
   `source: human|distilled`; `/remember` only ever writes `human`, and refuses to overwrite a
   different fact that shares its derived six-word name.
+  Recall (Sub-project B): `Get-GenAIMemoryTokenSet` (the SHARED tokenizer - used for both turn text
+  and `/remember`'s derived triggers, so a derived trigger is always matchable) + `Get-GenAIMemoryTriggerWord`
+  + `Get-GenAIMemoryScore` (fieldWeight triggers 3 / name+description 2 / body 1, times sourceWeight
+  user 2 / assistant 1; a word counts ONCE at its highest field and the user weight wins over summing)
+  + `Select-GenAIRecalledMemory` (threshold 6, K 3, 6000-char cap, drops whole facts, ties by name)
+  + `Format-GenAIRecalledMemory` (block + one non-recursive `[[wikilink]]` hop as index lines only)
+  + `Update-GenAIRecallBlock` (per-turn, sets `$script:GenAIRecalledBlock`/`GenAIRecalledNames`).
+  The recalled block is the THIRD part of `Get-GenAISystemPrompt` (project context -> index -> recall
+  -> role). It is module state, NOT a parameter, on purpose: `Invoke-GenAIClaudeTurn` composes its own
+  prompt inside `Invoke-GenAIChatTurn`, so state makes recall reach both providers without either call
+  site knowing - a parameter would have to be threaded through both and would silently break on one.
   **Collection-return convention:** the memory helpers use plain `return @(...)` and EVERY call site
   wraps in `@()`; `Private/GenAIGitIgnore.ps1:62` instead uses the leading-comma idiom (`return ,$a`)
   with unwrapped call sites. Don't mix them - a leading-comma return read through `@()` yields
@@ -190,6 +201,9 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   lists/shows/searches/removes/promotes them, surfacing `source` so distilled facts stay visibly
   distinct. Data lives under the app-data root (`Memory\global\`, `Memory\workspaces\<safe>\`), not
   in the repo. Spec: `docs/superpowers/specs/2026-07-25-memory-store-design.md`.
+- Recall: `/recall <name>` (Invoke-GenAIRecall) force-injects one fact into the next turn regardless
+  of score, one-shot like `/attach`. It is what makes the scorer's lexical imprecision acceptable.
+  Spec: `docs/superpowers/specs/2026-07-25-memory-recall-design.md`.
 - Editor affordances in the TUI line: `/` opens the slash-command dropdown and `@` opens a
   filesystem path dropdown (`Get-GenAITuiCompletionState` chooses command vs `Get-GenAITuiPathComplete`;
   accept/navigate handled by the `Autocomplete` state). Ctrl+R is reverse-incremental input-history

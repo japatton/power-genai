@@ -15,7 +15,7 @@ function Get-GenAIHelpCategories {
     param()
     return @(
         @{ Title = 'CHAT & REPLIES';          Blurb = 'stream, retry, compact, export the conversation';        Commands = @('stream','retry','rewind','compact','tokens','copy','export','clear','usage','cost') }
-        @{ Title = 'SESSIONS & CONTEXT';       Blurb = 'workspaces, persona role, standing context, memory, attachments'; Commands = @('session','role','context','remember','memory','attach','init') }
+        @{ Title = 'SESSIONS & CONTEXT';       Blurb = 'workspaces, persona role, standing context, memory, attachments'; Commands = @('session','role','context','remember','memory','recall','attach','init') }
         @{ Title = 'MODELS & PROVIDERS';       Blurb = 'switch model / AI backend';                              Commands = @('model','models','provider') }
         @{ Title = 'GIT, CHECKPOINTS & CODE';  Blurb = 'version control + AI code edits, human-gated';           Commands = @('git','checkpoint','apply') }
         @{ Title = 'TASKS (ORCHESTRATOR)';     Blurb = 'plan -> run -> verify a dev task';                       Commands = @('task') }
