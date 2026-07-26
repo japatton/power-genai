@@ -228,6 +228,14 @@ Replace with `[List[T]]` + `.Add` then `.ToArray()` (or array-capture `@(foreach
   - `Get-GenAIBatteryStatus.ps1:22-23` calls `Add-Type -AssemblyName` on each probe, but the probe is 30s-throttled and `Add-Type` short-circuits after first load. Must stay inside `try` for non-Windows hosts.
 - **Intentional immutable-reducer allocation** (`Get-GenAIEditorState.ps1:36-43`, the per-keystroke 12-key state hashtable rebuild) is an accepted design cost, negligible against the ReadKey round-trip — the original finding itself recommended no change.
 
+### Addendum 2026-07-25 — relevance recall re-tokenizes the store every turn (accepted)
+
+`Select-GenAIRecalledMemory` calls `Get-GenAIMemoryScore` per candidate, and each call re-tokenizes that fact's `Triggers`, `Name`, `Description`, and `Body` to rebuild its field-weight map — on **every turn**, even though those fields only change when a memory is written. Cost is linear in store size. Review measured **21 ms at 10 facts, 101 ms at 100, 194 ms at 300**; independently re-measured on the fix branch (warmed, 3 runs, ~520-char bodies) at **6-10 ms / 51-52 ms / 151-228 ms** — same order of magnitude, same conclusion.
+
+Deliberately **not** optimised. Recall runs once per turn, immediately before a network round-trip of 1-30 s, and realistic stores are tens of facts — ~10 ms is invisible there, and it is only at implausible sizes (300+) that it approaches a fifth of a second. Adding a cache now would buy nothing measurable and would add a second thing that must be invalidated correctly.
+
+The natural fix when a store ever gets that large: cache each fact's weight map alongside the record in `Import-GenAIMemoryStore` (which already parses every file into `$script:GenAIMemory`), and invalidate it at exactly the points `$script:GenAIMemoryIndex` is already invalidated — every write path, `/reload`, and `Switch-GenAISessionTo`. Recorded here so the next audit re-derives neither the measurement nor the conclusion.
+
 ---
 
 ## 6. Appendix: Rejected Findings (37)

@@ -7,9 +7,17 @@
         given context into account (persists for the session until /clear). With NO text, prints the
         context-window meter (Get-GenAIContextMeter) as three labelled lines: history (used/budget
         tokens across the trimmed message count, plus a percent bar), standing (POWERGENAI.md +
-        memory index + role), and total. Standing context is reported BESIDE the history budget, not
-        inside it, because it is prepended to every outbound turn but never trimmed and never counted
-        against the history budget. Read-only in that mode.
+        memory index + recalled facts + role), and total. Standing context is reported BESIDE the
+        history budget, not inside it, because it is prepended to every outbound turn but never
+        trimmed and never counted against the history budget. Read-only in that mode.
+
+        The recalled-facts part is worth up to 6000 characters (~1500 tokens) of that standing figure,
+        so it has to be named: /context visibility is what makes the standing-prompt cost of relevance
+        recall acceptable in the first place. The figure necessarily reflects the MOST RECENT turn's
+        recall - $script:GenAIRecalledBlock is written only by Invoke-GenAIChatTurn - so it reads 0 at
+        startup, after a session switch, and after a recall-free turn, for a part that may well cost
+        1500 tokens on the next turn. Read-only means read-only: recomputing it here would consume the
+        one-shot /recall queue and change what the next real turn sends.
     .PARAMETER ContextDescription
         The context/instruction text to remember. Empty shows the meter instead.
     .EXAMPLE
@@ -32,7 +40,10 @@
         Write-Host "`nContext window" -ForegroundColor Cyan
         Write-Host ("  [{0}] {1}%" -f $bar, $m.Percent) -ForegroundColor $color
         Write-Host ("  history:  ~{0} / {1} tokens across {2} message(s)" -f $m.Tokens, $m.Budget, $m.Messages) -ForegroundColor Gray
-        Write-Host ("  standing: ~{0} tokens (POWERGENAI.md + memory index + role; never trimmed)" -f $m.StandingTokens) -ForegroundColor Gray
+        # Name recall explicitly: it is up to 6000 chars (~1500 tokens) of this figure, and /context
+        # being honest about it is the stated reason that cost was accepted. The value is last turn's
+        # recall (only Invoke-GenAIChatTurn writes the block), hence the label.
+        Write-Host ("  standing: ~{0} tokens (POWERGENAI.md + memory index + last turn's recalled facts + role; never trimmed)" -f $m.StandingTokens) -ForegroundColor Gray
         Write-Host ("  total:    ~{0} tokens`n" -f $m.TotalTokens) -ForegroundColor Gray
         return
     }

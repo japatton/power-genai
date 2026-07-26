@@ -209,6 +209,26 @@ Describe 'memory index follows the active session' {
             $script:GenAIMemoryIndex | Should -Match ([regex]::Escape($listed[0].Name))
         }
     }
+    It 'clears the previous workspace recall state on a switch' {
+        # The cached index is re-keyed on switch for exactly this reason; the recall state is
+        # workspace-scoped too. Recall recomputes each turn, so a stale block is not a prompt leak -
+        # but /context reports the LAST turn's block as the standing cost (so it would attribute
+        # workspace A's fact body to B), and a queued-but-unconsumed /recall would survive the switch
+        # and force-inject B's same-named fact when the user asked for A's.
+        InModuleScope PowerGenAI {
+            Update-GenAIRecallBlock -UserText 'alpha belongs to workspace A' -AssistantText ''
+            $script:GenAIRecalledBlock | Should -Match 'alpha body'   # precondition: A's body is loaded
+            $script:genAIRecallForced = @('fact-alpha')
+
+            $rec = New-GenAISessionRecord -Name 'projB' -WorkingDir $script:wsB -Model 'm' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+
+            $script:GenAIRecalledBlock | Should -Be ''
+            @($script:GenAIRecalledNames).Count | Should -Be 0
+            @($script:genAIRecallForced).Count  | Should -Be 0
+            Get-GenAISystemPrompt | Should -Not -Match 'alpha body'
+        }
+    }
     It 'survives an unreadable memory store without aborting the switch' {
         InModuleScope PowerGenAI {
             Mock Get-GenAIMemoryList { throw 'store exploded' }

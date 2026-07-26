@@ -92,10 +92,29 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   module load). **Every** cache-invalidation point must re-run it: each write path, `/reload`
   (hand edits), and `Switch-GenAISessionTo` (re-keys the index to the new workspace - otherwise the
   prompt silently carries the PREVIOUS workspace's facts while `/memory list` shows the new ones).
-  The index is the THIRD part of
-  `Get-GenAISystemPrompt` (project context -> memory -> role). Every memory carries
+  The index is the SECOND part of
+  `Get-GenAISystemPrompt` (project context -> memory -> recall -> role). Every memory carries
   `source: human|distilled`; `/remember` only ever writes `human`, and refuses to overwrite a
   different fact that shares its derived six-word name.
+  Recall (Sub-project B): `Get-GenAIMemoryTokenSet` (the SHARED tokenizer - used for both turn text
+  and `/remember`'s derived triggers, so a derived trigger is always matchable) + `Get-GenAIMemoryTriggerWord`
+  + `Get-GenAIMemoryScore` (fieldWeight triggers 3 / name+description 2 / body 1, times sourceWeight
+  user 2 / assistant 1; a word counts ONCE at its highest field and the user weight wins over summing)
+  + `Select-GenAIRecalledMemory` (threshold 6, K 3, BODY-char cap, drops whole SCORED facts, ties by
+  name; a `-Force`d fact is added unconditionally even when oversized)
+  + `Format-GenAIRecalledMemory` (block + one non-recursive `[[wikilink]]` hop as index lines only;
+  its `-CapChars` is the hard cap on the WHOLE rendered block, and truncate-with-marker is the last
+  resort for a forced fact that cannot fit at all) + `Get-GenAIRecalledMemoryHeader`/
+  `Get-GenAIRecalledMemoryOverhead` (the single header literal + the structural reservation)
+  + `Update-GenAIRecallBlock` (per-turn, sets `$script:GenAIRecalledBlock`/`GenAIRecalledNames`).
+  **The 6000-char cap has ONE owner:** `Update-GenAIRecallBlock` reserves the render structure
+  (`Get-GenAIRecalledMemoryOverhead` = header length + the K longest names) out of `Select`'s body
+  budget, so `Format`'s 6000 is the true final cap and a scored fact reaches the prompt whole or not
+  at all. Handing both the same 6000 double-counts ~150 chars and truncates the last fact mid-fact.
+  The recalled block is the THIRD part of `Get-GenAISystemPrompt` (project context -> index -> recall
+  -> role). It is module state, NOT a parameter, on purpose: `Invoke-GenAIClaudeTurn` composes its own
+  prompt inside `Invoke-GenAIChatTurn`, so state makes recall reach both providers without either call
+  site knowing - a parameter would have to be threaded through both and would silently break on one.
   **Collection-return convention:** the memory helpers use plain `return @(...)` and EVERY call site
   wraps in `@()`; `Private/GenAIGitIgnore.ps1:62` instead uses the leading-comma idiom (`return ,$a`)
   with unwrapped call sites. Don't mix them - a leading-comma return read through `@()` yields
@@ -190,6 +209,14 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   lists/shows/searches/removes/promotes them, surfacing `source` so distilled facts stay visibly
   distinct. Data lives under the app-data root (`Memory\global\`, `Memory\workspaces\<safe>\`), not
   in the repo. Spec: `docs/superpowers/specs/2026-07-25-memory-store-design.md`.
+- Recall: `/recall [name|clear]` (Invoke-GenAIRecall) force-injects one fact into the next turn
+  regardless of score, one-shot like `/attach` (`clear` empties the queue; bare lists it). It is what
+  makes the scorer's lexical imprecision acceptable. The per-turn scorer reads the **typed** message
+  only - `Invoke-GenAIChatTurn` passes `$UserInput`, NOT `$effectiveInput`, so a 200KB `/attach`
+  payload (~470 distinct tokens) cannot drown the intent signal; the attachment still reaches the
+  model, only the scorer ignores it. `Switch-GenAISessionTo` clears `GenAIRecalledBlock`/
+  `GenAIRecalledNames`/`genAIRecallForced` beside the index re-key (same workspace-scoping reason).
+  Spec: `docs/superpowers/specs/2026-07-25-memory-recall-design.md`.
 - Editor affordances in the TUI line: `/` opens the slash-command dropdown and `@` opens a
   filesystem path dropdown (`Get-GenAITuiCompletionState` chooses command vs `Get-GenAITuiPathComplete`;
   accept/navigate handled by the `Autocomplete` state). Ctrl+R is reverse-incremental input-history

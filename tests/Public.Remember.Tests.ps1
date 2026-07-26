@@ -269,4 +269,16 @@ Describe 'New-GenAIMemory (/remember)' {
             $m.Name | Should -Not -Match ([string][char]0x131) -Because 'must never contain the Turkish dotless i'
         }
     }
+    It 'auto-derives triggers when writing a fact' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            $script:genAISessionWorkingDir = 'C:\w'
+            New-GenAIMemory -CommandInput 'The test suite needs Pester 5 not 6' -Root $R
+            $m = (@(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w'))[0]
+            @($m.Triggers).Count | Should -BeGreaterThan 0
+            $m.Triggers | Should -Contain 'pester'
+            $m.Triggers | Should -Not -Contain 'the'
+        }
+    }
 }

@@ -41,4 +41,9 @@ $script:GenAIMemory = @()
 $script:GenAIMemoryIndex = ''
 Import-GenAIMemoryStore
 
+# Per-turn relevance recall (computed by Update-GenAIRecallBlock; see Get-GenAISystemPrompt part 3).
+$script:GenAIRecalledBlock = ''
+$script:GenAIRecalledNames = @()
+$script:genAIRecallForced = @()
+
 Export-ModuleMember -Function $public.BaseName

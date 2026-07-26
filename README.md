@@ -203,6 +203,7 @@ footer collapse back to the classic single-row input.)
 | `/attach [path\|clear]` | Stage a file (≤200KB) to send with your next message |
 | `/remember [--global\|--workspace] [--type <t>] <fact>` | Record a durable fact in the markdown memory store |
 | `/memory [list\|show <name>\|rm <name>\|search <term>\|promote <name>\|demote <name>]` | List and curate remembered facts |
+| `/recall [name\|clear]` | Force a remembered fact into your next message in full, whatever it scores (no arg lists the queue; `clear` empties it) |
 
 **Host triage & utilities** *(read-only collection → AI analysis; secrets redacted)*
 
@@ -342,7 +343,31 @@ human-editable, living beside Sessions under the app-data dir
   workspace), and on `/reload` — which is how you pick up a **hand edit** to a memory file
   mid-session.
 - Each file's `triggers:` line is a comma-separated keyword list; `/memory search` matches against
-  it today, and it's reserved for automatic relevance recall in a later sub-project.
+  it, and it's what the relevance scorer below weighs heaviest.
+
+**Relevance recall.** Each turn, PowerGenAI scores your facts against your message (and, at half
+weight, its own previous reply) and injects the **full bodies** of the top matches — up to 3 facts and
+6000 characters — alongside the always-on index. A match is scored on `triggers` (heaviest), then
+`name` and `description`, then `body`; one trigger word in your own message is enough to qualify.
+`/remember` derives trigger keywords from your fact automatically, and you can edit the `triggers:`
+line to tune what fires. Only the message you **type** is scored — a file staged with `/attach` is
+sent to the model but never scored, so hundreds of words of attached data can't drown out your own;
+use `/recall <name>` when you want a fact that relates to the attachment.
+
+When anything is injected, an interactive session shows a dim `Recalled: <names>` line, so an answer
+is never silently shaped by a fact you cannot see (a headless `-OutputFormat json` run still recalls
+the same facts but skips the notice, to keep its output machine-parseable). If the scorer misses — it
+matches words, not meaning, so it will — **`/recall <name>`** forces a fact in for your next message.
+
+A recalled fact's `[[wikilinks]]` contribute one hop of "see also" names and summaries, never whole
+bodies, so linking facts together stays cheap. `/context` counts recall in its **standing** figure,
+but that figure reflects the **most recent turn's** recall — it reads 0 before your first message of
+a session and after a turn that recalled nothing, even though the next turn may spend ~1500 tokens on
+it.
+
+Matching is lexical and word-based, so recall is weak for scripts that don't delimit words with
+spaces (Chinese, Japanese, Thai …): such a fact **stores** and lists fine, but the scorer is unlikely
+to fire on it — reach for `/recall <name>`, or give the fact ASCII `triggers:`.
 
 ## Themes
 

@@ -180,6 +180,98 @@ Describe 'Invoke-GenAIChatTurn' {
             $script:genAIChatHistory[0].content | Should -Match 'Attached file'
         }
     }
+    It 'requeues a forced /recall name on a failed turn and consumes it on the next success (retry-safe, like /attach)' {
+        # Update-GenAIRecallBlock consumes $script:genAIRecallForced unconditionally at the START of
+        # every turn (Task 6), before success/failure is known - unlike $script:genAIPendingAttachment,
+        # which stays set until a commit. Invoke-GenAIChatTurn snapshots the forced list first and
+        # requeues it on any exit that does not commit to history, so a failed turn can be retried
+        # with the same forced name still queued.
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            $script:genAIRecallForced = @('pester-pin')
+            Mock Invoke-GenAIRestCall { throw 'down' }
+            [void](Invoke-GenAIChatTurn -UserInput 'why does pester fail' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) })
+            @($script:genAIRecallForced) | Should -Contain 'pester-pin'   # kept for retry, like the attachment
+
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'ok' }
+            Invoke-GenAIChatTurn -UserInput 'why does pester fail' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Should -Be 'ok'
+            @($script:genAIRecallForced).Count | Should -Be 0                 # consumed on success
+        }
+    }
+    It 'requeues a forced /recall name when choices is present but message.content is null (missed fallthrough branch)' {
+        # $response.choices present but message.content $null does NOT hit either explicit "return
+        # $null" branch (the catch, or the "no usable response" else) - it falls through with
+        # $aiText still $null, commits nothing, and returns $null. That fallthrough was the one exit
+        # path the original requeue fix missed. New-GatewayResponse's -Content is [string]-typed, so
+        # passing $null through it silently coerces to '' (a truthy, non-null aiText) rather than
+        # reproducing this case - build the response object directly instead.
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            $script:genAIRecallForced = @('pester-pin')
+            Mock Invoke-GenAIRestCall {
+                [pscustomobject]@{ choices = @([pscustomobject]@{ message = [pscustomobject]@{ content = $null } }) }
+            }
+            $r = Invoke-GenAIChatTurn -UserInput 'why does pester fail' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+            $null -eq $r | Should -BeTrue
+            $script:genAIChatHistory.Count | Should -Be 0
+            @($script:genAIRecallForced) | Should -Contain 'pester-pin'   # requeued, not lost
+        }
+    }
+    It 'does NOT requeue a forced name on an interrupt that keeps a non-empty partial (it committed)' {
+        # The opposite-bug direction. Complete-GenAIInterruptedTurn COMMITS a non-empty partial to
+        # history and settles the attachment exactly like a success, so the forced name must be spent
+        # too. Requeueing here would silently re-inject the fact into the NEXT turn as well.
+        InModuleScope PowerGenAI {
+            $script:genAIRecallForced = @('pester-pin')
+            Mock Invoke-GenAIStreamCall {
+                & $OnChunk 'partial reply'
+                $script:genAIStreamInterrupted = $true
+                'partial reply'
+            }
+            Invoke-GenAIChatTurn -UserInput 'why does pester fail' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } |
+                Should -Be 'partial reply'
+            $script:genAIChatHistory.Count | Should -Be 2                  # it committed
+            @($script:genAIRecallForced).Count | Should -Be 0              # ...so the name is spent
+        }
+    }
+    It 'requeues a forced name on an interrupt with an empty partial (nothing committed)' {
+        InModuleScope PowerGenAI {
+            $script:genAIRecallForced = @('pester-pin')
+            Mock Invoke-GenAIStreamCall {
+                $script:genAIStreamInterrupted = $true
+                ''
+            }
+            $r = Invoke-GenAIChatTurn -UserInput 'why does pester fail' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+            $null -eq $r | Should -BeTrue
+            $script:genAIChatHistory.Count | Should -Be 0                  # nothing committed
+            @($script:genAIRecallForced) | Should -Contain 'pester-pin'
+        }
+    }
+    It 'requeues a forced name when the gateway returns no usable response' {
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            $script:genAIRecallForced = @('pester-pin')
+            Mock Invoke-GenAIRestCall { [pscustomobject]@{ choices = $null } }
+            $r = Invoke-GenAIChatTurn -UserInput 'why does pester fail' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+            $null -eq $r | Should -BeTrue
+            $script:genAIChatHistory.Count | Should -Be 0
+            @($script:genAIRecallForced) | Should -Contain 'pester-pin'
+        }
+    }
+    It 'requeues a forced name when a cli provider turn throws' {
+        InModuleScope PowerGenAI {
+            $script:genAIProvider = @{ Name = 'claude'; Kind = 'cli' }
+            $script:genAIStreamEnabled = $false
+            try {
+                $script:genAIRecallForced = @('pester-pin')
+                Mock Invoke-GenAIClaudeTurn { throw 'cli down' }
+                $r = Invoke-GenAIChatTurn -UserInput 'why does pester fail' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+                $null -eq $r | Should -BeTrue
+                $script:genAIChatHistory.Count | Should -Be 0
+                @($script:genAIRecallForced) | Should -Contain 'pester-pin'
+            } finally { $script:genAIProvider = $null; $script:genAIStreamEnabled = $true }
+        }
+    }
 
     # --- Esc interrupt (Task 3) ---------------------------------------------------------------
     It 'http interrupt: keeps the partial, commits the marker, no buffered fallback, flag set' {

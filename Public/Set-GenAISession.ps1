@@ -281,6 +281,14 @@ function Switch-GenAISessionTo {
     # /memory list (which re-reads by working dir) showed the new ones - a silent, invisible mismatch.
     # Every startup activation path also funnels through here, so the launch case is covered too.
     try { Import-GenAIMemoryStore -WorkingDir ([string]$Session.WorkingDir) } catch { }
+    # The recall state is workspace-scoped for the same reason. It is recomputed every turn, so this is
+    # not a prompt leak - but the LAST turn's block is what /context reports as the standing cost, so a
+    # stale one attributes workspace A's fact body to workspace B; and a queued but unconsumed /recall
+    # would survive the switch, force-injecting B's same-named fact when the user asked for A's (memory
+    # names derive from a fact's opening words, so collisions across workspaces are entirely plausible).
+    $script:GenAIRecalledBlock = ''
+    $script:GenAIRecalledNames = @()
+    $script:genAIRecallForced = @()
     $script:genAITuiForceRepaint = $true
 }
 
