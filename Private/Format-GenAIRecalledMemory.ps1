@@ -14,12 +14,22 @@ function Format-GenAIRecalledMemory {
         dangling links are expected in a hand-editable wiki and must not surface as noise in the
         prompt; duplicate links to the same fact (any casing) collapse to one hop line.
 
+        -CapChars is the hard, FINAL cap on this whole rendered block - header and per-fact headings
+        included, not just the bodies. Callers that also budget bodies upstream must therefore reserve
+        this function's structural overhead out of that budget or the same characters get charged
+        twice; Get-GenAIRecalledMemoryOverhead (below) computes it, and Update-GenAIRecallBlock is the
+        caller that does the reserving.
+
         Every unit (the header, each fact section, each hop line) is appended only if it fits the
         remaining -CapChars budget, mirroring Format-GenAIMemoryIndex.ps1's pattern - so the cap is
-        enforced BEFORE appending, not by slicing the finished string. A recalled fact's body is
-        never silently dropped for being oversized (forced recall via /recall bypasses
-        Select-GenAIRecalledMemory's own size check, so an oversized body is expected input, not a
-        bug): when a fact's full section does not fit, its body is truncated at the last whitespace
+        enforced BEFORE appending, not by slicing the finished string.
+
+        Truncate-with-marker is the LAST resort, and with a reserving caller it fires only for a fact
+        that cannot fit at all - in practice a /recall-FORCED one, since Select-GenAIRecalledMemory
+        adds forced facts unconditionally (bypassing its own size check) while dropping whole SCORED
+        facts that would not fit. An oversized body is therefore expected input here, not a bug, and
+        such a fact must not silently vanish: when a fact's full section does not fit, its body is
+        truncated at the last whitespace
         boundary that keeps it in budget and an explicit "[... truncated for length]" marker is
         appended, so the model sees the fact is incomplete rather than reading a half-sentence as
         whole. If the truncation budget lands inside a run with no whitespace at all (a URL, hash,
@@ -62,7 +72,7 @@ function Format-GenAIRecalledMemory {
     $whitespaceChars = [char[]](" `t`n`r")
 
     $sb = [System.Text.StringBuilder]::new()
-    [void]$sb.Append('RECALLED MEMORY (full text of the facts relevant to this message).')
+    [void]$sb.Append((Get-GenAIRecalledMemoryHeader))
 
     foreach ($m in $items) {
         $name = [string]$m.Name
@@ -150,4 +160,71 @@ function Format-GenAIRecalledMemory {
         $text = $text.Substring(0, $CapChars)
     }
     return $text
+}
+
+function Get-GenAIRecalledMemoryHeader {
+    <#
+    .SYNOPSIS
+        The one literal header line Format-GenAIRecalledMemory opens the recalled block with.
+    .DESCRIPTION
+        Pure helper (no I/O). Exists so the header text has exactly ONE definition: its LENGTH is part
+        of the structural overhead Get-GenAIRecalledMemoryOverhead reserves out of the body budget, and
+        a second copy of the literal would let the two drift apart silently - the block would then
+        overflow the cap by the difference and truncate a fact that was supposed to fit.
+    .EXAMPLE
+        $len = (Get-GenAIRecalledMemoryHeader).Length
+    .NOTES
+        PowerShell 7.6+. Private (not exported). Pure: constant.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+    return 'RECALLED MEMORY (full text of the facts relevant to this message).'
+}
+
+function Get-GenAIRecalledMemoryOverhead {
+    <#
+    .SYNOPSIS
+        Worst-case structural characters Format-GenAIRecalledMemory adds on top of the recalled bodies.
+    .DESCRIPTION
+        Pure helper (no I/O). Format-GenAIRecalledMemory's -CapChars covers the WHOLE rendered block,
+        so a caller that separately budgets body characters (Select-GenAIRecalledMemory -CapChars) has
+        to subtract the structure or the same characters are charged twice - and the last fact that the
+        body budget said would fit comes back truncated mid-fact instead.
+
+        The structure is the header plus, per emitted fact, a "`n`n## <name>`n" heading - 6 fixed
+        characters plus the name. The worst case for -K facts is therefore the K LONGEST names in the
+        store, since any K of them could be selected; summing exactly those keeps the reservation
+        tight instead of assuming a magic constant. "See also" hop lines are deliberately NOT reserved:
+        they are supplementary and Format omits (never truncates) the ones that do not fit.
+    .PARAMETER Memories
+        The candidate records recall may choose from (typically $script:GenAIMemory).
+    .PARAMETER K
+        Maximum facts the caller will let Select-GenAIRecalledMemory emit (default 3).
+    .EXAMPLE
+        $reserve = Get-GenAIRecalledMemoryOverhead -Memories @($script:GenAIMemory) -K 3
+    .NOTES
+        PowerShell 7.6+. Private (not exported). Pure: same input -> same result.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [AllowEmptyCollection()][object[]]$Memories = @(),
+        [int]$K = 3
+    )
+
+    $headerLen = (Get-GenAIRecalledMemoryHeader).Length
+    if ($K -le 0) { return $headerLen }
+
+    # "`n`n## " (5) + the name + "`n" (1) = 6 fixed characters per emitted fact.
+    $perFactFixed = 6
+    $lengths = @(@($Memories) |
+        Where-Object { $_ -and -not [string]::IsNullOrWhiteSpace([string]$_.Name) } |
+        ForEach-Object { ([string]$_.Name).Length } |
+        Sort-Object -Descending)
+
+    $sum = 0
+    $take = [Math]::Min($K, $lengths.Count)
+    for ($i = 0; $i -lt $take; $i++) { $sum += ($perFactFixed + [int]$lengths[$i]) }
+    return [int]($headerLen + $sum)
 }

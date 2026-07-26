@@ -8,8 +8,17 @@ function Select-GenAIRecalledMemory {
         records) in priority order while tracking the running total of body characters. When adding
         the next candidate would push that total over -CapChars, that ONE candidate is skipped -
         not truncated - and the next, smaller/lower-priority candidate is tried; a fact can therefore
-        be skipped in favor of a smaller one that scored lower. A body is NEVER truncated mid-fact: a
-        half-quoted fact in a prompt is worse than an absent one.
+        be skipped in favor of a smaller one that scored lower. This function never truncates a body:
+        a half-quoted fact in a prompt is worse than an absent one.
+
+        -CapChars counts BODY characters only. Format-GenAIRecalledMemory's cap covers the whole
+        rendered block (header + a heading per fact + bodies), so a caller that renders the result
+        under a fixed cap must reserve that structure out of the budget it passes here, or the
+        whole-fact-dropping promise stops holding end to end: the last fact this function admitted is
+        then truncated mid-fact downstream. Update-GenAIRecallBlock is that caller and does the
+        reserving (see Get-GenAIRecalledMemoryOverhead); a scored fact therefore reaches the prompt
+        whole or not at all. Truncate-with-marker downstream is reserved for a FORCED fact that cannot
+        fit at all, which the -Force rule below deliberately allows through.
 
         Ordering is score descending, ties by Name ascending - the injected prompt must be
         reproducible for identical inputs, or the model's behavior varies turn to turn for no reason.

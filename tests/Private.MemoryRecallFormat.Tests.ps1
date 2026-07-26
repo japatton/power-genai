@@ -149,6 +149,12 @@ Describe 'Format-GenAIRecalledMemory' {
             $txt | Should -Not -Match 'example\.com'
         }
     }
+    It 'renders the header from the single shared definition so the reservation cannot drift' {
+        InModuleScope PowerGenAI {
+            $r = @(@{ Name = 'alpha'; Type = 'project'; Description = 'd'; Body = 'body' })
+            (Format-GenAIRecalledMemory -Recalled $r).StartsWith((Get-GenAIRecalledMemoryHeader)) | Should -BeTrue
+        }
+    }
     It 'omits the truncation marker entirely rather than slicing it mid-phrase when the cap leaves no room for it' {
         InModuleScope PowerGenAI {
             $name = 'n'
@@ -161,6 +167,47 @@ Describe 'Format-GenAIRecalledMemory' {
             $txt.Length | Should -BeLessOrEqual $cap
             $txt | Should -Match $name
             $txt | Should -Not -Match '\[\.\.\.'
+        }
+    }
+}
+
+Describe 'Get-GenAIRecalledMemoryOverhead' {
+    It 'reserves exactly the header plus 6 characters and the name per fact' {
+        InModuleScope PowerGenAI {
+            $m = @(@{ Name = 'alpha' }, @{ Name = 'be' })
+            $expected = (Get-GenAIRecalledMemoryHeader).Length + (6 + 5) + (6 + 2)
+            Get-GenAIRecalledMemoryOverhead -Memories $m -K 3 | Should -Be $expected
+        }
+    }
+    It 'reserves the K longest names, the worst case for any K that could be selected' {
+        InModuleScope PowerGenAI {
+            $m = @(@{ Name = 'a' }, @{ Name = 'bbbbbbbbbb' }, @{ Name = 'cccccccccccccccccccc' })
+            $expected = (Get-GenAIRecalledMemoryHeader).Length + (6 + 20) + (6 + 10)
+            Get-GenAIRecalledMemoryOverhead -Memories $m -K 2 | Should -Be $expected
+        }
+    }
+    It 'is just the header for an empty store or a non-positive K' {
+        InModuleScope PowerGenAI {
+            $h = (Get-GenAIRecalledMemoryHeader).Length
+            Get-GenAIRecalledMemoryOverhead -Memories @() -K 3 | Should -Be $h
+            Get-GenAIRecalledMemoryOverhead -Memories @(@{ Name = 'alpha' }) -K 0 | Should -Be $h
+        }
+    }
+    It 'ignores nameless records rather than counting them' {
+        InModuleScope PowerGenAI {
+            $expected = (Get-GenAIRecalledMemoryHeader).Length + (6 + 5)
+            Get-GenAIRecalledMemoryOverhead -Memories @($null, @{ Name = '  ' }, @{ Name = 'alpha' }) -K 3 |
+                Should -Be $expected
+        }
+    }
+    It 'covers the real per-fact structure Format emits (reservation is never short)' {
+        # Prove the 6 is not a guess: render one fact under a huge cap and check the block is exactly
+        # header + prefix + body long. If Format's heading shape ever changes, this fails here rather
+        # than as a mysterious mid-fact truncation in production.
+        InModuleScope PowerGenAI {
+            $r = @(@{ Name = 'alpha'; Type = 'project'; Description = 'd'; Body = 'the body' })
+            $txt = Format-GenAIRecalledMemory -Recalled $r -CapChars 100000
+            $txt.Length | Should -Be ((Get-GenAIRecalledMemoryOverhead -Memories $r -K 1) + 'the body'.Length)
         }
     }
 }

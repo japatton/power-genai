@@ -45,6 +45,48 @@ Describe 'Update-GenAIRecallBlock' {
             $script:GenAIRecalledBlock | Should -Be ''
         }
     }
+    It 'never truncates a scored fact on the composed path: three in-budget bodies render whole' {
+        # The cap seam. Select budgets BODY characters; Format caps the whole RENDERED block (header +
+        # a heading per fact + bodies). Passing both the same 6000 double-counted the structure, so
+        # three bodies Select called in-budget rendered as 5997 chars WITH a "[... truncated for
+        # length]" marker - silently losing the tail of the last fact, contradicting Select's own
+        # whole-fact-dropping contract. Assert on the composed path, which is the only place the two
+        # caps meet.
+        InModuleScope PowerGenAI {
+            $filler = 'alpha bravo charlie delta echo foxtrot golf hotel india juliet '
+            $bodies = @{}
+            $script:GenAIMemory = @('aaa-fact', 'bbb-fact', 'ccc-fact' | ForEach-Object {
+                $b = "zebrafish $_-sentinel " + ($filler * 40)
+                $bodies[$_] = $b.Substring(0, 1900)
+                @{ Name = $_; Type = 'project'; Description = "desc $_"; Triggers = @('zebrafish')
+                   Body = $bodies[$_]; Source = 'human' }
+            })
+            Update-GenAIRecallBlock -UserText 'a zebrafish question' -AssistantText ''
+            @($script:GenAIRecalledNames).Count | Should -Be 3
+            $blk = [string]$script:GenAIRecalledBlock
+            $blk | Should -Not -Match 'truncated for length'
+            $blk.Length | Should -BeLessOrEqual 6000
+            foreach ($n in @('aaa-fact', 'bbb-fact', 'ccc-fact')) {
+                $blk.Contains($bodies[$n]) | Should -BeTrue   # whole body, not a prefix of it
+            }
+        }
+    }
+    It 'still truncates with a marker on the composed path when a forced fact cannot fit at all' {
+        # The counterpart the reservation must NOT break: /recall of an oversized fact bypasses
+        # Select's size check on purpose, so Format truncating it with a visible marker is the
+        # designed outcome - an explicit /recall must never come back empty.
+        InModuleScope PowerGenAI {
+            $script:GenAIMemory = @(
+                @{ Name = 'huge-fact'; Type = 'project'; Description = 'd'; Triggers = @()
+                   Body = ('bigword ' * 1500).Trim(); Source = 'human' }
+            )
+            $script:genAIRecallForced = @('huge-fact')
+            Update-GenAIRecallBlock -UserText 'totally unrelated' -AssistantText ''
+            @($script:GenAIRecalledNames) | Should -Contain 'huge-fact'
+            [string]$script:GenAIRecalledBlock | Should -Match 'truncated for length'
+            ([string]$script:GenAIRecalledBlock).Length | Should -BeLessOrEqual 6000
+        }
+    }
 }
 
 Describe 'Get-GenAISystemPrompt with recall' {
