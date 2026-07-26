@@ -22,13 +22,20 @@ function Format-GenAIRecalledMemory {
         bug): when a fact's full section does not fit, its body is truncated at the last whitespace
         boundary that keeps it in budget and an explicit "[... truncated for length]" marker is
         appended, so the model sees the fact is incomplete rather than reading a half-sentence as
-        whole. Hop lines, being supplementary index-only summaries rather than recalled facts in
-        their own right, are simply omitted (never truncated) when they don't fit.
+        whole. If the truncation budget lands inside a run with no whitespace at all (a URL, hash,
+        file path, or other long unspaced token), the body is dropped to empty rather than keeping
+        a chopped fragment of that run - a missing body is visibly incomplete, a chopped token looks
+        like real (wrong) content. The "[... truncated for length]" marker is itself all-or-nothing:
+        if it cannot fit in full it is omitted rather than sliced mid-phrase, since half a marker is
+        meaningless text; when even the marker cannot fit, the fact's heading alone is still emitted
+        (still visibly present) if the heading itself fits. Hop lines, being supplementary
+        index-only summaries rather than recalled facts in their own right, are simply omitted
+        (never truncated) when they don't fit.
 
-        A trailing Substring remains as a structural backstop that should not fire for any
-        realistic -CapChars (i.e. one at least as large as the ~70-char header) - every append
-        above is already individually budget-checked - but guarantees the hard cap even in a
-        pathological configuration such as -CapChars smaller than the fixed header text.
+        A trailing Substring remains as a structural backstop that should not fire at all - every
+        unit appended above is individually budget-checked before being appended, so the running
+        StringBuilder length never exceeds -CapChars in the first place - but it is kept as a
+        belt-and-braces guarantee of the hard cap regardless.
     .PARAMETER Recalled
         The chosen records (Select-GenAIRecalledMemory output).
     .PARAMETER AllMemories
@@ -71,11 +78,20 @@ function Format-GenAIRecalledMemory {
             continue
         }
 
-        # Doesn't fit whole. Never silently drop it (forced /recall facts can legitimately arrive
-        # oversized): truncate the BODY at a word boundary and mark it instead.
-        $bodyBudget = $remaining - $prefix.Length - 1 - $marker.Length   # -1: separating space before the marker
-        if ($bodyBudget -lt 0) { $bodyBudget = 0 }
+        # Doesn't fit whole. Never silently drop the fact (forced /recall facts can legitimately
+        # arrive oversized): show at least the heading, and the marker/body truncation only as
+        # complete units - never a chopped token, never a chopped marker.
+        if ($prefix.Length -gt $remaining) { continue }   # not even the heading fits: no room at all
 
+        $markerFits = ($prefix.Length + 1 + $marker.Length) -le $remaining   # +1: separating space
+        if (-not $markerFits) {
+            # The marker itself cannot fit whole - a half marker is meaningless text in a prompt.
+            # Show only the heading, still visibly present, with no body and no partial marker.
+            [void]$sb.Append($prefix)
+            continue
+        }
+
+        $bodyBudget = $remaining - $prefix.Length - 1 - $marker.Length   # -1: separating space before the marker
         $truncatedBody = $body
         if ($body.Length -gt $bodyBudget) {
             if ($bodyBudget -le 0) {
@@ -83,15 +99,14 @@ function Format-GenAIRecalledMemory {
             } else {
                 $slice = $body.Substring(0, $bodyBudget)
                 $lastWs = $slice.LastIndexOfAny($whitespaceChars)
-                $truncatedBody = if ($lastWs -gt 0) { $slice.Substring(0, $lastWs).TrimEnd() } else { $slice.TrimEnd() }
+                # -le 0 (not just -eq -1) covers both "no whitespace anywhere in the slice" and
+                # "whitespace only at position 0": neither leaves a usable whole-word prefix, so
+                # keeping the raw slice would chop a token (e.g. mid-URL) - drop the body instead.
+                $truncatedBody = if ($lastWs -gt 0) { $slice.Substring(0, $lastWs).TrimEnd() } else { '' }
             }
         }
 
         $section = if ($truncatedBody.Length -gt 0) { "$prefix$truncatedBody $marker" } else { "$prefix$marker" }
-        if ($section.Length -gt $remaining) {
-            # Pathological: even prefix + marker alone exceeds what's left. The cap still holds.
-            $section = $section.Substring(0, $remaining)
-        }
         [void]$sb.Append($section)
     }
 

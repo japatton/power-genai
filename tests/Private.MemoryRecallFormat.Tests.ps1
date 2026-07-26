@@ -134,4 +134,33 @@ Describe 'Format-GenAIRecalledMemory' {
             $txt | Should -Match '- bravo \(reference\): db'
         }
     }
+    It 'never keeps a chopped fragment of a long unspaced run (e.g. a URL) when the truncation budget lands inside it' {
+        InModuleScope PowerGenAI {
+            $r = @(
+                @{ Name = 'firstfact'; Type = 'project'; Description = 'd1'; Body = ('y' * 5500) }
+                @{ Name = 'urlfact'; Type = 'project'; Description = 'd2'; Body = ('https://example.com/' + ('a' * 1000) + ' and some trailing prose here') }
+            )
+            $txt = Format-GenAIRecalledMemory -Recalled $r -CapChars 6000
+            $txt.Length | Should -BeLessOrEqual 6000
+            $txt | Should -Match 'urlfact'
+            $txt | Should -Match 'truncated for length'
+            # The unspaced run must never appear chopped - either it is fully absent, or it is
+            # nowhere followed directly by the marker with a partial (non-whole) prefix of itself.
+            $txt | Should -Not -Match 'example\.com'
+        }
+    }
+    It 'omits the truncation marker entirely rather than slicing it mid-phrase when the cap leaves no room for it' {
+        InModuleScope PowerGenAI {
+            $name = 'n'
+            $header = 'RECALLED MEMORY (full text of the facts relevant to this message).'
+            $prefix = "`n`n## $name`n"
+            # Room for the header and the heading, but not for a full "[... truncated for length]" marker.
+            $cap = $header.Length + $prefix.Length + 5
+            $r = @(@{ Name = $name; Type = 'project'; Description = 'd'; Body = ('word ' * 500) })
+            $txt = Format-GenAIRecalledMemory -Recalled $r -CapChars $cap
+            $txt.Length | Should -BeLessOrEqual $cap
+            $txt | Should -Match $name
+            $txt | Should -Not -Match '\[\.\.\.'
+        }
+    }
 }
