@@ -10,6 +10,14 @@ function Invoke-GenAIChatTurn {
         Invoke-GenAIRestCall on any streaming failure, captures usage into
         $script:genAILastUsage, and commits BOTH turns to history only on success. Returns the
         assistant text, or $null when the turn failed (history untouched).
+
+        A forced /recall name (Update-GenAIRecallBlock consumes $script:genAIRecallForced
+        unconditionally at the start of every turn, since it must be available for THIS turn's
+        recall computation whether or not the call ends up succeeding) is snapshotted before that
+        consume and requeued into $script:genAIRecallForced on any exit that does not commit to
+        history - mirroring $script:genAIPendingAttachment, which likewise survives a failed turn so
+        /retry can use it again. A successful commit (or an interrupt that keeps a non-empty partial)
+        leaves the consume in place, i.e. the forced name is spent exactly like the attachment.
     .PARAMETER UserInput
         The user's message (or a Prompt-command's composed prompt).
     .PARAMETER MaxHistoryTokens
@@ -53,6 +61,11 @@ function Invoke-GenAIChatTurn {
     $lastAssistant = ''
     $priorAssistant = @(@($script:genAIChatHistory) | Where-Object { $_.role -eq 'assistant' })
     if ($priorAssistant.Count -gt 0) { $lastAssistant = [string]$priorAssistant[-1].content }
+    # Snapshot before Update-GenAIRecallBlock's unconditional consume, so a failed/aborted turn can
+    # requeue the SAME forced name(s) for retry (see the .DESCRIPTION note above). Called at every
+    # exit that does NOT commit to history; a no-op when nothing was forced.
+    $forcedSnapshot = @($script:genAIRecallForced)
+    $requeueForced = { if ($forcedSnapshot.Count -gt 0) { $script:genAIRecallForced = @($forcedSnapshot) } }
     Update-GenAIRecallBlock -UserText $effectiveInput -AssistantText $lastAssistant
     if ($script:genAITuiActive -and $script:genAITuiState -and (@($script:GenAIRecalledNames).Count -gt 0)) {
         Write-GenAIOutput -Text ("  Recalled: " + (@($script:GenAIRecalledNames) -join ', ')) -Color 'notice-dim'
@@ -100,13 +113,16 @@ function Invoke-GenAIChatTurn {
         # partial (its killed child exited non-zero WITHOUT throwing). Do NOT fall back to buffered
         # (that would silently re-issue the whole turn); keep the partial in-band.
         if ($script:genAIStreamInterrupted) {
-            return (Complete-GenAIInterruptedTurn -Outbound $outbound -Partial $aiText)
+            $result = Complete-GenAIInterruptedTurn -Outbound $outbound -Partial $aiText
+            if ($null -eq $result) { & $requeueForced }
+            return $result
         }
         if ($null -eq $aiText) {
             try {
                 $aiText = Invoke-GenAIClaudeTurn -UserInput $effectiveInput
             } catch {
                 & $OnLine ("Provider error: " + $_.Exception.Message) 'Red'
+                & $requeueForced
                 return $null
             }
             $lineState = @{ Buf = ''; InCode = $false }
@@ -145,7 +161,9 @@ function Invoke-GenAIChatTurn {
     # throw, so the catch above did not fire and $streamed is $true. Keep the partial in-band; do NOT
     # fall back to buffered (that would silently re-issue the whole turn).
     if ($streamed -and $script:genAIStreamInterrupted) {
-        return (Complete-GenAIInterruptedTurn -Outbound $outbound -Partial $aiText)
+        $result = Complete-GenAIInterruptedTurn -Outbound $outbound -Partial $aiText
+        if ($null -eq $result) { & $requeueForced }
+        return $result
     }
 
     if (-not $streamed) {
@@ -156,6 +174,7 @@ function Invoke-GenAIChatTurn {
             try { $hint = Get-GenAIGatewayErrorHint -ErrorRecord $_ } catch { $hint = $null }
             if ($hint) { $errMsg = $hint.Hint }
             & $OnLine ("Gateway error: " + $errMsg) 'Red'
+            & $requeueForced
             return $null
         }
         if ($response -and $response.choices) {
@@ -167,6 +186,7 @@ function Invoke-GenAIChatTurn {
             $rEnd = ConvertTo-GenAIStreamLine -State $r.State -Flush
             foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
         } else {
+            & $requeueForced
             & $OnLine 'No usable response from the gateway.' 'Red'
             return $null
         }

@@ -180,6 +180,24 @@ Describe 'Invoke-GenAIChatTurn' {
             $script:genAIChatHistory[0].content | Should -Match 'Attached file'
         }
     }
+    It 'requeues a forced /recall name on a failed turn and consumes it on the next success (retry-safe, like /attach)' {
+        # Update-GenAIRecallBlock consumes $script:genAIRecallForced unconditionally at the START of
+        # every turn (Task 6), before success/failure is known - unlike $script:genAIPendingAttachment,
+        # which stays set until a commit. Invoke-GenAIChatTurn snapshots the forced list first and
+        # requeues it on any exit that does not commit to history, so a failed turn can be retried
+        # with the same forced name still queued.
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            $script:genAIRecallForced = @('pester-pin')
+            Mock Invoke-GenAIRestCall { throw 'down' }
+            [void](Invoke-GenAIChatTurn -UserInput 'why does pester fail' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) })
+            @($script:genAIRecallForced) | Should -Contain 'pester-pin'   # kept for retry, like the attachment
+
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content 'ok' }
+            Invoke-GenAIChatTurn -UserInput 'why does pester fail' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Should -Be 'ok'
+            @($script:genAIRecallForced).Count | Should -Be 0                 # consumed on success
+        }
+    }
 
     # --- Esc interrupt (Task 3) ---------------------------------------------------------------
     It 'http interrupt: keeps the partial, commits the marker, no buffered fallback, flag set' {
