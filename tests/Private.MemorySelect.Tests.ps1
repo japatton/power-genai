@@ -101,6 +101,14 @@ Describe 'Select-GenAIRecalledMemory' {
             $sel[0].Body.Length | Should -Be 900
         }
     }
+    It 'matches a Force name case-insensitively (safe by construction, not by caller discipline)' {
+        InModuleScope PowerGenAI -Parameters @{ F = $script:facts } {
+            param($F)
+            $sel = @(Select-GenAIRecalledMemory -Memories $F -UserText 'nothing relevant' -AssistantText '' -Force @('Charlie'))
+            $sel.Count | Should -Be 1
+            $sel[0].Name | Should -Be 'charlie'
+        }
+    }
     It 'tolerates an empty memory set and empty turn text' {
         InModuleScope PowerGenAI {
             @(Select-GenAIRecalledMemory -Memories @() -UserText 'anything' -AssistantText '').Count | Should -Be 0

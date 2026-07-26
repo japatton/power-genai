@@ -36,7 +36,9 @@ function Select-GenAIRecalledMemory {
     .PARAMETER CapChars
         Maximum total body characters (default 6000).
     .PARAMETER Force
-        Names to include regardless of score.
+        Names to include regardless of score. Matched against each record's Name case-insensitively
+        (OrdinalIgnoreCase) - mirroring Format-GenAIRecalledMemory's own HashSets in this same
+        subsystem - so a caller is never required to pre-normalize casing to get a reliable match.
     .EXAMPLE
         Select-GenAIRecalledMemory -Memories $script:GenAIMemory -UserText $u -AssistantText $a
     .NOTES
@@ -59,7 +61,7 @@ function Select-GenAIRecalledMemory {
 
     $userTokens = @(Get-GenAIMemoryTokenSet -Text $UserText)
     $asstTokens = @(Get-GenAIMemoryTokenSet -Text $AssistantText)
-    $forced = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Force))
+    $forced = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Force), [System.StringComparer]::OrdinalIgnoreCase)
 
     # Get-GenAIMemoryScore requires a [hashtable]; a caller-supplied PSCustomObject cannot be cast
     # to one (it throws), so copy its properties into a fresh hashtable instead. The caller's record
