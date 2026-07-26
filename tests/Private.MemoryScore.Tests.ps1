@@ -61,6 +61,23 @@ Describe 'Get-GenAIMemoryScore' {
             Get-GenAIMemoryScore -Memory $F -UserTokens @() -AssistantTokens @() | Should -Be 0
         }
     }
+    It 'matches a mis-cased token, so the score cannot fail silently on casing' {
+        # Both token sets were default (ordinal) HashSets while the field weight map was a
+        # case-INsensitive @{}, so 'Pester' scored 0 where 'pester' scored 6 - the fourth instance of
+        # this class on this branch. Production callers pass the tokenizer's lowercased output, so
+        # nothing broke visibly; that is exactly why the guarantee has to be tested at the matcher.
+        InModuleScope PowerGenAI -Parameters @{ F = $script:fact } {
+            param($F)
+            $lower = Get-GenAIMemoryScore -Memory $F -UserTokens @('pester') -AssistantTokens @()
+            $lower | Should -BeGreaterThan 0
+            Get-GenAIMemoryScore -Memory $F -UserTokens @('Pester') -AssistantTokens @() | Should -Be $lower
+            Get-GenAIMemoryScore -Memory $F -UserTokens @('PESTER') -AssistantTokens @() | Should -Be $lower
+            # The assistant set is the second, separately-constructed HashSet - cover it too.
+            $asst = Get-GenAIMemoryScore -Memory $F -UserTokens @() -AssistantTokens @('pester')
+            $asst | Should -BeGreaterThan 0
+            Get-GenAIMemoryScore -Memory $F -UserTokens @() -AssistantTokens @('PeStEr') | Should -Be $asst
+        }
+    }
     It 'tolerates a record with missing or empty fields' {
         InModuleScope PowerGenAI {
             $bare = @{ Name = 'bare'; Description = ''; Triggers = @(); Body = '' }
