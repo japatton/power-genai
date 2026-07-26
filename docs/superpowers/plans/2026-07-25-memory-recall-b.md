@@ -1125,6 +1125,17 @@ git commit -m "feat(memory): inject per-turn recalled bodies as the standing pro
 
 ### Task 7: Call it on the turn path + the `Recalled:` notice
 
+> **⚠ Corrected during execution — the Step 3 instruction rests on a false premise.**
+> `Invoke-GenAIHeadlessChat` does **not** compose its own system prompt; it delegates to
+> `Invoke-GenAIChatTurn`, which is the single call site reaching `Get-GenAISystemPrompt`. So there is
+> nothing in the headless file to hook, and placing the notice unconditionally inside the shared turn
+> function would fire it in headless via `Write-Host`, corrupting the `-OutputFormat json` contract —
+> violating this very task's own stated requirement. The shipped fix gates the notice on
+> **`$script:genAITuiActive`** (the signal `Write-GenAIOutput` itself already branches on, set by
+> `Enter-GenAITui`), adds no new module state, keeps the notice ahead of the streamed reply, and adds a
+> test proving recall still happens while the notice stays silent when the TUI is not live. The
+> `Invoke-GenAIHeadlessChat.ps1` edit is dropped. Caught by the Task 7 implementer before writing code.
+
 **Files:**
 - Modify: `Private/Invoke-GenAIChatTurn.ps1` (compute recall before the system prompt is built at line 43), `Private/Invoke-GenAIHeadlessChat.ps1` (headless turns get recall too)
 - Test: `tests/Private.MemoryRecallTurn.Tests.ps1`
