@@ -7,10 +7,13 @@ function New-GenAIMemory {
         /remember [--global|--workspace] [--type user|project|feedback|reference] <fact>
         The name is derived from the fact's opening words, the description from its first sentence,
         and the body is the whole fact. Scope follows Resolve-GenAIMemoryScope (user/feedback ->
-        global, otherwise workspace) unless overridden. Source is ALWAYS 'human' here - only the
-        Sub-project C distillation path may write 'distilled', which is what keeps provenance
-        meaningful. Ungated by design: this is human-authored input, the same trust basis as /run
-        and ! executing only what you typed.
+        global, otherwise workspace) unless overridden. Triggers are derived deterministically from
+        the fact text via Get-GenAIMemoryTriggerWord (the same shared tokenizer the recall scorer
+        runs on turn text) - no AI call - and can always be hand-edited afterward by editing that
+        file's triggers: line. Source is ALWAYS 'human' here - only the Sub-project C distillation
+        path may write 'distilled', which is what keeps provenance meaningful. Ungated by design:
+        this is human-authored input, the same trust basis as /run and ! executing only what you
+        typed.
 
         Guard 1 (undecidable name): if the fact's opening words (the ones used to derive the name)
         carry no letter or digit at all - '!!!' - ConvertTo-GenAISessionSafeName would sanitize them
@@ -120,7 +123,8 @@ function New-GenAIMemory {
     }
 
     $memory = @{
-        Name = $name; Description = $desc; Type = $type; Triggers = @()
+        Name = $name; Description = $desc; Type = $type
+        Triggers = @(Get-GenAIMemoryTriggerWord -Text $text)
         Source = 'human'; Created = $now; Updated = $now; Body = $text
     }
     # Re-saving the SAME text under the same name is an intentional refresh: keep the original
