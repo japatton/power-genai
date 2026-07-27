@@ -107,7 +107,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 | Environment variable | Purpose |
 |---|---|
 | `GENAI_API_KEY` | Gateway key for the default `stark` provider (legacy `GEMINI_API_KEY` still honored) |
-| `GENAI_FAST_MODEL` | Cheap/fast model id used for `/buildfeature`'s advisory critique |
+| `GENAI_FAST_MODEL` | Cheap/fast model id used for `/buildfeature`'s advisory critique and `/memory distill` |
 | `POWERGENAI_PROVIDER` | Startup provider: `stark` (default), `ollama`, `openwebui`, `claude` |
 | `POWERGENAI_OLLAMA_URL` | Ollama base URL (default `http://localhost:11434`) |
 | `POWERGENAI_OPENWEBUI_URL` / `POWERGENAI_OPENWEBUI_KEY` | OpenWebUI base URL + API key (both required for that provider) |
@@ -119,6 +119,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 | `POWERGENAI_VIMODE` | Start with vim keybindings enabled (same as `/vimode on`) |
 | `POWERGENAI_NO_PICKER` | Skip the launch session picker and resume the most-recent session |
 | `POWERGENAI_NO_WELCOME` | Skip the first-run capability overview |
+| `POWERGENAI_NO_DISTILL` | Disable the automatic distillation offers before `/compact` and at exit (`/memory distill` still works) |
 | `POWERGENAI_FORCE_TUI` | Force the full alt-screen TUI (the default resolves to a safe no-alt-screen mode on pwsh 7.6.x) |
 | `POWERGENAI_ENABLE_VERIFY` | Master switch for `/task verify` command execution — **off** by default (kept unset on IL5) |
 | `POWERGENAI_VERIFY_MAX_ROUNDS` | Cap on the `/task verify` auto-iterate loop (default 3) |
@@ -202,7 +203,7 @@ footer collapse back to the classic single-row input.)
 | `/context [text]` | Add a standing note, or with no text show the context-window meter |
 | `/attach [path\|clear]` | Stage a file (≤200KB) to send with your next message |
 | `/remember [--global\|--workspace] [--type <t>] <fact>` | Record a durable fact in the markdown memory store |
-| `/memory [list\|show <name>\|rm <name>\|search <term>\|promote <name>\|demote <name>]` | List and curate remembered facts |
+| `/memory [list\|show <name>\|rm <name>\|search <term>\|promote <name>\|demote <name>\|distill]` | List and curate remembered facts |
 | `/recall [name\|clear]` | Force a remembered fact into your next message in full, whatever it scores (no arg lists the queue; `clear` empties it) |
 
 **Host triage & utilities** *(read-only collection → AI analysis; secrets redacted)*
@@ -344,6 +345,24 @@ human-editable, living beside Sessions under the app-data dir
   mid-session.
 - Each file's `triggers:` line is a comma-separated keyword list; `/memory search` matches against
   it, and it's what the relevance scorer below weighs heaviest.
+
+**Distillation (AI-proposed memories).** `/memory distill` asks a fast model (`GENAI_FAST_MODEL`) to
+read the recent conversation and propose facts worth keeping. You are shown each candidate one at a
+time — its type, scope, name, description, and full body (and, for an update, the existing body it
+would replace) — and **nothing is written without your `y`**. There is deliberately no "accept all".
+Accepted facts are stored with `source: distilled`, so `/memory list` always shows which facts a
+model authored rather than you.
+
+A model can never alter a fact you wrote: a candidate that duplicates one of your `human` facts is
+discarded before you are even asked, and only `distilled` facts can be updated.
+
+You are also offered distillation at two moments where facts would otherwise be lost — **before
+`/compact` summarizes the conversation away** (skipped when there's nothing to compact yet), and
+**when you exit**. Each is a single yes/no question, declining costs one keystroke, and neither can
+delay or block exiting. Set `POWERGENAI_NO_DISTILL` to switch off both automatic offers while keeping
+`/memory distill` working.
+
+Every decision — accepted, declined, or error — is appended to `Logs\memory-audit.jsonl`.
 
 **Relevance recall.** Each turn, PowerGenAI scores your facts against your message (and, at half
 weight, its own previous reply) and injects the **full bodies** of the top matches — up to 3 facts and

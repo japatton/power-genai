@@ -119,6 +119,21 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   wraps in `@()`; `Private/GenAIGitIgnore.ps1:62` instead uses the leading-comma idiom (`return ,$a`)
   with unwrapped call sites. Don't mix them - a leading-comma return read through `@()` yields
   `Count = 1`.
+  Distillation (Sub-project C, the memory feature's FIRST AI call): `Add-GenAIMemoryAuditRecord`
+  (append-only `Logs\memory-audit.jsonl`; never throws) + `ConvertTo-GenAIDistillPrompt` (last 20
+  messages, `Protect-GenAISensitiveText`-redacted, index included for cheap dedupe; deliberately
+  never mentions a `source` field) + `ConvertFrom-GenAIDistillResponse` (strict validation, caps at 5,
+  re-derives the name through the safe-name path, and DISCARDS any model-supplied `source`) +
+  `Resolve-GenAIDistillTarget` (scores via B's `Get-GenAIMemoryScore`, threshold 12 - stricter than
+  recall's 6 because a false dedupe match either silently discards a real candidate or overwrites the
+  wrong memory; a match on a `human` fact, or one with no `Source`, resolves to `discard`) +
+  `Invoke-GenAIMemoryDistill` (one fast-model call through `Invoke-GenAIBuildCall`, per-item `y/N`
+  with NO bulk accept, writes `Source = 'distilled'` unconditionally, audits `accepted`/`declined`/
+  `error` - there is no `discarded` decision, since a human-fact duplicate is dropped before the user
+  is ever asked and so is never logged - never throws thanks to an outer try/catch backstop around
+  the whole function) + `Invoke-GenAIDistillOffer` (the single gate shared by both automatic
+  triggers - pre-`/compact` and session close; honours `POWERGENAI_NO_DISTILL`; never throws so exit
+  is never blocked).
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing; opt-in vim keybindings (`/vimode`, `$POWERGENAI_VIMODE`) add
@@ -209,6 +224,12 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   lists/shows/searches/removes/promotes them, surfacing `source` so distilled facts stay visibly
   distinct. Data lives under the app-data root (`Memory\global\`, `Memory\workspaces\<safe>\`), not
   in the repo. Spec: `docs/superpowers/specs/2026-07-25-memory-store-design.md`.
+- Distillation: `/memory distill` (Set-GenAIMemory) proposes memories from the conversation, gated
+  per item and audited. Also offered BEFORE `/compact` replaces the history (compaction summarizes
+  detail away, so distilling afterward would read a lossy transcript) and at the `^(exit|quit)$`
+  branch of the TUI loop. This is an AI call, but adds NO execution capability - nothing generated is
+  ever run, only written to a memory file after a human `y`. Ships enabled on IL5 by maintainer
+  decision. Spec: `docs/superpowers/specs/2026-07-26-memory-distill-design.md`.
 - Recall: `/recall [name|clear]` (Invoke-GenAIRecall) force-injects one fact into the next turn
   regardless of score, one-shot like `/attach` (`clear` empties the queue; bare lists it). It is what
   makes the scorer's lexical imprecision acceptable. The per-turn scorer reads the **typed** message
