@@ -152,10 +152,16 @@ one `distilled`, both in `/memory list` and both in the standing prompt index wh
 name with two meanings. So an in-memory scan over the records already passed in runs last, and its
 **only** possible outcome is `discard`: never a write, never an `update`, never a change to the
 resolved coordinates. That keeps the one-shared-value rule intact — the coordinates still come only
-from the shared path function — while restoring the check to parity with `/remember`, which keeps
-exactly this scan alongside its own occupant check. **The less-trusted writer must not have weaker
-dedupe than the human-typed one**, which is why the narrowing was fixed rather than declared
-deliberate.
+from the shared path function — and it is not full parity with `/remember`'s version of the same
+scan, but an asymmetric trade. It is **stronger** on the shared human-fact check: sanitized,
+case-insensitive name matching (catching `Coffee Preference` vs `coffee-preference`, which
+`/remember`'s raw stored-name comparison does not) and an unconditional discard rather than only when
+the body differs. It is deliberately **weaker** for a `distilled` claimant living in another file,
+because the same unconditional skip of `distilled` records that protects a legitimate update also lets
+a non-occupant/non-target distilled claimant through unchallenged — a known non-governance residual (no
+`human` fact can reach it, since a human claimant vetoes even a distilled-occupant update). **The
+less-trusted writer's human-fact protection must not be weaker than the human-typed one's** — which is
+what this check fixes — even though its guards overall are not a strict superset of `/remember`'s.
 
 **The threshold is a named constant starting at 12** — deliberately higher than B's recall threshold
 of 6. The two thresholds answer different questions: recall asks "is this fact worth showing?", where

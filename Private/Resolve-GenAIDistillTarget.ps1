@@ -75,13 +75,20 @@ function Resolve-GenAIDistillTarget {
            write, never an 'update', and never a change to the resolved coordinates. That is what keeps
            it compatible with the one-shared-value rule - the coordinates still come only from the
            single shared path function, and this check merely vetoes. It skips 'distilled' records
-           before comparing, so it can never veto a legitimate update.
+           unconditionally (not merely "before comparing" - the skip's PRESENCE is what matters, not
+           its position among the loop's filters), so it can never veto a legitimate update.
 
            /remember keeps exactly this check alongside its own occupant check (guard 2's union), for
-           exactly this shape. Distillation therefore keeps it too: the less-trusted writer must not
-           have weaker guards than the human-typed one. Distillation's guards are a strict superset of
-           /remember's - it matches SANITIZED names case-insensitively (broader than /remember's
-           stored-name comparison) and discards unconditionally rather than only when the body differs.
+           exactly this shape, but the two are not a strict-superset relationship. Distillation is
+           STRONGER on the shared human-fact check: it matches SANITIZED names case-insensitively
+           (catching 'Coffee Preference' vs 'coffee-preference', which /remember's raw stored-name
+           comparison does not) and discards unconditionally rather than only when the body differs.
+           It is deliberately WEAKER for a 'distilled' claimant living in another file, though - the
+           same unconditional 'distilled' skip that protects a legitimate update also lets a
+           non-occupant/non-target distilled claimant through unchallenged (a known non-governance
+           residual: no 'human' fact can be involved there, since a human claimant vetoes even a
+           distilled-occupant update). So the accurate framing is that distillation's human-fact
+           protection is stronger, not that its guards are a superset.
 
         Governance:
           match is source 'human'     -> 'discard'  (a model may never alter a human-authored fact)
@@ -232,7 +239,9 @@ function Resolve-GenAIDistillTarget {
         foreach ($m in @($Memories)) {
             if (-not $m) { continue }
             $h = & $toHashtable $m
-            # Skipped FIRST so this check can never veto a legitimate update of a distilled fact.
+            # Skipped at all - not merely first - so this check can never veto a legitimate update of
+            # a distilled fact. The skip's presence is load-bearing; its position among these two
+            # independent filters is not (swapping them changes nothing).
             if (([string]$h.Source).Trim() -ieq 'distilled') { continue }
             if ((ConvertTo-GenAISessionSafeName -Name ([string]$h.Name)) -ine $writeSafe) { continue }
             if ((& $scopeOf $h) -ne $result.Scope) { continue }

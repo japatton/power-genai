@@ -164,11 +164,17 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `name: coffee-preference` inside `notes-a.md`; accepting that overwrites nothing but leaves TWO
   facts under one name, both in `/memory list` and both in the standing index. The scan can only
   VETO - never a write, never an `update`, never a coordinate change - so the coordinates still come
-  solely from `Resolve-GenAIMemoryFilePath`, and it skips `distilled` records BEFORE comparing so it
-  can never veto a legitimate update. `/remember`'s guard 2 keeps exactly this check, so distillation
-  must too: **the less-trusted writer must not have weaker guards than the human-typed one** (its
-  guards are a strict superset - sanitized case-insensitive names, and an unconditional discard rather
-  than only when the body differs).
+  solely from `Resolve-GenAIMemoryFilePath`, and it skips `distilled` records unconditionally (the
+  skip's PRESENCE is what matters, not its position among the two independent filters) so it can
+  never veto a legitimate update. `/remember`'s guard 2 keeps exactly this check, so distillation
+  must too - but the two are not a strict-superset relationship. Distillation is **stronger** on the
+  shared human-fact check (sanitized, case-insensitive name matching, catching `Coffee Preference` vs
+  `coffee-preference` where `/remember`'s raw stored-name comparison would not; plus an unconditional
+  discard rather than only when the body differs) and deliberately **weaker** for a `distilled`
+  claimant living in another file, since that same unconditional skip also lets a non-occupant/
+  non-target distilled claimant through unchallenged - a known non-governance residual (no `human`
+  fact can reach it, since a human claimant vetoes even a distilled-occupant update). So the accurate
+  claim is that distillation's human-fact protection is stronger, not that its guards are a superset.
   A match on a `human` fact, or one with no `Source`, always resolves to `discard`. An `update`
   carries the TARGET's Name/Type/Scope, never the candidate's - taking the candidate's forked a
   second file and left the target intact, and a candidate `type` resolving to the other scope forked
