@@ -282,8 +282,10 @@ Describe 'Resolve-GenAIDistillTarget' {
     }
     It 'M1: the scan is DISCARD-ONLY - a distilled record claiming the name still promotes to update' {
         InModuleScope PowerGenAI {
-            # The scan skips 'distilled' records before comparing, so it can never veto a legitimate
-            # update. Without that ordering this fixture would be discarded instead of offered.
+            # The scan skips 'distilled' records at all, so it can never veto a legitimate update.
+            # It is the skip's PRESENCE that carries this, not its position: removing the skip
+            # discards this fixture instead of offering it, while reordering the filters changes
+            # nothing (they are independent 'continue' guards).
             $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
             $occupant = @{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('tea'); Body = 'OCCUPANT-BODY'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' }
             $r = Resolve-GenAIDistillTarget -Candidate $c -Memories @($occupant) -CollisionTarget $occupant
