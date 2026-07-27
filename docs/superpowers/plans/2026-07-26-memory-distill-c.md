@@ -922,7 +922,6 @@ function Invoke-GenAIMemoryDistill {
         PowerShell 7.6+. Private (not exported). Makes ONE fast-model call; writes only confirmed
         memories; never throws.
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Writes only memories the user confirmed per item; audited.')]
     [CmdletBinding()]
     [OutputType([int])]
     param(
@@ -1230,7 +1229,6 @@ function Invoke-GenAIDistillOffer {
     .NOTES
         PowerShell 7.6+. Private (not exported). Never throws.
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Gates a confirmed, audited distillation; never throws.')]
     [CmdletBinding()]
     [OutputType([int])]
     param(
