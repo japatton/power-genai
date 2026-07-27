@@ -42,7 +42,7 @@ function ConvertTo-GenAIDistillPrompt {
         "  user      - a durable fact about the person (role, preferences)."
         "  project   - a fact about this codebase or repository."
         "  feedback  - guidance the person gave about how to work."
-        "  reference - a pointer to an external URL or link."
+        "  reference - a pointer to an external resource."
         "name is a short kebab-case slug. description is one line. body is the fact in full."
         "triggers is a few lowercase keywords someone would use when this fact is relevant."
         "Return at most $MaxCandidates candidates, fewer is better."

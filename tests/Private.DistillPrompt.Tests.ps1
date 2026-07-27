@@ -30,7 +30,8 @@ Describe 'ConvertTo-GenAIDistillPrompt' {
             $m[0].content | Should -Match 'feedback'
             $m[0].content | Should -Match 'reference'
             # The model is never invited to set provenance; the store forces it.
-            $m[0].content | Should -Not -Match 'source'
+            # Word boundary ensures we match 'source' as a field name, not inside 'resource'.
+            $m[0].content | Should -Not -Match '\bsource\b'
         }
     }
     It 'states the candidate cap' {
