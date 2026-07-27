@@ -5,10 +5,11 @@ function Set-GenAIMemory {
     .DESCRIPTION
         Subcommands: bare or 'list' (every memory with type, scope, and SOURCE), 'show <name>'
         (full body), 'rm <name>' (typed confirm), 'search <term>' (name/description/triggers/body),
-        'promote <name>' (workspace -> global) and 'demote <name>' (global -> workspace). The list
-        deliberately surfaces 'source' so a model-distilled fact is visibly distinct from one you
-        wrote - memories are injected into every subsequent prompt, so provenance must be legible
-        at read time, not just recorded at write time. No AI call anywhere in this command.
+        'promote <name>' (workspace -> global), 'demote <name>' (global -> workspace), and 'distill'
+        (propose and accept memory candidates from the conversation). The list deliberately surfaces
+        'source' so a model-distilled fact is visibly distinct from one you wrote - memories are
+        injected into every subsequent prompt, so provenance must be legible at read time, not just
+        recorded at write time. No AI call anywhere in this command except 'distill'.
     .PARAMETER CommandInput
         The raw text after /memory.
     .PARAMETER Root
@@ -141,14 +142,19 @@ function Set-GenAIMemory {
             Write-Host "`n• Moved '$($m.Name)' to the $target scope.`n" -ForegroundColor Cyan
             return
         }
+        'distill' {
+            # The model proposes; each candidate needs its own y. See Invoke-GenAIMemoryDistill.
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $Root | Out-Null
+            return
+        }
         default {
-            Write-Host "`n• Usage: /memory [list|show <name>|rm <name>|search <term>|promote <name>|demote <name>]`n" -ForegroundColor Yellow
+            Write-Host "`n• Usage: /memory [list|show <name>|rm <name>|search <term>|promote <name>|demote <name>|distill]`n" -ForegroundColor Yellow
             return
         }
     }
 }
 
-Register-GenAISlashCommand -Name "memory" -Description "List/curate remembered facts (/memory [list|show|rm|search|promote|demote])" -Type "Action" -Action {
+Register-GenAISlashCommand -Name "memory" -Description "List/curate remembered facts (/memory [list|show|rm|search|promote|demote|distill])" -Type "Action" -Action {
     param($CommandInput)
     Set-GenAIMemory -CommandInput $CommandInput
 }

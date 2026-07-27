@@ -87,6 +87,17 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `ConvertFrom-GenAIMemoryFile`/`ConvertTo-GenAIMemoryFile` (frontmatter+body parse/render, validated
   `type` and `source`; scalar frontmatter fields are newline-flattened so a value can't forge a
   sibling key) + `Save-GenAIMemory`/`Import-GenAIMemory`/`Get-GenAIMemoryList` (store IO) +
+  `Resolve-GenAIMemoryFilePath` (**the** one place a memory's `(name, scope)` becomes a file path -
+  `Get-GenAIMemoryPath` + `Resolve-GenAISafeNamePath -Suffix '.md'`) + `Get-GenAIMemoryOccupant`
+  (reads the fact already sitting at that path; `$null` when vacant, and a synthetic
+  `Source = 'human'`/`Unreadable` record when the file is there but won't parse - `Get-GenAIMemoryList`
+  skips malformed files, so without that an unreadable file would look vacant and be overwritten).
+  **Every** write AND every guard that decides whether a write is allowed resolves through
+  `Resolve-GenAIMemoryFilePath`, so the file a guard inspected is provably the file the write lands
+  on. A guard that instead compares names in memory CANNOT be correct here: the write path is not a
+  pure function of the name (`Resolve-GenAISafeNamePath`'s legacy-ASCII fallback is
+  filesystem-dependent, so an accented name can resolve onto `caf-notes.md`), and three separate
+  defects came from a guard reasoning in one namespace while the write reasoned in another +
   `Format-GenAIMemoryIndex` (the 8000-char capped index) +
   `Import-GenAIMemoryStore` (parses once into `$script:GenAIMemory`/`$script:GenAIMemoryIndex` at
   module load). **Every** cache-invalidation point must re-run it: each write path, `/reload`
@@ -95,7 +106,10 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   The index is the SECOND part of
   `Get-GenAISystemPrompt` (project context -> memory -> recall -> role). Every memory carries
   `source: human|distilled`; `/remember` only ever writes `human`, and refuses to overwrite a
-  different fact that shares its derived six-word name.
+  different fact that shares its derived six-word name - guard 2 refuses if EITHER the occupant of
+  its resolved write path or a stored `name:` in the target scope holds different text (the union of
+  two conservative checks; the stored-name scan alone missed the legacy-fallback file, the occupant
+  alone would miss a hand-edited `name:` whose slug differs, and a refusal only costs one retry).
   Recall (Sub-project B): `Get-GenAIMemoryTokenSet` (the SHARED tokenizer - used for both turn text
   and `/remember`'s derived triggers, so a derived trigger is always matchable) + `Get-GenAIMemoryTriggerWord`
   + `Get-GenAIMemoryScore` (fieldWeight triggers 3 / name+description 2 / body 1, times sourceWeight
@@ -119,6 +133,68 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   wraps in `@()`; `Private/GenAIGitIgnore.ps1:62` instead uses the leading-comma idiom (`return ,$a`)
   with unwrapped call sites. Don't mix them - a leading-comma return read through `@()` yields
   `Count = 1`.
+  Distillation (Sub-project C, the memory feature's FIRST AI call): `Add-GenAIMemoryAuditRecord`
+  (append-only `Logs\memory-audit.jsonl`; never throws) + `ConvertTo-GenAIDistillPrompt` (last 20
+  messages, `Protect-GenAISensitiveText`-redacted, index included for cheap dedupe; deliberately
+  never mentions a `source` field) + `ConvertFrom-GenAIDistillResponse` (strict validation, caps at 5,
+  re-derives the name through the safe-name path, DISCARDS any model-supplied `source`, rejects a
+  non-array `candidates` as malformed rather than reporting zero, and drops a name with no
+  `[\p{L}\p{N}]` - `ConvertTo-GenAISessionSafeName` turns `!!!`/`###`/`-` into the literal `session`,
+  so every degenerate candidate would collide on one slug) +
+  `Resolve-GenAIDistillTarget` (**the single write-coordinate resolver** - it returns
+  `Name`/`Type`/`Scope` alongside `Disposition`, and the orchestrator uses them VERBATIM for the
+  prompt, the `Save-GenAIMemory` call, and the audit. Re-deriving any of them at the call site is
+  what let the guard and the write disagree: it scores via B's `Get-GenAIMemoryScore` at threshold
+  12 - stricter than recall's 6 because a false dedupe match either silently discards a real
+  candidate or overwrites the wrong memory - but `Save-GenAIMemory` writes by NAME, so whatever
+  already OCCUPIES the resolved write path gets clobbered whatever the scorer concluded. A second,
+  scope-qualified check therefore follows the score check, mirroring `New-GenAIMemory`'s guard 2:
+  occupied by `human` -> `discard`, by `distilled` -> `update`. That occupant arrives as the
+  `-CollisionTarget` **data** parameter so this stays PURE - the orchestrator resolves the file
+  (`Resolve-GenAIMemoryFilePath`) and reads it (`Get-GenAIMemoryOccupant`) in **two passes**: pass 1
+  yields the write coordinates, then the occupant of those coordinates is fed to pass 2. Comparing
+  names in memory - stored or sanitized - cannot substitute, because it cannot see the legacy-name
+  fallback. The gate is ONE-WAY (`new`->`update`/`discard`, `update`->`discard`, never back into a
+  write), and a `human` score match returns immediately so nothing downstream can un-discard it. An
+  occupant-driven update keeps the coordinates it was QUERIED with, never the occupant's stored
+  `name:` - adopting that would resolve to a different file on a case-sensitive filesystem.
+  A THIRD check follows, **discard-only by construction**: an in-memory scan for a non-`distilled`
+  record whose sanitized `name:` claims the write name in the same scope, wherever its own file
+  happens to be. The occupant check inspects ONE file and so cannot see a human fact stored as
+  `name: coffee-preference` inside `notes-a.md`; accepting that overwrites nothing but leaves TWO
+  facts under one name, both in `/memory list` and both in the standing index. The scan can only
+  VETO - never a write, never an `update`, never a coordinate change - so the coordinates still come
+  solely from `Resolve-GenAIMemoryFilePath`, and it skips `distilled` records unconditionally (the
+  skip's PRESENCE is what matters, not its position among the two independent filters) so it can
+  never veto a legitimate update. `/remember`'s guard 2 keeps exactly this check, so distillation
+  must too - but the two are not a strict-superset relationship. Distillation is **stronger** on the
+  shared human-fact check (sanitized, case-insensitive name matching, catching `Coffee Preference` vs
+  `coffee-preference` where `/remember`'s raw stored-name comparison would not; plus an unconditional
+  discard rather than only when the body differs) and deliberately **weaker** for a `distilled`
+  claimant living in another file, since that same unconditional skip also lets a non-occupant/
+  non-target distilled claimant through unchallenged - a known non-governance residual (no `human`
+  fact can reach it, since a human claimant vetoes even a distilled-occupant update). So the accurate
+  claim is that distillation's human-fact protection is stronger, not that its guards are a superset.
+  A match on a `human` fact, or one with no `Source`, always resolves to `discard`. An `update`
+  carries the TARGET's Name/Type/Scope, never the candidate's - taking the candidate's forked a
+  second file and left the target intact, and a candidate `type` resolving to the other scope forked
+  one file per scope) +
+  `Invoke-GenAIMemoryDistill` (one fast-model call through `Invoke-GenAIBuildCall`, per-item `y/N`
+  with NO bulk accept, writes `Source = 'distilled'` unconditionally, audits `accepted`/`declined`/
+  `discarded`/`error` **against the resolved coordinates** so the log describes the file actually
+  written. `discarded` is its OWN literal, never a reuse of `declined`: "the machine refused on the
+  human's behalf" must stay distinguishable from "the human said no", and without it an empty run and
+  an all-human-duplicates run were indistinguishable, leaving the never-touch-a-human-fact invariant
+  unauditable. Both discard routes (score match, write-path collision) are logged with a `detail`
+  naming the duplicated fact and the route; candidates the PARSER dropped are NOT (they never reached
+  a disposition). A candidate `Body` is never logged, for `discarded` exactly as for `declined` -
+  never throws thanks to an outer try/catch backstop around the whole
+  function, which also warns visibly and re-runs `Import-GenAIMemoryStore` when a write landed
+  before the failure) + `Invoke-GenAIDistillOffer` (the single gate shared by both automatic
+  triggers - pre-`/compact` and session close; honours `POWERGENAI_NO_DISTILL`; never throws so exit
+  is never blocked, and bounds the model call at 60s via the opt-in `-TimeoutSec` threaded through
+  `Invoke-GenAIBuildCall`/`Invoke-GenAIRestCall` - which default to 0 = unbounded, so no other
+  caller's behaviour changed. http only; the claude CLI shell-out has no timeout to give).
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing; opt-in vim keybindings (`/vimode`, `$POWERGENAI_VIMODE`) add
@@ -209,6 +285,12 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   lists/shows/searches/removes/promotes them, surfacing `source` so distilled facts stay visibly
   distinct. Data lives under the app-data root (`Memory\global\`, `Memory\workspaces\<safe>\`), not
   in the repo. Spec: `docs/superpowers/specs/2026-07-25-memory-store-design.md`.
+- Distillation: `/memory distill` (Set-GenAIMemory) proposes memories from the conversation, gated
+  per item and audited. Also offered BEFORE `/compact` replaces the history (compaction summarizes
+  detail away, so distilling afterward would read a lossy transcript) and at the `^(exit|quit)$`
+  branch of the TUI loop. This is an AI call, but adds NO execution capability - nothing generated is
+  ever run, only written to a memory file after a human `y`. Ships enabled on IL5 by maintainer
+  decision. Spec: `docs/superpowers/specs/2026-07-26-memory-distill-design.md`.
 - Recall: `/recall [name|clear]` (Invoke-GenAIRecall) force-injects one fact into the next turn
   regardless of score, one-shot like `/attach` (`clear` empties the queue; bare lists it). It is what
   makes the scorer's lexical imprecision acceptable. The per-turn scorer reads the **typed** message

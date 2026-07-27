@@ -215,7 +215,10 @@
                             $cmdName = $parts[0].Replace('/', '').Replace('?', 'help').ToLower()
                             $cmdArgs = if ($parts.Length -gt 1) { $parts[1] } else { '' }
 
-                            if ($cmdName -match '^(exit|quit)$') { return $true }
+                            if ($cmdName -match '^(exit|quit)$') {
+                                Invoke-GenAIDistillOffer -Trigger 'close' | Out-Null
+                                return $true
+                            }
 
                             if ($cmdName -eq 'help') {
                                 Add-GenAITuiLine -State $state -Text 'Commands (Tab completes):' -Color 'notice-warn'

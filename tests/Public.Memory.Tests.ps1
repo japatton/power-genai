@@ -160,6 +160,15 @@ Describe 'Set-GenAIMemory (/memory)' {
             ($out -join "`n") | Should -Match 'No memory'
         }
     }
+    It 'routes the distill subcommand to the distiller' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            Mock Invoke-GenAIMemoryDistill { 1 }
+            Set-GenAIMemory -CommandInput 'distill' -Root $R
+            Should -Invoke Invoke-GenAIMemoryDistill -ParameterFilter { $Trigger -eq 'distill' } -Times 1
+        }
+    }
 }
 
 Describe 'memory index follows the active session' {

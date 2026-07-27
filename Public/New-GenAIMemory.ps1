@@ -30,6 +30,18 @@ function New-GenAIMemory {
         derived name already exists IN THE TARGET SCOPE with a DIFFERENT body, the write is refused
         with the existing memory's path and concrete next steps. Re-saving the same text under the
         same name still updates in place - that is an intentional refresh, not a collision.
+
+        Guard 2 asks TWO questions, and refuses if either says "occupied". The file this write lands
+        on is resolved through Get-GenAIMemoryOccupant - the same Resolve-GenAIMemoryFilePath call
+        Save-GenAIMemory makes - because the write path is NOT a pure function of the name:
+        Resolve-GenAISafeNamePath falls back to the pre-Unicode ASCII spelling when only that file
+        exists, so a fact named with an accent can resolve onto 'caf-notes.md'. Comparing the derived
+        name against each record's STORED name (the original guard) could not see that fallback, and
+        silently replaced a hand-written fact with no refusal and no recovery - the memory dir has no
+        git yet. The stored-name comparison is KEPT alongside it, because it also catches a
+        hand-edited file whose frontmatter 'name:' matches this one while its slug does not - two
+        facts would then list under one name. A refusal costs one retry, so the union of two
+        conservative checks is the right trade here.
     .PARAMETER CommandInput
         The raw text after /remember, including any --flags.
     .PARAMETER Root
@@ -112,15 +124,30 @@ function New-GenAIMemory {
     # memory dir to recover from). Refuse rather than disambiguate: an auto-suffixed
     # '<name>-2' would quietly grow a set of near-identical index entries the user never chose,
     # each one riding into every prompt. A refusal costs one retry and loses nothing.
-    $existing = @(Get-GenAIMemoryList -WorkingDir $wd -Root $Root |
+    #
+    # The FILE this write opens, read through the same resolution Save-GenAIMemory uses. This is the
+    # authoritative answer to "is something already there?"; the stored-name scan below cannot see the
+    # legacy-name fallback (see Guard 2 in .DESCRIPTION).
+    $occupant = Get-GenAIMemoryOccupant -Name $name -Scope $scope -WorkingDir $wd -Root $Root
+    $stored = @(Get-GenAIMemoryList -WorkingDir $wd -Root $Root |
         Where-Object { [string]$_.Name -eq $name -and [string]$_.Scope -eq $scope })
-    if ($existing.Count -gt 0 -and ([string]$existing[0].Body).Trim() -ne $text) {
+
+    # Refuse if EITHER check finds a different fact. The occupant is reported in preference to the
+    # stored-name match, since it is the file that would actually have been destroyed.
+    $conflict =
+        if ($null -ne $occupant -and ([string]$occupant.Body).Trim() -ne $text) { $occupant }
+        elseif ($stored.Count -gt 0 -and ([string]$stored[0].Body).Trim() -ne $text) { $stored[0] }
+        else { $null }
+    if ($null -ne $conflict) {
         Write-Host "`n• Refusing to overwrite '$name' ($scope scope) - a different fact already has that name." -ForegroundColor Yellow
-        Write-Host ("  existing: " + [string]$existing[0].Body) -ForegroundColor DarkGray
-        Write-Host ("  file:     " + [string]$existing[0].Path) -ForegroundColor DarkGray
+        Write-Host ("  existing: " + [string]$conflict.Body) -ForegroundColor DarkGray
+        Write-Host ("  file:     " + [string]$conflict.Path) -ForegroundColor DarkGray
         Write-Host "  The name comes from the first 6 words, so reword the opening to differ, edit that file directly, or /memory rm $name first.`n" -ForegroundColor DarkGray
         return
     }
+    # The fact being refreshed in place, if any - again the occupant first, since that is the record
+    # whose Created stamp this write inherits.
+    $existing = if ($null -ne $occupant) { $occupant } elseif ($stored.Count -gt 0) { $stored[0] } else { $null }
 
     $memory = @{
         Name = $name; Description = $desc; Type = $type
@@ -129,8 +156,8 @@ function New-GenAIMemory {
     }
     # Re-saving the SAME text under the same name is an intentional refresh: keep the original
     # Created stamp so an update does not masquerade as a brand-new memory.
-    if ($existing.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$existing[0].Created)) {
-        $memory.Created = [string]$existing[0].Created
+    if ($null -ne $existing -and -not [string]::IsNullOrWhiteSpace([string]$existing.Created)) {
+        $memory.Created = [string]$existing.Created
     }
     $path = Save-GenAIMemory -Memory $memory -Scope $scope -WorkingDir $wd -Root $Root
     Import-GenAIMemoryStore -WorkingDir $wd -Root $Root   # invalidate the per-turn cache

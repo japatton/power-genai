@@ -61,4 +61,31 @@ Describe 'Invoke-GenAIRestCall' {
             } finally { $env:GEMINI_API_KEY = $null }
         }
     }
+
+    # -- Opt-in timeout: the shared default must stay unbounded for every existing caller. --
+
+    It 'omits TimeoutSec entirely when no caller asks for one' {
+        InModuleScope PowerGenAI {
+            $env:GENAI_API_KEY = 'test-key'
+            Mock Invoke-RestMethod { @{ ok = $true } }
+            Invoke-GenAIRestCall -Endpoint 'chat/completions' -Method 'Post' -Body @{ model = 'm' }
+            # $null -eq $TimeoutSec, NOT $PSBoundParameters.ContainsKey('TimeoutSec'): Pester does
+            # not populate $PSBoundParameters inside a -ParameterFilter, so the ContainsKey form is
+            # always $true and asserts nothing (it passed even with the implementation mutated to
+            # always splat). An unbound mock parameter is $null, so this form fails under that
+            # mutation - which is the whole point of this guard, since a regression here would send
+            # -TimeoutSec 0 on every /buildfeature, /apply, /compact and /task call.
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+                $null -eq $TimeoutSec
+            }
+        }
+    }
+    It 'forwards an explicit TimeoutSec to Invoke-RestMethod' {
+        InModuleScope PowerGenAI {
+            $env:GENAI_API_KEY = 'test-key'
+            Mock Invoke-RestMethod { @{ ok = $true } }
+            Invoke-GenAIRestCall -Endpoint 'chat/completions' -Method 'Post' -Body @{ model = 'm' } -TimeoutSec 42
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $TimeoutSec -eq 42 }
+        }
+    }
 }
