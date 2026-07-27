@@ -37,7 +37,10 @@ Describe 'Test-GenAIFeatureBody' {
             $f = [string]([char]96) * 3
             $ai = "COMMAND: greet`nDESCRIPTION: d`n`n${f}powershell`nInvoke-GenAIRestCall -Endpoint 'x' -Bogus 1`n${f}"
             $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'd'
-            ($r.Issues -join ' ') | Should -Match 'no -Bogus parameter'
+            # An ALLOWLIST, not the function's real signature: -TimeoutSec exists on
+            # Invoke-GenAIRestCall but is reserved for the internal distillation path, so the message
+            # says "may not be called with" rather than "has no".
+            ($r.Issues -join ' ') | Should -Match 'may not be called with -Bogus'
         }
     }
 

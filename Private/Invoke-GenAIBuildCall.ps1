@@ -22,6 +22,11 @@ function Invoke-GenAIBuildCall {
         http only.
     .PARAMETER MaxTokens
         http only.
+    .PARAMETER TimeoutSec
+        http only; opt-in wall-clock bound forwarded to Invoke-GenAIRestCall. 0 (the default) leaves
+        the call unbounded exactly as before, so /buildfeature, /apply, /compact and /task are
+        unaffected. The claude CLI path cannot honour it - the shell-out has no timeout to give - so
+        it is ignored there, like Temperature and MaxTokens.
     .EXAMPLE
         $text = Invoke-GenAIBuildCall -Messages $msgs -Model (Get-GenAIDefaultModel) -Temperature 0.2 -MaxTokens 4000
     .NOTES
@@ -32,7 +37,8 @@ function Invoke-GenAIBuildCall {
         [Parameter(Mandatory = $true)]$Messages,
         [string]$Model,
         [double]$Temperature = 0.2,
-        [int]$MaxTokens = 4000
+        [int]$MaxTokens = 4000,
+        [int]$TimeoutSec = 0
     )
 
     if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
@@ -73,6 +79,6 @@ function Invoke-GenAIBuildCall {
     }
 
     $body = @{ model = $Model; messages = $Messages; temperature = $Temperature; max_tokens = $MaxTokens }
-    $response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body $body
+    $response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body $body -TimeoutSec $TimeoutSec
     return [string]$response.choices[0].message.content
 }

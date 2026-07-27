@@ -61,4 +61,25 @@ Describe 'Invoke-GenAIRestCall' {
             } finally { $env:GEMINI_API_KEY = $null }
         }
     }
+
+    # -- Opt-in timeout: the shared default must stay unbounded for every existing caller. --
+
+    It 'omits TimeoutSec entirely when no caller asks for one' {
+        InModuleScope PowerGenAI {
+            $env:GENAI_API_KEY = 'test-key'
+            Mock Invoke-RestMethod { @{ ok = $true } }
+            Invoke-GenAIRestCall -Endpoint 'chat/completions' -Method 'Post' -Body @{ model = 'm' }
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+                -not $PSBoundParameters.ContainsKey('TimeoutSec')
+            }
+        }
+    }
+    It 'forwards an explicit TimeoutSec to Invoke-RestMethod' {
+        InModuleScope PowerGenAI {
+            $env:GENAI_API_KEY = 'test-key'
+            Mock Invoke-RestMethod { @{ ok = $true } }
+            Invoke-GenAIRestCall -Endpoint 'chat/completions' -Method 'Post' -Body @{ model = 'm' } -TimeoutSec 42
+            Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $TimeoutSec -eq 42 }
+        }
+    }
 }

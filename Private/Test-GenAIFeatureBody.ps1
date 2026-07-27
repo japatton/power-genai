@@ -194,7 +194,10 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$
                 foreach ($el in $c.CommandElements) {
                     if ($el -is [System.Management.Automation.Language.CommandParameterAst]) {
                         if ($el.ParameterName -notin @('Endpoint', 'Method', 'Body')) {
-                            $issues += ("Invoke-GenAIRestCall has no -" + $el.ParameterName + " parameter. Use only -Endpoint, -Method, -Body (a hashtable).")
+                            # Deliberately an ALLOWLIST, not a reflection of the function's real
+                            # signature: -TimeoutSec exists but is reserved for the internal
+                            # distillation path, so generated features may not reach for it.
+                            $issues += ("Invoke-GenAIRestCall may not be called with -" + $el.ParameterName + " here. Use only -Endpoint, -Method, -Body (a hashtable).")
                         }
                     }
                 }
