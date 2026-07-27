@@ -123,17 +123,34 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   (append-only `Logs\memory-audit.jsonl`; never throws) + `ConvertTo-GenAIDistillPrompt` (last 20
   messages, `Protect-GenAISensitiveText`-redacted, index included for cheap dedupe; deliberately
   never mentions a `source` field) + `ConvertFrom-GenAIDistillResponse` (strict validation, caps at 5,
-  re-derives the name through the safe-name path, and DISCARDS any model-supplied `source`) +
-  `Resolve-GenAIDistillTarget` (scores via B's `Get-GenAIMemoryScore`, threshold 12 - stricter than
-  recall's 6 because a false dedupe match either silently discards a real candidate or overwrites the
-  wrong memory; a match on a `human` fact, or one with no `Source`, resolves to `discard`) +
+  re-derives the name through the safe-name path, DISCARDS any model-supplied `source`, rejects a
+  non-array `candidates` as malformed rather than reporting zero, and drops a name with no
+  `[\p{L}\p{N}]` - `ConvertTo-GenAISessionSafeName` turns `!!!`/`###`/`-` into the literal `session`,
+  so every degenerate candidate would collide on one slug) +
+  `Resolve-GenAIDistillTarget` (**the single write-coordinate resolver** - it returns
+  `Name`/`Type`/`Scope` alongside `Disposition`, and the orchestrator uses them VERBATIM for the
+  prompt, the `Save-GenAIMemory` call, and the audit. Re-deriving any of them at the call site is
+  what let the guard and the write disagree: it scores via B's `Get-GenAIMemoryScore` at threshold
+  12 - stricter than recall's 6 because a false dedupe match either silently discards a real
+  candidate or overwrites the wrong memory - but `Save-GenAIMemory` writes by NAME, so a
+  sub-threshold candidate whose derived name already exists IN THE SAME SCOPE would clobber that
+  file. A second, scope-qualified name-collision check therefore follows the score check, mirroring
+  `New-GenAIMemory`'s guard 2; a collision with `human` -> `discard`, with `distilled` -> `update`.
+  A match on a `human` fact, or one with no `Source`, always resolves to `discard`. An `update`
+  carries the TARGET's Name/Type/Scope, never the candidate's - taking the candidate's forked a
+  second file and left the target intact, and a candidate `type` resolving to the other scope forked
+  one file per scope) +
   `Invoke-GenAIMemoryDistill` (one fast-model call through `Invoke-GenAIBuildCall`, per-item `y/N`
   with NO bulk accept, writes `Source = 'distilled'` unconditionally, audits `accepted`/`declined`/
-  `error` - there is no `discarded` decision, since a human-fact duplicate is dropped before the user
-  is ever asked and so is never logged - never throws thanks to an outer try/catch backstop around
-  the whole function) + `Invoke-GenAIDistillOffer` (the single gate shared by both automatic
+  `error` **against the resolved coordinates** so the log describes the file actually written -
+  there is no `discarded` decision, since a human-fact duplicate is dropped before the user is ever
+  asked and so is never logged - never throws thanks to an outer try/catch backstop around the whole
+  function, which also warns visibly and re-runs `Import-GenAIMemoryStore` when a write landed
+  before the failure) + `Invoke-GenAIDistillOffer` (the single gate shared by both automatic
   triggers - pre-`/compact` and session close; honours `POWERGENAI_NO_DISTILL`; never throws so exit
-  is never blocked).
+  is never blocked, and bounds the model call at 60s via the opt-in `-TimeoutSec` threaded through
+  `Invoke-GenAIBuildCall`/`Invoke-GenAIRestCall` - which default to 0 = unbounded, so no other
+  caller's behaviour changed. http only; the claude CLI shell-out has no timeout to give).
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing; opt-in vim keybindings (`/vimode`, `$POWERGENAI_VIMODE`) add

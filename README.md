@@ -353,14 +353,18 @@ would replace) — and **nothing is written without your `y`**. There is deliber
 Accepted facts are stored with `source: distilled`, so `/memory list` always shows which facts a
 model authored rather than you.
 
-A model can never alter a fact you wrote: a candidate that duplicates one of your `human` facts is
-discarded before you are even asked, and only `distilled` facts can be updated.
+A model can never alter a fact you wrote. A candidate is discarded before you are even asked if it
+duplicates one of your `human` facts — either because it *reads* like that fact, or because its name
+would land on that fact's file in the same scope. Only `distilled` facts can be updated, and an
+accepted update rewrites the matched fact in place rather than adding a near-copy beside it.
 
 You are also offered distillation at two moments where facts would otherwise be lost — **before
 `/compact` summarizes the conversation away** (skipped when there's nothing to compact yet), and
-**when you exit**. Each is a single yes/no question, declining costs one keystroke, and neither can
-delay or block exiting. Set `POWERGENAI_NO_DISTILL` to switch off both automatic offers while keeping
-`/memory distill` working.
+**when you exit**. Each is a single yes/no question, and declining costs one keystroke. The automatic
+offers put a 60-second bound on the model call so a stalled gateway can't hold up a compaction or an
+exit (the `claude` provider shells out and can't be bounded that way); an explicit `/memory distill`
+is unbounded, since you asked for it. Set `POWERGENAI_NO_DISTILL` to switch off both automatic offers
+while keeping `/memory distill` working.
 
 Every decision — accepted, declined, or error — is appended to `Logs\memory-audit.jsonl`.
 
