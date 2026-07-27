@@ -73,4 +73,26 @@ Describe 'Invoke-GenAIDistillOffer' {
             Should -Not -Invoke Read-GenAIPrompt
         }
     }
+
+    # -- Exit is never blocked: a slow gateway must cost a bounded wait, not the session. --
+
+    It 'bounds the model call so a stalled gateway cannot hang an exit' {
+        InModuleScope PowerGenAI {
+            Mock Read-GenAIPrompt { 'y' }
+            Mock Invoke-GenAIMemoryDistill { 0 }
+            Invoke-GenAIDistillOffer -Trigger 'close' | Out-Null
+            Should -Invoke Invoke-GenAIMemoryDistill -ParameterFilter { $TimeoutSec -gt 0 } -Times 1
+        }
+    }
+    It 'carries the bound all the way to the HTTP layer' {
+        InModuleScope PowerGenAI {
+            $env:GENAI_API_KEY = 'test-key'
+            Mock Read-GenAIPrompt { 'y' }
+            Mock Get-GenAIFastModel { 'fast-x' }
+            Mock Invoke-GenAIRestCall { @{ choices = @(@{ message = @{ content = '{"candidates":[]}' } }) } }
+            $script:genAIProvider = $null   # http path, not the claude shell-out
+            Invoke-GenAIDistillOffer -Trigger 'close' -TimeoutSec 7 | Out-Null
+            Should -Invoke Invoke-GenAIRestCall -ParameterFilter { $TimeoutSec -eq 7 } -Times 1
+        }
+    }
 }

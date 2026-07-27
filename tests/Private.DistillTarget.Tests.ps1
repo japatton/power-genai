@@ -122,4 +122,71 @@ Describe 'Resolve-GenAIDistillTarget' {
             { Resolve-GenAIDistillTarget -Candidate $C -Memories $obj } | Should -Not -Throw
         }
     }
+
+    # -- Fix round 2: the resolver now returns the WRITE COORDINATES (Name/Type/Scope), so the guard
+    #    and the write can no longer disagree about which file is at stake. --
+
+    It 'returns the candidate write coordinates for a new fact' {
+        InModuleScope PowerGenAI -Parameters @{ C = $script:cand } {
+            param($C)
+            $r = Resolve-GenAIDistillTarget -Candidate $C -Memories @()
+            $r.Disposition | Should -Be 'new'
+            $r.Name  | Should -Be 'pester-pin'
+            $r.Type  | Should -Be 'project'
+            $r.Scope | Should -Be 'workspace'
+        }
+    }
+    It 'returns the TARGET write coordinates for an update, not the candidate name' {
+        InModuleScope PowerGenAI -Parameters @{ C = $script:cand } {
+            param($C)
+            $dist = @(@{ Name = 'pester-five-required'; Description = 'the suite needs pester five not six'; Triggers = @('pester','bootstrap','discovery'); Body = 'bootstrap installs pester six and discovery breaks badly'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' })
+            $r = Resolve-GenAIDistillTarget -Candidate $C -Memories $dist
+            $r.Disposition | Should -Be 'update'
+            $r.Name  | Should -Be 'pester-five-required'
+            $r.Scope | Should -Be 'workspace'
+        }
+    }
+    It 'returns the TARGET scope for an update even when the candidate type resolves elsewhere' {
+        InModuleScope PowerGenAI {
+            $userCand = @{
+                Name = 'pester-pin'; Description = 'the suite needs pester five not six'
+                Type = 'user'; Body = 'bootstrap installs pester six and discovery breaks badly'
+                Triggers = @('pester', 'bootstrap', 'discovery')
+            }
+            $dist = @(@{ Name = 'pester-pin'; Description = 'the suite needs pester five not six'; Triggers = @('pester','bootstrap','discovery'); Body = 'bootstrap installs pester six and discovery breaks badly'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' })
+            $r = Resolve-GenAIDistillTarget -Candidate $userCand -Memories $dist
+            # The candidate's own type would resolve to global; the target lives in workspace.
+            (Resolve-GenAIMemoryScope -Type 'user') | Should -Be 'global'
+            $r.Disposition | Should -Be 'update'
+            $r.Scope | Should -Be 'workspace'
+            $r.Type  | Should -Be 'project'
+        }
+    }
+    It 'DISCARDS a sub-threshold candidate whose derived name collides with a human fact in the same scope' {
+        InModuleScope PowerGenAI {
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $human = @(@{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'human'; Type = 'project'; Scope = 'workspace' })
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $human
+            $r.Score | Should -BeLessThan 12      # the scorer alone would have said 'new'
+            $r.Disposition | Should -Be 'discard'
+        }
+    }
+    It 'PROMOTES a sub-threshold name collision with a distilled fact to update' {
+        InModuleScope PowerGenAI {
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $dist = @(@{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' })
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $dist
+            $r.Score | Should -BeLessThan 12
+            $r.Disposition | Should -Be 'update'
+            $r.Target.Name | Should -Be 'coffee-preference'
+        }
+    }
+    It 'ignores a same-name fact that lives in a DIFFERENT scope' {
+        InModuleScope PowerGenAI {
+            # A workspace-scoped write cannot clobber a global-scoped file, so this is not a collision.
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $other = @(@{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'human'; Type = 'user'; Scope = 'global' })
+            (Resolve-GenAIDistillTarget -Candidate $c -Memories $other).Disposition | Should -Be 'new'
+        }
+    }
 }

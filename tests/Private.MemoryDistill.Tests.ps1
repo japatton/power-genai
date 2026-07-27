@@ -217,4 +217,146 @@ Describe 'Invoke-GenAIMemoryDistill' {
             Should -Invoke Write-GenAIOutput -ParameterFilter { $Text -match 'UNIQUE-DESCRIPTION-MARKER' }
         }
     }
+
+    # -- Fix round 2, C1: the guard scores, but the write is by NAME. Below the score threshold the
+    #    two disagreed and the write won, destroying a human fact with no prompt and no trace. --
+
+    It 'C1: a low-scoring candidate that derives a human fact name is discarded, never presented' {
+        InModuleScope PowerGenAI {
+            # Deliberately scores 10 against the candidate below - UNDER the threshold of 12 - so the
+            # scorer alone says 'new' and only the name check can save this fact.
+            Save-GenAIMemory -Root $script:dRoot -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'coffee-preference'; Description = 'drinks tea'; Type = 'project'
+                Triggers = @('coffee'); Source = 'human'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'I only drink tea, never anything else'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"coffee preference","description":"likes espresso","type":"project","body":"prefers a double espresso in the morning"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 0
+            Should -Not -Invoke Read-GenAIPrompt
+            $m = @(Get-GenAIMemoryList -Root $script:dRoot -WorkingDir 'C:\w')
+            $m.Count | Should -Be 1
+            $m[0].Source | Should -Be 'human'
+            $m[0].Body   | Should -Be 'I only drink tea, never anything else'
+        }
+    }
+    It 'C1: a low-scoring candidate that derives a distilled fact name becomes a shown update' {
+        InModuleScope PowerGenAI {
+            Save-GenAIMemory -Root $script:dRoot -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'coffee-preference'; Description = 'drinks tea'; Type = 'project'
+                Triggers = @('coffee'); Source = 'distilled'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'OLD-BODY-MARKER I only drink tea'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"coffee preference","description":"likes espresso","type":"project","body":"prefers a double espresso in the morning"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 1
+            Should -Invoke Write-GenAIOutput -ParameterFilter { $Text -match 'replaces:' -and $Text -match 'OLD-BODY-MARKER' }
+            $m = @(Get-GenAIMemoryList -Root $script:dRoot -WorkingDir 'C:\w')
+            $m.Count | Should -Be 1
+            $m[0].Created | Should -Be '2020-01-01T00:00:00'
+            $rec = @(Get-Content -LiteralPath $script:dAudit | ForEach-Object { $_ | ConvertFrom-Json })
+            $rec[0].disposition | Should -Be 'update'
+        }
+    }
+
+    # -- Fix round 2, C2: an accepted update wrote the CANDIDATE's name/scope, not the target's, so
+    #    it duplicated instead of replacing and the audit claimed an update that never happened. --
+
+    It 'C2 name variant: an update writes the target name, leaving exactly one file' {
+        InModuleScope PowerGenAI {
+            Save-GenAIMemory -Root $script:dRoot -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'pester-five-required'; Description = 'the suite needs pester five not six'; Type = 'project'
+                Triggers = @('pester','bootstrap','discovery'); Source = 'distilled'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'bootstrap installs pester six and discovery breaks badly'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-version-constraint","description":"the suite needs pester five not six","type":"project","body":"bootstrap installs pester six and discovery breaks badly, revised","triggers":["pester","bootstrap","discovery"]}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 1
+            $m = @(Get-GenAIMemoryList -Root $script:dRoot -WorkingDir 'C:\w')
+            $m.Count | Should -Be 1
+            $m[0].Name    | Should -Be 'pester-five-required'
+            $m[0].Created | Should -Be '2020-01-01T00:00:00'
+            $m[0].Body    | Should -Match 'revised'
+            $rec = @(Get-Content -LiteralPath $script:dAudit | ForEach-Object { $_ | ConvertFrom-Json })
+            $rec[0].disposition | Should -Be 'update'
+            $rec[0].decision    | Should -Be 'accepted'
+            $rec[0].name        | Should -Be 'pester-five-required'
+        }
+    }
+    It 'C2 type variant: an update writes the target scope, leaving exactly one file' {
+        InModuleScope PowerGenAI {
+            Save-GenAIMemory -Root $script:dRoot -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'pester-5'; Description = 'the suite needs pester five not six'; Type = 'project'
+                Triggers = @('pester','bootstrap','discovery'); Source = 'distilled'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'bootstrap installs pester six and discovery breaks badly'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            # type 'user' resolves to GLOBAL scope - the target lives in workspace scope.
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-5","description":"the suite needs pester five not six","type":"user","body":"bootstrap installs pester six and discovery breaks badly, revised","triggers":["pester","bootstrap","discovery"]}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 1
+            $m = @(Get-GenAIMemoryList -Root $script:dRoot -WorkingDir 'C:\w')
+            $m.Count | Should -Be 1
+            $m[0].Scope   | Should -Be 'workspace'
+            $m[0].Type    | Should -Be 'project'
+            $m[0].Created | Should -Be '2020-01-01T00:00:00'
+            $rec = @(Get-Content -LiteralPath $script:dAudit | ForEach-Object { $_ | ConvertFrom-Json })
+            $rec[0].disposition | Should -Be 'update'
+            $rec[0].scope       | Should -Be 'workspace'
+        }
+    }
+
+    # -- Fix round 2, I3: a confirmed write that fails must not be silent. --
+
+    It 'I3: warns visibly when saving a confirmed memory throws' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"save-fail","description":"d","type":"project","body":"b"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+            Mock Save-GenAIMemory { throw 'disk is full' }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 0
+            Should -Invoke Write-GenAIOutput -ParameterFilter { $Text -match 'disk is full' }
+        }
+    }
+    It 'I3: warns visibly when the outer backstop catches' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"prompt-fail","description":"d","type":"project","body":"b"}]}' }
+            Mock Read-GenAIPrompt { throw 'console is redirected' }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Out-Null
+            Should -Invoke Write-GenAIOutput -ParameterFilter { $Text -match 'console is redirected' }
+        }
+    }
+    It 'I3: reports the model call failure to the user, not just the audit' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { throw 'gateway exploded' }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Out-Null
+            Should -Invoke Write-GenAIOutput -ParameterFilter { $Text -match 'Distillation failed:' -and $Text -match 'gateway exploded' }
+        }
+    }
+
+    # -- Fix round 2, M6: a write that landed before a later failure must still invalidate the cache. --
+
+    It 'M6: refreshes the prompt index when the outer backstop fires after a write landed' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"landed-fact","description":"d","type":"project","body":"first body"},{"name":"second-fact","description":"d","type":"project","body":"second body"}]}' }
+            $script:m6PromptCount = 0
+            Mock Read-GenAIPrompt {
+                $script:m6PromptCount++
+                if ($script:m6PromptCount -eq 1) { return 'y' }
+                throw 'console vanished mid-review'
+            }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 1
+            $script:GenAIMemoryIndex | Should -Match 'landed-fact'
+        }
+    }
 }
