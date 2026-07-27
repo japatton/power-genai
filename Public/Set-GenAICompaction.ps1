@@ -28,6 +28,11 @@
         return
     }
 
+    # Distil BEFORE compaction replaces the history: compaction's job is to summarize detail away, so
+    # extracting afterward would draw on an already-lossy transcript. Placed after the "nothing to
+    # compact yet" bail-out on purpose - there is nothing worth offering to distil on a no-op /compact.
+    Invoke-GenAIDistillOffer -Trigger 'compact' | Out-Null
+
     $toSummarize = $hist[0..($hist.Count - $keepRecent - 1)]
     $focus = ([string]$CommandInput).Trim()
     $messages = Get-GenAICompactionMessages -History $toSummarize -Focus $focus
