@@ -117,9 +117,22 @@ function Invoke-GenAIMemoryDistill {
         #    before the user ever sees them. Name/Type/Scope come from the resolver and are used
         #    verbatim below for the prompt, the write and the audit - re-deriving any of them here is
         #    what let the guard and the write disagree.
+        #
+        #    Two passes, because the pure resolver cannot see the filesystem and the write path is not
+        #    a pure function of the name (Resolve-GenAISafeNamePath's legacy-ASCII fallback depends on
+        #    what is on disk). Pass 1 asks for the write coordinates; this function - where IO already
+        #    lives - then reads whoever occupies the file those coordinates resolve to, through the
+        #    SAME Resolve-GenAIMemoryFilePath call Save-GenAIMemory makes; pass 2 rules on that
+        #    occupant as data. That is what makes the file the guard inspected provably the file the
+        #    write lands on. Pass 2 is skipped when the path is vacant: with -CollisionTarget $null it
+        #    is by definition identical to pass 1, and the resolver rescans the whole store.
         $offers = [System.Collections.Generic.List[object]]::new()
         foreach ($c in @($parsed.Candidates)) {
             $r = Resolve-GenAIDistillTarget -Candidate $c -Memories @($script:GenAIMemory)
+            $occupant = Get-GenAIMemoryOccupant -Name ([string]$r.Name) -Scope ([string]$r.Scope) -WorkingDir $wd -Root $Root
+            if ($null -ne $occupant) {
+                $r = Resolve-GenAIDistillTarget -Candidate $c -Memories @($script:GenAIMemory) -CollisionTarget $occupant
+            }
             if ([string]$r.Disposition -eq 'discard') { continue }
             $offers.Add([pscustomobject]@{
                 Candidate   = $c

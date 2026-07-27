@@ -269,6 +269,71 @@ Describe 'New-GenAIMemory (/remember)' {
             $m.Name | Should -Not -Match ([string][char]0x131) -Because 'must never contain the Turkish dotless i'
         }
     }
+    # -- Fix round 4: guard 2 compared the derived name against each record's STORED name, while
+    #    Save-GenAIMemory resolves the file through Resolve-GenAISafeNamePath's legacy-ascii fallback.
+    #    A pre-Unicode file is reachable only through that fallback, so the guard saw no collision and
+    #    the write silently replaced somebody's hand-written fact. --
+
+    It 'R4: refuses to overwrite a fact reachable only through the legacy ascii fallback' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAISessionWorkingDir = 'C:\w'
+
+            # 'cafe-notes' with an accent sanitized to 'caf-notes' before the Unicode change.
+            $dir = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\w' -Root $R
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $file = Join-Path $dir 'caf-notes.md'
+            (ConvertTo-GenAIMemoryFile -Memory @{
+                Name = 'caf-notes'; Description = 'the cafe rules'; Type = 'project'
+                Triggers = @('cafe'); Source = 'human'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'HUMAN-BODY-MARKER the cafe closes at four'
+            }) | Set-Content -LiteralPath $file -Encoding UTF8
+            $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+
+            New-GenAIMemory -CommandInput ('caf' + [char]0xE9 + ' notes') -Root $R
+
+            ($out -join "`n") | Should -Match 'Refusing to overwrite'
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) | Should -Be $before
+            @(Get-ChildItem -LiteralPath $dir -Filter '*.md').Count | Should -Be 1
+        }
+    }
+    It 'R4: a non-ascii fact still round-trips when no legacy file exists' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Mock Write-Host { }
+            $script:genAISessionWorkingDir = 'C:\w'
+            $fact = 'caf' + [char]0xE9 + ' notes matter here'
+            New-GenAIMemory -CommandInput $fact -Root $R
+            $l = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w')
+            $l.Count   | Should -Be 1
+            $l[0].Body | Should -Be $fact
+            $l[0].Name | Should -Be ('caf' + [char]0xE9 + '-notes-matter-here')
+            [IO.Path]::GetFileName([string]$l[0].Path) | Should -Be ('caf' + [char]0xE9 + '-notes-matter-here.md')
+        }
+    }
+    It 'R4: refuses when the target file exists but cannot be parsed' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            # An unreadable occupant must not be silently overwritten just because the store listing
+            # skips it - "I cannot tell what is in this file" is treated as human-authored.
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            $script:genAISessionWorkingDir = 'C:\w'
+            $dir = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\w' -Root $R
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $file = Join-Path $dir 'garbled-fact-file.md'
+            Set-Content -LiteralPath $file -Value 'no frontmatter here at all' -Encoding UTF8
+            $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+
+            New-GenAIMemory -CommandInput 'garbled fact file' -Root $R
+
+            ($out -join "`n") | Should -Match 'Refusing to overwrite'
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) | Should -Be $before
+        }
+    }
     It 'auto-derives triggers when writing a fact' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)

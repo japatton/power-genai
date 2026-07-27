@@ -87,6 +87,17 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `ConvertFrom-GenAIMemoryFile`/`ConvertTo-GenAIMemoryFile` (frontmatter+body parse/render, validated
   `type` and `source`; scalar frontmatter fields are newline-flattened so a value can't forge a
   sibling key) + `Save-GenAIMemory`/`Import-GenAIMemory`/`Get-GenAIMemoryList` (store IO) +
+  `Resolve-GenAIMemoryFilePath` (**the** one place a memory's `(name, scope)` becomes a file path -
+  `Get-GenAIMemoryPath` + `Resolve-GenAISafeNamePath -Suffix '.md'`) + `Get-GenAIMemoryOccupant`
+  (reads the fact already sitting at that path; `$null` when vacant, and a synthetic
+  `Source = 'human'`/`Unreadable` record when the file is there but won't parse - `Get-GenAIMemoryList`
+  skips malformed files, so without that an unreadable file would look vacant and be overwritten).
+  **Every** write AND every guard that decides whether a write is allowed resolves through
+  `Resolve-GenAIMemoryFilePath`, so the file a guard inspected is provably the file the write lands
+  on. A guard that instead compares names in memory CANNOT be correct here: the write path is not a
+  pure function of the name (`Resolve-GenAISafeNamePath`'s legacy-ASCII fallback is
+  filesystem-dependent, so an accented name can resolve onto `caf-notes.md`), and three separate
+  defects came from a guard reasoning in one namespace while the write reasoned in another +
   `Format-GenAIMemoryIndex` (the 8000-char capped index) +
   `Import-GenAIMemoryStore` (parses once into `$script:GenAIMemory`/`$script:GenAIMemoryIndex` at
   module load). **Every** cache-invalidation point must re-run it: each write path, `/reload`
@@ -95,7 +106,10 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   The index is the SECOND part of
   `Get-GenAISystemPrompt` (project context -> memory -> recall -> role). Every memory carries
   `source: human|distilled`; `/remember` only ever writes `human`, and refuses to overwrite a
-  different fact that shares its derived six-word name.
+  different fact that shares its derived six-word name - guard 2 refuses if EITHER the occupant of
+  its resolved write path or a stored `name:` in the target scope holds different text (the union of
+  two conservative checks; the stored-name scan alone missed the legacy-fallback file, the occupant
+  alone would miss a hand-edited `name:` whose slug differs, and a refusal only costs one retry).
   Recall (Sub-project B): `Get-GenAIMemoryTokenSet` (the SHARED tokenizer - used for both turn text
   and `/remember`'s derived triggers, so a derived trigger is always matchable) + `Get-GenAIMemoryTriggerWord`
   + `Get-GenAIMemoryScore` (fieldWeight triggers 3 / name+description 2 / body 1, times sourceWeight
@@ -132,10 +146,18 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   prompt, the `Save-GenAIMemory` call, and the audit. Re-deriving any of them at the call site is
   what let the guard and the write disagree: it scores via B's `Get-GenAIMemoryScore` at threshold
   12 - stricter than recall's 6 because a false dedupe match either silently discards a real
-  candidate or overwrites the wrong memory - but `Save-GenAIMemory` writes by NAME, so a
-  sub-threshold candidate whose derived name already exists IN THE SAME SCOPE would clobber that
-  file. A second, scope-qualified name-collision check therefore follows the score check, mirroring
-  `New-GenAIMemory`'s guard 2; a collision with `human` -> `discard`, with `distilled` -> `update`.
+  candidate or overwrites the wrong memory - but `Save-GenAIMemory` writes by NAME, so whatever
+  already OCCUPIES the resolved write path gets clobbered whatever the scorer concluded. A second,
+  scope-qualified check therefore follows the score check, mirroring `New-GenAIMemory`'s guard 2:
+  occupied by `human` -> `discard`, by `distilled` -> `update`. That occupant arrives as the
+  `-CollisionTarget` **data** parameter so this stays PURE - the orchestrator resolves the file
+  (`Resolve-GenAIMemoryFilePath`) and reads it (`Get-GenAIMemoryOccupant`) in **two passes**: pass 1
+  yields the write coordinates, then the occupant of those coordinates is fed to pass 2. Comparing
+  names in memory - stored or sanitized - cannot substitute, because it cannot see the legacy-name
+  fallback. The gate is ONE-WAY (`new`->`update`/`discard`, `update`->`discard`, never back into a
+  write), and a `human` score match returns immediately so nothing downstream can un-discard it. An
+  occupant-driven update keeps the coordinates it was QUERIED with, never the occupant's stored
+  `name:` - adopting that would resolve to a different file on a case-sensitive filesystem.
   A match on a `human` fact, or one with no `Source`, always resolves to `discard`. An `update`
   carries the TARGET's Name/Type/Scope, never the candidate's - taking the candidate's forked a
   second file and left the target intact, and a candidate `type` resolving to the other scope forked

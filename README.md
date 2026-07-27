@@ -354,9 +354,11 @@ Accepted facts are stored with `source: distilled`, so `/memory list` always sho
 model authored rather than you.
 
 A model can never alter a fact you wrote. A candidate is discarded before you are even asked if it
-duplicates one of your `human` facts — either because it *reads* like that fact, or because its name
-would land on that fact's file in the same scope. Only `distilled` facts can be updated, and an
-accepted update rewrites the matched fact in place rather than adding a near-copy beside it.
+duplicates one of your `human` facts — either because it *reads* like that fact, or because the file
+it would be written to already holds one. That second check reads the actual file the write would
+open, so it cannot be fooled by a name that spells itself differently from its file. Only `distilled`
+facts can be updated, and an accepted update rewrites the matched fact in place rather than adding a
+near-copy beside it.
 
 You are also offered distillation at two moments where facts would otherwise be lost — **before
 `/compact` summarizes the conversation away** (skipped when there's nothing to compact yet), and

@@ -162,60 +162,94 @@ Describe 'Resolve-GenAIDistillTarget' {
             $r.Type  | Should -Be 'project'
         }
     }
-    It 'DISCARDS a sub-threshold candidate whose derived name collides with a human fact in the same scope' {
-        InModuleScope PowerGenAI {
-            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
-            $human = @(@{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'human'; Type = 'project'; Scope = 'workspace' })
-            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $human
-            $r.Score | Should -BeLessThan 12      # the scorer alone would have said 'new'
-            $r.Disposition | Should -Be 'discard'
-        }
-    }
-    It 'PROMOTES a sub-threshold name collision with a distilled fact to update' {
-        InModuleScope PowerGenAI {
-            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
-            $dist = @(@{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' })
-            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $dist
-            $r.Score | Should -BeLessThan 12
-            $r.Disposition | Should -Be 'update'
-            $r.Target.Name | Should -Be 'coffee-preference'
-        }
-    }
-    # -- Fix round 3 (NB-2): the collision guard reasoned about the STORED name while the write
-    #    resolves a SAFE name, so a hand-edited human fact whose 'name:' is not already its own slug
-    #    slipped through the guard and was overwritten by the write. --
+    # -- Fix round 4: the name-collision guard used to compare sanitized names IN MEMORY, which is a
+    #    different namespace from the one the write resolves in (Resolve-GenAISafeNamePath's legacy
+    #    ascii fallback is filesystem-dependent, so no pure comparison can see it). The occupant of
+    #    the write path is now read by the caller and handed in as -CollisionTarget DATA, so the guard
+    #    rules on the very file the write lands on while staying pure. --
 
-    It 'NB2: DISCARDS a collision with a human fact whose stored name is not its own safe-name' {
+    It 'DISCARDS when the write path is occupied by a human fact' {
         InModuleScope PowerGenAI {
-            # 'Coffee Preference' is what a hand-edited file's frontmatter can say while the file
-            # itself is coffee-preference.md - which is exactly the file this candidate would be
-            # written to, so the two ARE the same fact even though the stored names differ.
-            (ConvertTo-GenAISessionSafeName -Name 'Coffee Preference') | Should -Be 'Coffee-Preference'
             $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
-            $human = @(@{ Name = 'Coffee Preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'human'; Type = 'project'; Scope = 'workspace' })
-            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $human
+            $occupant = @{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'human'; Type = 'project'; Scope = 'workspace' }
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories @($occupant) -CollisionTarget $occupant
             $r.Score | Should -BeLessThan 12      # the scorer alone would have said 'new'
+            $r.Disposition | Should -Be 'discard'
+            $r.Reason | Should -Be 'collision'
+        }
+    }
+    It 'PROMOTES a sub-threshold write-path collision with a distilled fact to update' {
+        InModuleScope PowerGenAI {
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $occupant = @{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' }
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories @($occupant) -CollisionTarget $occupant
+            $r.Score | Should -BeLessThan 12
+            $r.Disposition | Should -Be 'update'
+            $r.Target.Body | Should -Be 'I only drink tea, never anything else'
+        }
+    }
+    It 'keeps the QUERIED coordinates on a write-path collision, whatever the occupant stores as its name' {
+        InModuleScope PowerGenAI {
+            # A hand-edited file's frontmatter 'name:' need not be its own file slug ('Coffee
+            # Preference' living in coffee-preference.md). Taking the occupant's stored name as the
+            # write coordinates would resolve to Coffee-Preference.md - a DIFFERENT file on a
+            # case-sensitive filesystem, i.e. exactly the guard-vs-write drift being closed. The
+            # coordinates must stay the ones whose file was inspected.
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $occupant = @{ Name = 'Coffee Preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' }
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories @() -CollisionTarget $occupant
+            $r.Disposition | Should -Be 'update'
+            $r.Name  | Should -Be 'coffee-preference'
+            $r.Scope | Should -Be 'workspace'
+        }
+    }
+    It 'treats an occupant with no Source as human and discards' {
+        InModuleScope PowerGenAI -Parameters @{ C = $script:cand } {
+            param($C)
+            $occupant = @{ Name = 'pester-pin'; Description = 'unrelated'; Triggers = @(); Body = 'x'; Type = 'project'; Scope = 'workspace' }
+            (Resolve-GenAIDistillTarget -Candidate $C -Memories @() -CollisionTarget $occupant).Disposition | Should -Be 'discard'
+        }
+    }
+    It 'a human SCORE match is never un-discarded by a distilled occupant' {
+        InModuleScope PowerGenAI -Parameters @{ C = $script:cand } {
+            param($C)
+            # Governance is one-way: the occupant gate may tighten a disposition, never loosen one.
+            $human = @{ Name = 'pester-pin'; Description = 'the suite needs pester five not six'; Triggers = @('pester','bootstrap','discovery'); Body = 'bootstrap installs pester six and discovery breaks badly'; Source = 'human'; Type = 'project'; Scope = 'workspace' }
+            $occupant = @{ Name = 'pester-pin'; Description = 'unrelated'; Triggers = @(); Body = 'y'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' }
+            $r = Resolve-GenAIDistillTarget -Candidate $C -Memories @($human) -CollisionTarget $occupant
+            $r.Disposition | Should -Be 'discard'
+            $r.Reason | Should -Be 'score'
+        }
+    }
+    It 'a human occupant OVERRIDES a distilled score match, so the update never lands on a human file' {
+        InModuleScope PowerGenAI -Parameters @{ C = $script:cand } {
+            param($C)
+            $dist = @{ Name = 'pester-pin'; Description = 'the suite needs pester five not six'; Triggers = @('pester','bootstrap','discovery'); Body = 'bootstrap installs pester six and discovery breaks badly'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' }
+            $humanOccupant = @{ Name = 'pester-pin'; Description = 'hand written'; Triggers = @(); Body = 'mine'; Source = 'human'; Type = 'project'; Scope = 'workspace' }
+            $r = Resolve-GenAIDistillTarget -Candidate $C -Memories @($dist) -CollisionTarget $humanOccupant
             $r.Disposition | Should -Be 'discard'
         }
     }
-    It 'NB2: still promotes the same slug-mismatched collision to update when the target is distilled' {
-        InModuleScope PowerGenAI {
-            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
-            $dist = @(@{ Name = 'Coffee Preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' })
-            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $dist
-            $r.Score | Should -BeLessThan 12
+    It 'points Target at the occupant on an update, so replaces: shows the body actually being replaced' {
+        InModuleScope PowerGenAI -Parameters @{ C = $script:cand } {
+            param($C)
+            $dist = @{ Name = 'pester-pin'; Description = 'the suite needs pester five not six'; Triggers = @('pester','bootstrap','discovery'); Body = 'SCORED-MATCH-BODY'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' }
+            $occupant = @{ Name = 'pester-pin'; Description = 'd'; Triggers = @(); Body = 'OCCUPANT-BODY'; Source = 'distilled'; Type = 'project'; Scope = 'workspace'; Created = '2020-01-01T00:00:00' }
+            $r = Resolve-GenAIDistillTarget -Candidate $C -Memories @($dist) -CollisionTarget $occupant
             $r.Disposition | Should -Be 'update'
-            # The write coordinates stay the TARGET's stored name, so the write lands on the target's
-            # own file rather than forking a second one beside it.
-            $r.Name | Should -Be 'Coffee Preference'
+            $r.Target.Body | Should -Be 'OCCUPANT-BODY'
         }
     }
-    It 'ignores a same-name fact that lives in a DIFFERENT scope' {
+    It 'is unchanged when no occupant is handed in: a vacant write path stays new' {
         InModuleScope PowerGenAI {
-            # A workspace-scoped write cannot clobber a global-scoped file, so this is not a collision.
+            # The pure resolver has no filesystem access by design, so an in-memory record that
+            # merely shares a sanitized name is NOT a collision - only the occupant of the resolved
+            # write path is, and that is the caller's (Get-GenAIMemoryOccupant's) answer to give.
             $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
             $other = @(@{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'human'; Type = 'user'; Scope = 'global' })
-            (Resolve-GenAIDistillTarget -Candidate $c -Memories $other).Disposition | Should -Be 'new'
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $other -CollisionTarget $null
+            $r.Disposition | Should -Be 'new'
+            $r.Reason | Should -Be 'none'
         }
     }
 }

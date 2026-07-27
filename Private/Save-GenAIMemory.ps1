@@ -3,10 +3,14 @@ function Save-GenAIMemory {
     .SYNOPSIS
         Writes one memory record to the store and returns its file path.
     .DESCRIPTION
-        Resolves the scope dir via Get-GenAIMemoryPath, creates it if needed, and writes
-        <safe-name>.md (Resolve-GenAISafeNamePath over the record's Name). Saving the same
-        name overwrites in place - the name is the memory's identity, which is what makes the
-        distillation update-vs-new check in Sub-project C possible.
+        Resolves the target file through Resolve-GenAIMemoryFilePath, creates its directory if
+        needed, and writes it. Saving the same name overwrites in place - the name is the memory's
+        identity, which is what makes the distillation update-vs-new check in Sub-project C possible.
+
+        The path comes from Resolve-GenAIMemoryFilePath and NOWHERE else. Every guard that decides
+        whether a write is allowed (New-GenAIMemory's guard 2, Get-GenAIMemoryOccupant feeding
+        Resolve-GenAIDistillTarget) resolves through that same function, so the file a guard
+        inspected is provably the file this writes.
     .PARAMETER Memory
         @{ Name; Description; Type; Triggers; Source; Created; Updated; Body }.
     .PARAMETER Scope
@@ -30,13 +34,15 @@ function Save-GenAIMemory {
         [string]$Root
     )
 
-    $dir = Get-GenAIMemoryPath -Scope $Scope -WorkingDir $WorkingDir -Root $Root
-    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-
-    # Legacy-aware on the WRITE side on purpose: the name IS the memory's identity and saving the
-    # same name must overwrite in place. Writing the new spelling while a pre-Unicode ASCII-named
-    # file exists would leave TWO files carrying the same 'name:' - both listed, both in the index.
-    $path = Resolve-GenAISafeNamePath -Root $dir -Name ([string]$Memory.Name) -Suffix '.md'
+    # Legacy-aware on the WRITE side on purpose (inside Resolve-GenAIMemoryFilePath): the name IS the
+    # memory's identity and saving the same name must overwrite in place. Writing the new spelling
+    # while a pre-Unicode ASCII-named file exists would leave TWO files carrying the same 'name:' -
+    # both listed, both in the index. Resolved BEFORE the directory is created so that this is the
+    # very same call a guard makes; creating the dir first would not change the answer (both probes
+    # miss either way), but sharing one call is what makes guard and write provably agree.
+    $path = Resolve-GenAIMemoryFilePath -Name ([string]$Memory.Name) -Scope $Scope -WorkingDir $WorkingDir -Root $Root
+    $dir = Split-Path -Path $path -Parent
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     (ConvertTo-GenAIMemoryFile -Memory $Memory) | Set-Content -LiteralPath $path -Encoding UTF8
     return $path
 }

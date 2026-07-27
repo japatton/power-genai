@@ -304,12 +304,128 @@ Describe 'Invoke-GenAIMemoryDistill' {
             $m[0].Source | Should -Be 'human'
         }
     }
-    # (The distilled sibling of this case - a slug-mismatched collision that must still become a
-    #  SHOWN update - is pinned at the resolver in Private.DistillTarget.Tests.ps1 rather than here.
-    #  End-to-end it would write to the target's safe name 'Coffee-Preference.md' beside the
-    #  hand-made 'coffee-preference.md' on a case-SENSITIVE filesystem, which is the separate
-    #  stored-vs-derived write hole already queued as a follow-up - not something this test should
-    #  assert either way. 'C1: ... becomes a shown update' above covers the end-to-end update path.)
+    It 'NB2: the distilled sibling writes to the inspected file, forking nothing beside it' {
+        InModuleScope PowerGenAI {
+            # The counterpart of the test above, and the case that used to be un-assertable: the
+            # occupant's stored 'name:' is not its own file slug, so taking the TARGET's name as the
+            # write coordinates resolved to 'Coffee-Preference.md' - a second file on a
+            # case-sensitive filesystem. The write now lands on the file the guard inspected.
+            $dir = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\w' -Root $script:dRoot
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $file = Join-Path $dir 'coffee-preference.md'
+            (ConvertTo-GenAIMemoryFile -Memory @{
+                Name = 'Coffee Preference'; Description = 'drinks tea'; Type = 'project'
+                Triggers = @('coffee'); Source = 'distilled'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'OLD-BODY-MARKER I only drink tea'
+            }) | Set-Content -LiteralPath $file -Encoding UTF8
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"coffee preference","description":"likes espresso","type":"project","body":"prefers a double espresso in the morning"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 1
+            Should -Invoke Write-GenAIOutput -ParameterFilter { $Text -match 'replaces:' -and $Text -match 'OLD-BODY-MARKER' }
+            @(Get-ChildItem -LiteralPath $dir -Filter '*.md').Count | Should -Be 1
+            (Import-GenAIMemory -Path $file).Body | Should -Match 'double espresso'
+        }
+    }
+
+    # -- Fix round 4: the guard compared sanitized names in memory while the WRITE resolves through
+    #    Resolve-GenAISafeNamePath's legacy-ascii fallback, which is filesystem-dependent and
+    #    therefore invisible to any pure comparison. Guard and write reasoned about different files. --
+
+    It 'R4: never overwrites a human fact reachable only through the legacy ascii fallback' {
+        InModuleScope PowerGenAI {
+            # 'cafe-notes' with an accent sanitized to 'caf-notes' before the Unicode change, so this
+            # file is what a candidate named 'cafe notes' (accented) STILL resolves to on disk.
+            $dir = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\w' -Root $script:dRoot
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $file = Join-Path $dir 'caf-notes.md'
+            (ConvertTo-GenAIMemoryFile -Memory @{
+                Name = 'caf-notes'; Description = 'the cafe rules'; Type = 'project'
+                Triggers = @('cafe'); Source = 'human'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'HUMAN-BODY-MARKER the cafe closes at four'
+            }) | Set-Content -LiteralPath $file -Encoding UTF8
+            $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+
+            # The accented name is built INSIDE the mock body: a Pester mock scriptblock runs later
+            # and cannot be relied on to see a test-local variable.
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"caf' + [char]0xE9 + ' notes","description":"likes espresso","type":"project","body":"prefers a double espresso in the morning"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            # The write really does resolve onto the human file - that is the whole hole.
+            (Resolve-GenAIMemoryFilePath -Name ('caf' + [char]0xE9 + '-notes') -Scope workspace -WorkingDir 'C:\w' -Root $script:dRoot) |
+                Should -Be $file
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 0
+            Should -Not -Invoke Read-GenAIPrompt
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) | Should -Be $before
+            @(Get-ChildItem -LiteralPath $dir -Filter '*.md').Count | Should -Be 1
+        }
+    }
+    It 'R4: the same legacy-fallback collision with a DISTILLED occupant becomes a shown update' {
+        InModuleScope PowerGenAI {
+            $dir = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\w' -Root $script:dRoot
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $file = Join-Path $dir 'caf-notes.md'
+            (ConvertTo-GenAIMemoryFile -Memory @{
+                Name = 'caf-notes'; Description = 'the cafe rules'; Type = 'project'
+                Triggers = @('cafe'); Source = 'distilled'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'OLD-BODY-MARKER the cafe closes at four'
+            }) | Set-Content -LiteralPath $file -Encoding UTF8
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"caf' + [char]0xE9 + ' notes","description":"likes espresso","type":"project","body":"prefers a double espresso in the morning"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 1
+            # The user is shown what is being replaced - the whole point of promoting to 'update'.
+            Should -Invoke Write-GenAIOutput -ParameterFilter { $Text -match 'replaces:' -and $Text -match 'OLD-BODY-MARKER' }
+            # One file, the one inspected, updated in place with its Created preserved.
+            @(Get-ChildItem -LiteralPath $dir -Filter '*.md').Count | Should -Be 1
+            $m = Import-GenAIMemory -Path $file
+            $m.Body    | Should -Match 'double espresso'
+            $m.Created | Should -Be '2020-01-01T00:00:00'
+            $m.Source  | Should -Be 'distilled'
+        }
+    }
+    It 'R4: the occupant is looked up in the scope the candidate type resolves to' {
+        InModuleScope PowerGenAI {
+            # A 'user'-typed candidate lands in GLOBAL scope, so that is the only scope whose write
+            # path can be occupied. Looking the occupant up in the wrong scope would miss it.
+            (Resolve-GenAIMemoryScope -Type 'user') | Should -Be 'global'
+            Save-GenAIMemory -Root $script:dRoot -Scope global -WorkingDir 'C:\w' -Memory @{
+                Name = 'espresso-habit'; Description = 'drinks tea'; Type = 'user'
+                Triggers = @('tea'); Source = 'human'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'I only drink tea, never anything else'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"espresso habit","description":"likes espresso","type":"user","body":"prefers a double espresso in the morning"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 0
+            Should -Not -Invoke Read-GenAIPrompt
+            $m = @(Get-GenAIMemoryList -Root $script:dRoot -WorkingDir 'C:\w')
+            $m.Count   | Should -Be 1
+            $m[0].Body | Should -Be 'I only drink tea, never anything else'
+        }
+    }
+    It 'R4: a non-ascii candidate still stores fine when no legacy file exists' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"caf' + [char]0xE9 + ' notes","description":"cafe hours","type":"project","body":"the cafe closes at four"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 1
+            $m = @(Get-GenAIMemoryList -Root $script:dRoot -WorkingDir 'C:\w')
+            $m.Count   | Should -Be 1
+            $m[0].Name | Should -Be ('caf' + [char]0xE9 + '-notes')
+            [IO.Path]::GetFileName([string]$m[0].Path) | Should -Be ('caf' + [char]0xE9 + '-notes.md')
+        }
+    }
 
     # -- Fix round 2, C2: an accepted update wrote the CANDIDATE's name/scope, not the target's, so
     #    it duplicated instead of replacing and the audit claimed an update that never happened. --

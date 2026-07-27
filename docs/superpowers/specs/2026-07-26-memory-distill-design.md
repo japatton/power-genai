@@ -84,7 +84,9 @@ per-item and why provenance is enforced in code rather than by convention.
 |---|---|---|
 | `ConvertTo-GenAIDistillPrompt` | pure | recent messages + existing index -> the extraction prompt |
 | `ConvertFrom-GenAIDistillResponse` | pure | model text -> validated candidate records (or an error) |
-| `Resolve-GenAIDistillTarget` | pure | candidate + existing facts -> `new` \| `update` \| `discard` |
+| `Resolve-GenAIDistillTarget` | pure | candidate + existing facts + write-path occupant -> `new` \| `update` \| `discard` |
+| `Resolve-GenAIMemoryFilePath` | IO (probe only) | `(name, scope)` -> the one file path a write lands on |
+| `Get-GenAIMemoryOccupant` | IO | that path -> the fact already there, or `$null` |
 | `Invoke-GenAIMemoryDistill` | orchestrator | model call, per-item confirm, write, audit |
 | `Add-GenAIMemoryAuditRecord` | IO | append one JSONL line; never throws |
 | wiring | — | `/memory distill`, pre-compaction offer in `/compact`, session-close offer |
@@ -122,6 +124,24 @@ threshold is the match target:
 
 Name matching was rejected: a duplicate phrased differently derives a different name and would slip
 through as a new fact, which is precisely the case dedupe exists to catch.
+
+**But the score check cannot be the only check, because the write is by name.** `Save-GenAIMemory`
+overwrites whatever file the candidate's `(name, scope)` resolves to, so a *sub-threshold* candidate —
+one the scorer calls a different fact — still destroys whatever already occupies that file. A second,
+scope-qualified check therefore follows the score check: `Resolve-GenAIMemoryFilePath` resolves the
+file (the same call the write makes), `Get-GenAIMemoryOccupant` reads it, and the occupant is handed
+to `Resolve-GenAIDistillTarget` as **data** so the resolver stays pure. Occupied by a `human` fact ->
+`discard`; by a `distilled` fact -> `update`, so the user sees the `replaces:` line.
+
+Comparing names *in memory* — stored or sanitized — cannot do this job, and two attempts at it both
+failed the same way. The write path is **not a pure function of the name**:
+`Resolve-GenAISafeNamePath` falls back to the pre-Unicode ASCII spelling when only that file exists on
+disk, so a candidate named with an accent resolves onto `caf-notes.md`. That fallback is
+filesystem-dependent and invisible to any in-memory comparison, which is how a guard reporting `new`
+came to sit in front of a write that replaced a `human` fact — the exact failure Decision 2 forbids.
+The rule the implementation now holds to is: **the file the guard inspects is the file the write lands
+on, because one function computes both.** The gate is one-way — it may tighten a disposition, never
+loosen one — and a `human` score match discards before the gate is even consulted.
 
 **The threshold is a named constant starting at 12** — deliberately higher than B's recall threshold
 of 6. The two thresholds answer different questions: recall asks "is this fact worth showing?", where
