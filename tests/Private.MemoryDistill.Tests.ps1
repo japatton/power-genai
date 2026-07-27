@@ -100,4 +100,121 @@ Describe 'Invoke-GenAIMemoryDistill' {
             Test-Path -LiteralPath $script:dAudit | Should -BeFalse
         }
     }
+
+    # -- Fix round 1: the outer-catch backstop, and the six escape paths it closes. --
+
+    It 'returns an int and does not throw when Read-GenAIPrompt throws' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-5","description":"needs 5","type":"project","body":"b"}]}' }
+            Mock Read-GenAIPrompt { throw 'console is redirected' }
+            $script:n = $null
+            { $script:n = Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit } | Should -Not -Throw
+            $script:n | Should -BeOfType [int]
+            $script:n | Should -Be 0
+        }
+    }
+    It 'returns 1, not 0, when Import-GenAIMemoryStore throws after a successful write' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-5","description":"needs 5","type":"project","body":"b"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+            Mock Import-GenAIMemoryStore { throw 'cache reload failed' }
+            $script:n = $null
+            { $script:n = Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit } | Should -Not -Throw
+            $script:n | Should -Be 1
+        }
+    }
+    It 'returns an int and does not throw when Resolve-GenAIDistillTarget throws' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-5","description":"needs 5","type":"project","body":"b"}]}' }
+            Mock Resolve-GenAIDistillTarget { throw 'scoring exploded' }
+            $script:n = $null
+            { $script:n = Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit } | Should -Not -Throw
+            $script:n | Should -Be 0
+        }
+    }
+    It 'returns an int and does not throw when ConvertFrom-GenAIDistillResponse throws' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { 'anything at all' }
+            Mock ConvertFrom-GenAIDistillResponse { throw 'parse exploded' }
+            $script:n = $null
+            { $script:n = Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit } | Should -Not -Throw
+            $script:n | Should -Be 0
+        }
+    }
+    It 'returns an int and does not throw when Get-GenAIFastModel throws' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIFastModel { throw 'model resolution exploded' }
+            $script:n = $null
+            { $script:n = Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit } | Should -Not -Throw
+            $script:n | Should -Be 0
+        }
+    }
+    It 'returns an int and does not throw when Write-GenAIOutput throws' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { '{"candidates":[]}' }
+            Mock Write-GenAIOutput { throw 'render exploded' }
+            $script:n = $null
+            { $script:n = Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit } | Should -Not -Throw
+            $script:n | Should -Be 0
+        }
+    }
+
+    # -- Fix round 1: properties the design section claimed but no test pinned. --
+
+    It 'never logs a candidate body in the audit record' {
+        InModuleScope PowerGenAI {
+            $script:distillPromptCount = 0
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"keep-me","description":"keep description line","type":"project","body":"KEEP-BODY-TEXT-UNIQUE-1"},{"name":"skip-me","description":"skip description line","type":"project","body":"SKIP-BODY-TEXT-UNIQUE-2"}]}' }
+            Mock Read-GenAIPrompt {
+                $script:distillPromptCount++
+                if ($script:distillPromptCount -eq 1) { 'y' } else { 'n' }
+            }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Out-Null
+            $raw = Get-Content -LiteralPath $script:dAudit -Raw
+            $raw | Should -Match 'keep description line'
+            $raw | Should -Not -Match 'KEEP-BODY-TEXT-UNIQUE-1'
+            $raw | Should -Not -Match 'SKIP-BODY-TEXT-UNIQUE-2'
+        }
+    }
+    It 'an accepted update preserves the target Created and refreshes Updated' {
+        InModuleScope PowerGenAI {
+            Save-GenAIMemory -Root $script:dRoot -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'pester-5'; Description = 'the suite needs pester five not six'; Type = 'project'
+                Triggers = @('pester','bootstrap','discovery'); Source = 'distilled'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'bootstrap installs pester six and discovery breaks badly'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-5","description":"the suite needs pester five not six","type":"project","body":"bootstrap installs pester six and discovery breaks badly, revised","triggers":["pester","bootstrap","discovery"]}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Out-Null
+            $m = @(Get-GenAIMemoryList -Root $script:dRoot -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'pester-5' })
+            $m.Count | Should -Be 1
+            $m[0].Created | Should -Be '2020-01-01T00:00:00'
+            $m[0].Updated | Should -Not -Be '2020-01-01T00:00:00'
+        }
+    }
+    It 'shows the existing body under replaces: for an update' {
+        InModuleScope PowerGenAI {
+            Save-GenAIMemory -Root $script:dRoot -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'pester-5'; Description = 'the suite needs pester five not six'; Type = 'project'
+                Triggers = @('pester','bootstrap','discovery'); Source = 'distilled'
+                Created = 'c'; Updated = 'u'
+                Body = 'OLD-BODY-MARKER bootstrap installs pester six and discovery breaks badly'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-5","description":"the suite needs pester five not six","type":"project","body":"NEW-BODY-MARKER bootstrap installs pester six and discovery breaks badly","triggers":["pester","bootstrap","discovery"]}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Out-Null
+            Should -Invoke Write-GenAIOutput -ParameterFilter { $Text -match 'replaces:' -and $Text -match 'OLD-BODY-MARKER' }
+        }
+    }
+    It 'shows the candidate description before the user decides' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"desc-check","description":"UNIQUE-DESCRIPTION-MARKER","type":"project","body":"b"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Out-Null
+            Should -Invoke Write-GenAIOutput -ParameterFilter { $Text -match 'UNIQUE-DESCRIPTION-MARKER' }
+        }
+    }
 }
