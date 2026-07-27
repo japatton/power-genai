@@ -52,7 +52,7 @@ Describe 'Start-GenAIChat session activation' {
             Mock Import-GenAIProjectContext { @{ Context = $null; Loaded = @(); Truncated = $false } }
             Mock Get-GenAITuiMode { 'Full' }
             Mock Invoke-GenAITuiLoop { $true }   # end immediately
-            Start-GenAIChat | Out-Null
+            Start-GenAIChat -PersistHistory:$false | Out-Null
             $script:genAIActiveSession | Should -Not -BeNullOrEmpty
             $script:genAIActiveSession.Name | Should -Be 'default'
         }
@@ -70,7 +70,7 @@ Describe 'Start-GenAIChat session activation' {
             Mock Show-GenAISessionPicker { @{ Action = 'resume'; Name = 'recent' } }
             $p = (Get-Item $TestDrive).FullName
             Save-GenAISession -Session (New-GenAISessionRecord -Name 'recent' -WorkingDir $p -Model 'm' -Now '2026-06-18T10:00:00')
-            Start-GenAIChat | Out-Null
+            Start-GenAIChat -PersistHistory:$false | Out-Null
             $script:genAIActiveSession.Name | Should -Be 'recent'
         }
     }
