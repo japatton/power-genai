@@ -40,6 +40,14 @@ function ConvertFrom-GenAIDistillResponse {
         return $out
     }
     if ($null -eq $obj.candidates) { $out.Error = "Distillation response has no 'candidates' array."; return $out }
+    # Valid JSON is not a valid ENVELOPE. {"candidates":"text"} or {"candidates":{}} would enumerate
+    # as a single non-candidate and yield zero valid items with an EMPTY Error - so the caller would
+    # report "nothing worth remembering" and audit nothing, when in fact the model returned garbage.
+    # The spec's failure table requires malformed -> audited error, so a non-list rejects here.
+    if ($obj.candidates -isnot [System.Collections.IList]) {
+        $out.Error = "Distillation response 'candidates' is not an array."
+        return $out
+    }
 
     $valid = [System.Collections.Generic.List[object]]::new()
     foreach ($c in @($obj.candidates)) {
@@ -50,6 +58,13 @@ function ConvertFrom-GenAIDistillResponse {
         if ([string]::IsNullOrWhiteSpace($body)) { continue }
         $rawName = ([string]$c.name).Trim()
         if ([string]::IsNullOrWhiteSpace($rawName)) { continue }
+        # A name with no letter or digit ('!!!', '###', '...', '-') sanitizes to an empty string and
+        # ConvertTo-GenAISessionSafeName falls back to the literal 'session' - so EVERY degenerate
+        # candidate would land on the same session.md slug, overwriting each other and any real fact
+        # that happens to be named 'session'. Drop it instead. This is the same \p{L}\p{N} guard
+        # New-GenAIMemory applies to human input, deliberately the same alphabet the sanitizer keeps:
+        # a name written in Cyrillic, CJK or accented Latin names itself in its own script and passes.
+        if ($rawName -notmatch '[\p{L}\p{N}]') { continue }
         $name = (ConvertTo-GenAISessionSafeName -Name $rawName).ToLowerInvariant()
         # NOTE: any $c.source is intentionally not read here - see .DESCRIPTION.
         $valid.Add(@{

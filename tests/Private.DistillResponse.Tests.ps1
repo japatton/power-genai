@@ -83,4 +83,34 @@ Describe 'ConvertFrom-GenAIDistillResponse' {
             { ConvertFrom-GenAIDistillResponse -Text '' } | Should -Not -Throw
         }
     }
+
+    # -- Fix round 2, I4: a name with no letter or digit sanitizes to the literal 'session'. --
+
+    It 'I4: drops a candidate whose name has no letter or digit at all' {
+        InModuleScope PowerGenAI {
+            foreach ($n in @('!!!', '###', '...', '-', '   ')) {
+                $t = '{"candidates":[{"name":"' + $n + '","description":"d","type":"user","body":"b"}]}'
+                $r = ConvertFrom-GenAIDistillResponse -Text $t
+                @($r.Candidates).Count | Should -Be 0 -Because "'$n' derives no name"
+            }
+        }
+    }
+    It 'I4: keeps a candidate named in a non-Latin script' {
+        InModuleScope PowerGenAI {
+            $t = '{"candidates":[{"name":"память","description":"d","type":"user","body":"b"}]}'
+            @((ConvertFrom-GenAIDistillResponse -Text $t).Candidates).Count | Should -Be 1
+        }
+    }
+
+    # -- Fix round 2, M5: valid JSON whose 'candidates' is not an array reported success. --
+
+    It 'M5: reports an error when candidates is not an array' {
+        InModuleScope PowerGenAI {
+            foreach ($t in @('{"candidates":"not-an-array"}', '{"candidates":{}}', '{"candidates":42}')) {
+                $r = ConvertFrom-GenAIDistillResponse -Text $t
+                @($r.Candidates).Count | Should -Be 0
+                $r.Error | Should -Not -BeNullOrEmpty -Because "'$t' is malformed, not empty"
+            }
+        }
+    }
 }
