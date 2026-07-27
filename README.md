@@ -107,7 +107,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 | Environment variable | Purpose |
 |---|---|
 | `GENAI_API_KEY` | Gateway key for the default `stark` provider (legacy `GEMINI_API_KEY` still honored) |
-| `GENAI_FAST_MODEL` | Cheap/fast model id used for `/buildfeature`'s advisory critique and `/memory distill` |
+| `GENAI_FAST_MODEL` | Cheap/fast model id for auxiliary AI calls: `/buildfeature`'s critique, `/apply`'s critique (also used by `/task run` and `/task verify`'s auto-fix loop), `/compact`'s summary, and `/memory distill` |
 | `POWERGENAI_PROVIDER` | Startup provider: `stark` (default), `ollama`, `openwebui`, `claude` |
 | `POWERGENAI_OLLAMA_URL` | Ollama base URL (default `http://localhost:11434`) |
 | `POWERGENAI_OPENWEBUI_URL` / `POWERGENAI_OPENWEBUI_KEY` | OpenWebUI base URL + API key (both required for that provider) |
