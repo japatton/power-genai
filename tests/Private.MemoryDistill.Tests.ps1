@@ -479,6 +479,73 @@ Describe 'Invoke-GenAIMemoryDistill' {
         }
     }
 
+    # -- M1: the write-path occupant check inspects ONE file, so it cannot see a human fact whose
+    #    stored 'name:' claims the write name from a DIFFERENTLY NAMED file. Measured before the fix:
+    #    written=1 and the store ended up with two facts named coffee-preference, one human and one
+    #    distilled - both in /memory list and both in the standing prompt index. --
+
+    It 'M1: a human fact claiming the name from another file discards, leaving one file' {
+        InModuleScope PowerGenAI {
+            $dir = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\w' -Root $script:dRoot
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $file = Join-Path $dir 'notes-a.md'
+            (ConvertTo-GenAIMemoryFile -Memory @{
+                Name = 'coffee-preference'; Description = 'drinks tea'; Type = 'project'
+                Triggers = @('tea'); Source = 'human'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'I only drink tea, never anything else'
+            }) | Set-Content -LiteralPath $file -Encoding UTF8
+            $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+
+            # The preconditions that make this the M1 shape rather than one of the other two checks:
+            # the write path is VACANT (so there is no occupant to inspect) and the score is under 12.
+            Get-GenAIMemoryOccupant -Name 'coffee-preference' -Scope workspace -WorkingDir 'C:\w' -Root $script:dRoot |
+                Should -BeNullOrEmpty
+            $probe = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            (Resolve-GenAIDistillTarget -Candidate $probe -Memories @($script:GenAIMemory)).Score |
+                Should -BeLessThan 12
+
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"coffee preference","description":"likes espresso","type":"project","body":"prefers a double espresso in the morning"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 0
+            Should -Not -Invoke Read-GenAIPrompt
+            # Exactly one file, byte-identical, and no second record claiming the same name.
+            @(Get-ChildItem -LiteralPath $dir -Filter '*.md' | ForEach-Object { $_.Name }) | Should -Be @('notes-a.md')
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) | Should -Be $before
+            $m = @(Get-GenAIMemoryList -Root $script:dRoot -WorkingDir 'C:\w')
+            $m.Count | Should -Be 1
+            @($m | Where-Object { $_.Name -eq 'coffee-preference' }).Count | Should -Be 1
+            # Audited as the machine's refusal, naming the check that ruled.
+            $d = @(Get-Content -LiteralPath $script:dAudit | ForEach-Object { $_ | ConvertFrom-Json } |
+                Where-Object { $_.decision -eq 'discarded' })
+            $d.Count | Should -Be 1
+            $d[0].detail | Should -Match 'stored-name'
+        }
+    }
+    It 'M1: a DISTILLED fact claiming the name from another file is still offered as an update' {
+        InModuleScope PowerGenAI {
+            # The no-false-discard counterpart. A distilled claimant is skipped by the scan, so the
+            # score/occupant checks decide - here the score match makes it an update of that fact.
+            Save-GenAIMemory -Root $script:dRoot -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'pester-5'; Description = 'the suite needs pester five not six'; Type = 'project'
+                Triggers = @('pester','bootstrap','discovery'); Source = 'distilled'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'OLD-BODY-MARKER bootstrap installs pester six and discovery breaks badly'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-5","description":"the suite needs pester five not six","type":"project","body":"bootstrap installs pester six and discovery breaks badly, revised","triggers":["pester","bootstrap","discovery"]}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 1
+            Should -Invoke Write-GenAIOutput -ParameterFilter { $Text -match 'replaces:' -and $Text -match 'OLD-BODY-MARKER' }
+            $m = @(Get-GenAIMemoryList -Root $script:dRoot -WorkingDir 'C:\w')
+            $m.Count   | Should -Be 1
+            $m[0].Body | Should -Match 'revised'
+        }
+    }
+
     # -- Spec amendment (2026-07-27): a candidate the machine refuses on the human's behalf is
     #    audited 'discarded'. Without it an empty run and an all-human-duplicates run were
     #    indistinguishable in the log, so the never-touch-a-human-fact invariant - the single most

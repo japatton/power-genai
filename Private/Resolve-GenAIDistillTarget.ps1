@@ -13,10 +13,10 @@ function Resolve-GenAIDistillTarget {
         Returns @{ Disposition; Target; Score; Reason; Name; Type; Scope } where Name/Type/Scope are
         the WRITE COORDINATES - what the caller must pass to Save-GenAIMemory and record in the audit.
         Never re-derive them at the call site; that is exactly the drift this function exists to
-        remove. Reason is 'none' | 'score' | 'collision' - which check ruled, recorded in the audit so
-        a discarded candidate says WHY it was refused.
+        remove. Reason is 'none' | 'score' | 'collision' | 'stored-name' - which check ruled, recorded
+        in the audit so a discarded candidate says WHY it was refused.
 
-        Two checks run, in this order:
+        Three checks run, in this order:
 
         1. SCORE (the spec's mechanism). Scores every existing memory against the candidate's own text
            using Sub-project B's Get-GenAIMemoryScore, and takes the highest scorer above -Threshold.
@@ -60,8 +60,28 @@ function Resolve-GenAIDistillTarget {
 
            A same-name fact in the OTHER scope is not a collision: scopes are separate directories, so
            a workspace write cannot clobber a global file. Get-GenAIMemoryOccupant is scope-qualified
-           for that reason, mirroring /remember's own refusal (New-GenAIMemory guard 2). The
-           less-trusted writer must not have weaker guards than the human-typed one.
+           for that reason, mirroring /remember's own refusal (New-GenAIMemory guard 2).
+
+        3. A HUMAN RECORD ALREADY CLAIMING THIS NAME (-Memories, in-memory), which check 2
+           structurally cannot see. Check 2 inspects the FILE the write opens; it says nothing about a
+           human fact whose frontmatter 'name:' sanitizes to the write name while LIVING IN A
+           DIFFERENTLY NAMED FILE ('name: coffee-preference' inside notes-a.md - the store is
+           documented as hand-editable). Nothing is overwritten there, so it is not a governance
+           breach, but accepting it leaves TWO facts named coffee-preference - one 'human', one
+           'distilled' - both listed by /memory list and both riding into the standing prompt index,
+           where the model sees one name with two meanings.
+
+           DISCARD-ONLY, BY CONSTRUCTION. This check can produce 'discard' and nothing else: never a
+           write, never an 'update', and never a change to the resolved coordinates. That is what keeps
+           it compatible with the one-shared-value rule - the coordinates still come only from the
+           single shared path function, and this check merely vetoes. It skips 'distilled' records
+           before comparing, so it can never veto a legitimate update.
+
+           /remember keeps exactly this check alongside its own occupant check (guard 2's union), for
+           exactly this shape. Distillation therefore keeps it too: the less-trusted writer must not
+           have weaker guards than the human-typed one. Distillation's guards are a strict superset of
+           /remember's - it matches SANITIZED names case-insensitively (broader than /remember's
+           stored-name comparison) and discards unconditionally rather than only when the body differs.
 
         Governance:
           match is source 'human'     -> 'discard'  (a model may never alter a human-authored fact)
@@ -72,8 +92,8 @@ function Resolve-GenAIDistillTarget {
         fact as distilled would let a model overwrite it. Get-GenAIMemoryOccupant applies the same
         default to a file it cannot parse.
 
-        The gate is one-way: it can turn 'new' into 'update' or 'discard', and 'update' into
-        'discard', but nothing can turn a 'discard' back into a write.
+        Every check after the first is one-way: it can turn 'new' into 'update' or 'discard', and
+        'update' into 'discard', but nothing can turn a 'discard' back into a write.
 
         UPDATE COORDINATES ARE THE SCORE TARGET'S, NOT THE CANDIDATE'S. For a score match, Name, Type
         and Scope all come from the matched record. Per the spec an update rewrites only description,
@@ -197,6 +217,28 @@ function Resolve-GenAIDistillTarget {
         $result.Disposition = 'update'
         $result.Target = $CollisionTarget
         if ($result.Reason -eq 'none') { $result.Reason = 'collision' }
+    }
+
+    # 3. A human record already CLAIMING the write name, wherever its own file happens to be. Check 2
+    #    looks at one file and so cannot see this; see .DESCRIPTION check 3 for why two facts under one
+    #    name matters even though nothing is overwritten. DISCARD-ONLY: the sole outcome is a veto, so
+    #    the coordinates above are never rewritten here and no write can originate from this block.
+    if (-not [string]::IsNullOrWhiteSpace([string]$result.Name)) {
+        # Sanitized on BOTH sides, matching check 2's namespace: the stored 'name:' is not necessarily
+        # its own slug, and the slug is what two records would collide on. Case-INsensitive for the
+        # same reason as elsewhere - the store's filesystems (Windows/IL5, macOS) treat
+        # 'Coffee-Preference.md' and 'coffee-preference.md' as one file.
+        $writeSafe = ConvertTo-GenAISessionSafeName -Name ([string]$result.Name)
+        foreach ($m in @($Memories)) {
+            if (-not $m) { continue }
+            $h = & $toHashtable $m
+            # Skipped FIRST so this check can never veto a legitimate update of a distilled fact.
+            if (([string]$h.Source).Trim() -ieq 'distilled') { continue }
+            if ((ConvertTo-GenAISessionSafeName -Name ([string]$h.Name)) -ine $writeSafe) { continue }
+            if ((& $scopeOf $h) -ne $result.Scope) { continue }
+            return @{ Disposition = 'discard'; Target = $m; Score = $score; Reason = 'stored-name'
+                      Name = $result.Name; Type = $result.Type; Scope = $result.Scope }
+        }
     }
 
     return $result

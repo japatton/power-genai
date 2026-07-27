@@ -143,6 +143,20 @@ The rule the implementation now holds to is: **the file the guard inspects is th
 on, because one function computes both.** The gate is one-way — it may tighten a disposition, never
 loosen one — and a `human` score match discards before the gate is even consulted.
 
+**A third check, discard-only, covers what the occupant check structurally cannot see.** The occupant
+check inspects *one file*; it says nothing about a `human` fact whose frontmatter `name:` sanitizes to
+the write name while living in a *differently named file* (`name: coffee-preference` inside
+`notes-a.md` — the store is documented as hand-editable). Accepting such a candidate overwrites
+nothing, so it is not a governance breach, but it leaves **two facts under one name**, one `human` and
+one `distilled`, both in `/memory list` and both in the standing prompt index where the model sees one
+name with two meanings. So an in-memory scan over the records already passed in runs last, and its
+**only** possible outcome is `discard`: never a write, never an `update`, never a change to the
+resolved coordinates. That keeps the one-shared-value rule intact — the coordinates still come only
+from the shared path function — while restoring the check to parity with `/remember`, which keeps
+exactly this scan alongside its own occupant check. **The less-trusted writer must not have weaker
+dedupe than the human-typed one**, which is why the narrowing was fixed rather than declared
+deliberate.
+
 **The threshold is a named constant starting at 12** — deliberately higher than B's recall threshold
 of 6. The two thresholds answer different questions: recall asks "is this fact worth showing?", where
 a false positive costs some prompt tokens, while dedupe asks "is this the same fact?", where a false

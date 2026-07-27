@@ -158,6 +158,17 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   write), and a `human` score match returns immediately so nothing downstream can un-discard it. An
   occupant-driven update keeps the coordinates it was QUERIED with, never the occupant's stored
   `name:` - adopting that would resolve to a different file on a case-sensitive filesystem.
+  A THIRD check follows, **discard-only by construction**: an in-memory scan for a non-`distilled`
+  record whose sanitized `name:` claims the write name in the same scope, wherever its own file
+  happens to be. The occupant check inspects ONE file and so cannot see a human fact stored as
+  `name: coffee-preference` inside `notes-a.md`; accepting that overwrites nothing but leaves TWO
+  facts under one name, both in `/memory list` and both in the standing index. The scan can only
+  VETO - never a write, never an `update`, never a coordinate change - so the coordinates still come
+  solely from `Resolve-GenAIMemoryFilePath`, and it skips `distilled` records BEFORE comparing so it
+  can never veto a legitimate update. `/remember`'s guard 2 keeps exactly this check, so distillation
+  must too: **the less-trusted writer must not have weaker guards than the human-typed one** (its
+  guards are a strict superset - sanitized case-insensitive names, and an unconditional discard rather
+  than only when the body differs).
   A match on a `human` fact, or one with no `Source`, always resolves to `discard`. An `update`
   carries the TARGET's Name/Type/Scope, never the candidate's - taking the candidate's forked a
   second file and left the target intact, and a candidate `type` resolving to the other scope forked

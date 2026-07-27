@@ -30,6 +30,9 @@ Describe 'Resolve-GenAIDistillTarget' {
             $human = @(@{ Name = 'pester-pin'; Description = 'the suite needs pester five not six'; Triggers = @('pester','bootstrap','discovery'); Body = 'bootstrap installs pester six and discovery breaks badly'; Source = 'human' })
             $r = Resolve-GenAIDistillTarget -Candidate $C -Memories $human
             $r.Disposition | Should -Be 'discard'
+            # Reason pins WHICH check ruled: this fixture also trips the check-3 name scan, so without
+            # asserting the reason the test would keep passing if the score branch stopped discarding.
+            $r.Reason | Should -Be 'score'
         }
     }
     It 'returns update when the best match is a distilled fact' {
@@ -98,7 +101,9 @@ Describe 'Resolve-GenAIDistillTarget' {
         InModuleScope PowerGenAI -Parameters @{ C = $script:cand } {
             param($C)
             $noSource = @(@{ Name = 'pester-pin'; Description = 'the suite needs pester five not six'; Triggers = @('pester','bootstrap','discovery'); Body = 'bootstrap installs pester six and discovery breaks badly' })
-            (Resolve-GenAIDistillTarget -Candidate $C -Memories $noSource).Disposition | Should -Be 'discard'
+            $r = Resolve-GenAIDistillTarget -Candidate $C -Memories $noSource
+            $r.Disposition | Should -Be 'discard'
+            $r.Reason | Should -Be 'score'   # the SCORE branch's missing-Source default, not check 3's
         }
     }
     It 'matches Source case-insensitively' {
@@ -238,6 +243,65 @@ Describe 'Resolve-GenAIDistillTarget' {
             $r = Resolve-GenAIDistillTarget -Candidate $C -Memories @($dist) -CollisionTarget $occupant
             $r.Disposition | Should -Be 'update'
             $r.Target.Body | Should -Be 'OCCUPANT-BODY'
+        }
+    }
+    # -- M1: check 2 inspects ONE FILE, so it structurally cannot see a human fact whose stored 'name:'
+    #    sanitizes to the write name while living in a differently named file. Removing the in-memory
+    #    scan narrowed dedupe for the LESS-TRUSTED writer below what /remember keeps for the human one.
+    #    Restored as a DISCARD-ONLY veto (this is the successor to the old NB2 test). --
+
+    It 'M1: DISCARDS when a human record already claims the write name from another file' {
+        InModuleScope PowerGenAI {
+            # 'name: coffee-preference' inside notes-a.md - the store is documented as hand-editable.
+            # The write path (coffee-preference.md) is VACANT, so no occupant exists to hand in and the
+            # score is sub-threshold: only the in-memory scan can catch this.
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $human = @(@{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('tea'); Body = 'I only drink tea, never anything else'; Source = 'human'; Type = 'project'; Scope = 'workspace'; Path = 'notes-a.md' })
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $human -CollisionTarget $null
+            $r.Score | Should -BeLessThan 12      # the scorer alone would have said 'new'
+            $r.Disposition | Should -Be 'discard'
+            $r.Reason | Should -Be 'stored-name'
+        }
+    }
+    It 'M1: catches it when the stored name is not its own slug either' {
+        InModuleScope PowerGenAI {
+            # The exact shape of the removed NB2 test: 'Coffee Preference' sanitizes to
+            # 'Coffee-Preference', which collides with the candidate slug case-insensitively.
+            (ConvertTo-GenAISessionSafeName -Name 'Coffee Preference') | Should -Be 'Coffee-Preference'
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $human = @(@{ Name = 'Coffee Preference'; Description = 'drinks tea'; Triggers = @('tea'); Body = 'I only drink tea, never anything else'; Source = 'human'; Type = 'project'; Scope = 'workspace' })
+            (Resolve-GenAIDistillTarget -Candidate $c -Memories $human -CollisionTarget $null).Disposition | Should -Be 'discard'
+        }
+    }
+    It 'M1: treats a claiming record with no Source as human' {
+        InModuleScope PowerGenAI {
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $noSource = @(@{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('tea'); Body = 'I only drink tea, never anything else'; Type = 'project'; Scope = 'workspace' })
+            (Resolve-GenAIDistillTarget -Candidate $c -Memories $noSource -CollisionTarget $null).Disposition | Should -Be 'discard'
+        }
+    }
+    It 'M1: the scan is DISCARD-ONLY - a distilled record claiming the name still promotes to update' {
+        InModuleScope PowerGenAI {
+            # The scan skips 'distilled' records before comparing, so it can never veto a legitimate
+            # update. Without that ordering this fixture would be discarded instead of offered.
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $occupant = @{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('tea'); Body = 'OCCUPANT-BODY'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' }
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories @($occupant) -CollisionTarget $occupant
+            $r.Disposition | Should -Be 'update'
+            $r.Target.Body | Should -Be 'OCCUPANT-BODY'
+        }
+    }
+    It 'M1: the scan never rewrites the coordinates or invents a write' {
+        InModuleScope PowerGenAI {
+            # Every outcome of the scan is a veto: a claiming record in the OTHER scope leaves the
+            # disposition and the coordinates exactly as the earlier checks left them.
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $otherScope = @(@{ Name = 'coffee-preference'; Description = 'drinks tea'; Triggers = @('tea'); Body = 'b'; Source = 'human'; Type = 'user'; Scope = 'global' })
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $otherScope -CollisionTarget $null
+            $r.Disposition | Should -Be 'new'
+            $r.Name  | Should -Be 'coffee-preference'
+            $r.Type  | Should -Be 'project'
+            $r.Scope | Should -Be 'workspace'
         }
     }
     It 'is unchanged when no occupant is handed in: a vacant write path stays new' {
