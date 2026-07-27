@@ -32,9 +32,19 @@ Describe 'Add-GenAIMemoryAuditRecord' {
             @(Get-Content -LiteralPath $P).Count | Should -Be 1
         }
     }
-    It 'never throws when the path is unwritable' {
+    It 'never throws when Add-Content fails (mock terminating error)' {
+        InModuleScope PowerGenAI -Parameters @{ P = $script:auditPath } {
+            param($P)
+            Mock Add-Content { throw 'simulated disk error' }
+            # This should not throw even though Add-Content throws.
+            { Add-GenAIMemoryAuditRecord -Record @{ decision = 'accepted' } -Path $P } |
+                Should -Not -Throw
+        }
+    }
+    It 'does not abort on filesystem access errors' {
         InModuleScope PowerGenAI {
             # A path whose parent is a FILE cannot be created as a directory.
+            # This exercises the non-terminating error path (Add-Content emits error but doesn't throw).
             $blocker = Join-Path $TestDrive 'blocker.txt'
             Set-Content -LiteralPath $blocker -Value 'x' -Encoding UTF8
             { Add-GenAIMemoryAuditRecord -Record @{ decision = 'accepted' } -Path (Join-Path $blocker 'a.jsonl') } |
