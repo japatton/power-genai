@@ -479,6 +479,114 @@ Describe 'Invoke-GenAIMemoryDistill' {
         }
     }
 
+    # -- Spec amendment (2026-07-27): a candidate the machine refuses on the human's behalf is
+    #    audited 'discarded'. Without it an empty run and an all-human-duplicates run were
+    #    indistinguishable in the log, so the never-touch-a-human-fact invariant - the single most
+    #    governance-relevant event this feature produces - could not be shown to have ever fired.
+    #    Deliberately NOT reused as 'declined': "the machine refused" must stay distinguishable from
+    #    "the human said no". --
+
+    It 'D1: audits a SCORE-route discard as discarded, with the description and never the body' {
+        InModuleScope PowerGenAI {
+            Save-GenAIMemory -Root $script:dRoot -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'pester-5'; Description = 'the suite needs pester five not six'; Type = 'project'
+                Triggers = @('pester','bootstrap','discovery'); Source = 'human'
+                Created = 'c'; Updated = 'u'; Body = 'bootstrap installs pester six and discovery breaks badly'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-5","description":"DISCARD-DESCRIPTION-MARKER","type":"project","body":"DISCARD-BODY-MARKER bootstrap installs pester six and discovery breaks badly","triggers":["pester","bootstrap","discovery"]}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 0
+            Should -Not -Invoke Read-GenAIPrompt
+            $rec = @(Get-Content -LiteralPath $script:dAudit | ForEach-Object { $_ | ConvertFrom-Json })
+            $d = @($rec | Where-Object { $_.decision -eq 'discarded' })
+            $d.Count | Should -Be 1
+            $d[0].description | Should -Be 'DISCARD-DESCRIPTION-MARKER'
+            $d[0].name        | Should -Be 'pester-5'
+            $d[0].type        | Should -Be 'project'
+            $d[0].scope       | Should -Be 'workspace'
+            $d[0].trigger     | Should -Be 'distill'
+            $d[0].disposition | Should -Be 'discard'
+            # The privacy rule that already applies to declines applies here too.
+            (Get-Content -LiteralPath $script:dAudit -Raw) | Should -Not -Match 'DISCARD-BODY-MARKER'
+        }
+    }
+    It 'D1: audits a WRITE-PATH-COLLISION discard as discarded too' {
+        InModuleScope PowerGenAI {
+            # The other discard route: sub-threshold score, but the resolved write path is occupied by
+            # a human fact - here one reachable only through the legacy ascii fallback.
+            $dir = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\w' -Root $script:dRoot
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            (ConvertTo-GenAIMemoryFile -Memory @{
+                Name = 'caf-notes'; Description = 'the cafe rules'; Type = 'project'
+                Triggers = @('cafe'); Source = 'human'
+                Created = 'c'; Updated = 'u'; Body = 'the cafe closes at four'
+            }) | Set-Content -LiteralPath (Join-Path $dir 'caf-notes.md') -Encoding UTF8
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"caf' + [char]0xE9 + ' notes","description":"COLLISION-DESCRIPTION-MARKER","type":"project","body":"COLLISION-BODY-MARKER prefers a double espresso"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'close' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 0
+            $rec = @(Get-Content -LiteralPath $script:dAudit | ForEach-Object { $_ | ConvertFrom-Json })
+            $d = @($rec | Where-Object { $_.decision -eq 'discarded' })
+            $d.Count | Should -Be 1
+            $d[0].description | Should -Be 'COLLISION-DESCRIPTION-MARKER'
+            $d[0].trigger     | Should -Be 'close'
+            (Get-Content -LiteralPath $script:dAudit -Raw) | Should -Not -Match 'COLLISION-BODY-MARKER'
+        }
+    }
+    It 'D1: a decline stays declined and distinct from a discard in the same run' {
+        InModuleScope PowerGenAI {
+            Save-GenAIMemory -Root $script:dRoot -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'pester-5'; Description = 'the suite needs pester five not six'; Type = 'project'
+                Triggers = @('pester','bootstrap','discovery'); Source = 'human'
+                Created = 'c'; Updated = 'u'; Body = 'bootstrap installs pester six and discovery breaks badly'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-5","description":"machine refused this one","type":"project","body":"bootstrap installs pester six and discovery breaks badly","triggers":["pester","bootstrap","discovery"]},{"name":"unrelated-fact","description":"human refused this one","type":"project","body":"forgejo is the canonical git host"}]}' }
+            Mock Read-GenAIPrompt { 'n' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 0
+            # Exactly one prompt: the discarded candidate was never offered.
+            Should -Invoke Read-GenAIPrompt -Times 1 -Exactly
+            $rec = @(Get-Content -LiteralPath $script:dAudit | ForEach-Object { $_ | ConvertFrom-Json })
+            @($rec | Where-Object { $_.decision -eq 'discarded' }).Count | Should -Be 1
+            @($rec | Where-Object { $_.decision -eq 'declined' }).Count  | Should -Be 1
+            (@($rec | Where-Object { $_.decision -eq 'discarded' }))[0].description | Should -Be 'machine refused this one'
+            (@($rec | Where-Object { $_.decision -eq 'declined' }))[0].description  | Should -Be 'human refused this one'
+        }
+    }
+    It 'D1: says WHY it was discarded, naming the fact it duplicates and the route' {
+        InModuleScope PowerGenAI {
+            Save-GenAIMemory -Root $script:dRoot -Scope workspace -WorkingDir 'C:\w' -Memory @{
+                Name = 'pester-5'; Description = 'the suite needs pester five not six'; Type = 'project'
+                Triggers = @('pester','bootstrap','discovery'); Source = 'human'
+                Created = 'c'; Updated = 'u'; Body = 'bootstrap installs pester six and discovery breaks badly'
+            } | Out-Null
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"pester-5","description":"d","type":"project","body":"bootstrap installs pester six and discovery breaks badly","triggers":["pester","bootstrap","discovery"]}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Out-Null
+            $d = @(Get-Content -LiteralPath $script:dAudit | ForEach-Object { $_ | ConvertFrom-Json } |
+                Where-Object { $_.decision -eq 'discarded' })
+            $d[0].detail | Should -Match 'human'
+            $d[0].detail | Should -Match 'score'
+            $d[0].detail | Should -Match 'pester-5'
+        }
+    }
+    It 'D1: a PARSER-rejected candidate is not audited as discarded - it never became a candidate' {
+        InModuleScope PowerGenAI {
+            # Invalid type, empty body, degenerate name: all dropped by ConvertFrom-GenAIDistillResponse
+            # before any disposition exists. Logging these would count parse noise as governance events.
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"bad-type","description":"d","type":"nonsense","body":"b"},{"name":"empty-body","description":"d","type":"project","body":"   "},{"name":"!!!","description":"d","type":"project","body":"b"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 0
+            Should -Not -Invoke Read-GenAIPrompt
+            Test-Path -LiteralPath $script:dAudit | Should -BeFalse
+        }
+    }
+
     # -- Fix round 2, I3: a confirmed write that fails must not be silent. --
 
     It 'I3: warns visibly when saving a confirmed memory throws' {

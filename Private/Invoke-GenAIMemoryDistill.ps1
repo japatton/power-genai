@@ -14,10 +14,14 @@ function Invoke-GenAIMemoryDistill {
         - A candidate that duplicates a source 'human' fact is discarded WITHOUT being shown, so the
           user is never invited to approve a model edit of their own writing.
         - There is no bulk-accept path. Every written memory required its own keystroke.
-        - accepted, declined and error are all audited. The audit record's 'description' is a
-          one-line summary; a candidate's full Body is NEVER written to the audit log - an accepted
-          body already lives in its memory file, and logging a declined one would copy rejected
-          model text into a second location.
+        - accepted, declined, discarded and error are all audited. 'discarded' is its own literal,
+          not a reuse of 'declined', so "the machine refused on the human's behalf" stays
+          distinguishable from "the human said no"; without it an empty run and an
+          all-human-duplicates run looked identical in the log and the never-touch-a-human-fact
+          invariant could not be audited at all. The audit record's 'description' is a one-line
+          summary; a candidate's full Body is NEVER written to the audit log - an accepted body
+          already lives in its memory file, and logging a declined or discarded one would copy
+          rejected model text into a second location.
 
         Nothing here ever throws to the caller. Every external call this function makes - resolving
         the fast model, the model call itself, parsing its reply, scoring candidates against the
@@ -133,7 +137,34 @@ function Invoke-GenAIMemoryDistill {
             if ($null -ne $occupant) {
                 $r = Resolve-GenAIDistillTarget -Candidate $c -Memories @($script:GenAIMemory) -CollisionTarget $occupant
             }
-            if ([string]$r.Disposition -eq 'discard') { continue }
+            if ([string]$r.Disposition -eq 'discard') {
+                # Audited, never silent. This is the never-touch-a-human-fact invariant firing, and it
+                # is the most governance-relevant event distillation can produce - yet with only
+                # accepted/declined/error in the log an empty run and an all-human-duplicates run were
+                # indistinguishable, so the invariant could not be shown to have EVER fired in
+                # production. 'discarded' is deliberately a new literal rather than a reuse of
+                # 'declined': "the machine refused on the human's behalf" must stay distinguishable
+                # from "the human said no", which is the entire point of recording it.
+                #
+                # detail carries the route and the fact it duplicates, so the log answers "which of my
+                # facts did this protect?". The candidate's one-line description is logged and its Body
+                # is NOT - the same privacy rule declines already follow: logging a refused body copies
+                # rejected model text into a second location for no operational benefit.
+                #
+                # Candidates the PARSER rejected are not logged here and must not be: they never
+                # reached a disposition, so they are parse noise, not governance events.
+                # An absent Source is reported as 'human' because that is precisely how the resolver
+                # treated it - the log must say what the decision was actually based on.
+                $tsrc = ([string]$r.Target.Source).Trim()
+                if ([string]::IsNullOrWhiteSpace($tsrc)) { $tsrc = 'human' }
+                $why = "duplicate of source '" + $tsrc + "' fact '" +
+                       ([string]$r.Target.Name) + "' (" + ([string]$r.Reason) + " match)"
+                & $audit 'discarded' @{
+                    Name = [string]$r.Name; Type = [string]$r.Type; Scope = [string]$r.Scope
+                    Description = [string]$c.Description
+                } $r.Disposition $why $Trigger $AuditPath
+                continue
+            }
             $offers.Add([pscustomobject]@{
                 Candidate   = $c
                 Disposition = [string]$r.Disposition

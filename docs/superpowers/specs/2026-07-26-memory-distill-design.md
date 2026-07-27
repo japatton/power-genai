@@ -167,12 +167,33 @@ introduces no new scope logic.
 JSONL append, and **never throw** — a failed audit must not abort or corrupt the operation.
 
 Each record carries `timestampUtc`, `user`, `model`, `trigger` (`distill|compact|close`), `name`,
-`type`, `scope`, `disposition` (`new|update`), `decision` (`accepted|declined|error`), and the
-candidate's one-line `description`.
+`type`, `scope`, `disposition` (`new|update|discard`), `decision`
+(`accepted|declined|discarded|error`), and the candidate's one-line `description`.
+
+**`discarded` is a decision, and it is not `declined`** (amended 2026-07-27, approved by the
+maintainer). A candidate that duplicates a `human` fact is dropped before the user is ever asked —
+Decision 2 — and originally nothing was written to the log at all. That made an empty run and an
+all-human-duplicates run indistinguishable, which means **the never-touch-a-human-fact invariant could
+not be audited**: there was no way to answer "has this feature ever actually refused to overwrite
+something I wrote?" from the log. That is the single most governance-relevant event distillation can
+produce, and it was the one event it did not record.
+
+Reusing `declined` was rejected. "The machine refused on the human's behalf" and "the human said no"
+are different facts about a run, and collapsing them would destroy exactly the distinction the record
+exists to make — an auditor reading `declined` could no longer tell whether the gate worked or the
+user simply said no. A `discarded` record carries the same fields as the others, plus a `detail`
+naming the fact it duplicated and which check ruled (score match or write-path collision), so the log
+answers "which of my facts did this protect?".
+
+Both discard routes are logged — the score match and the write-path collision. Candidates the
+**parser** rejected (invalid `type`, empty body, degenerate name) are deliberately **not** logged:
+they never reached a disposition, so they are parse noise rather than governance events, and counting
+them would inflate the one number an auditor is meant to trust.
 
 **The full body is deliberately not logged.** An accepted body already exists in its memory file;
-logging declined bodies would copy rejected model text into a second location for no operational
-benefit. The description preserves enough to answer "what did it propose and what did I decide".
+logging declined or discarded bodies would copy rejected model text into a second location for no
+operational benefit. The description preserves enough to answer "what did it propose and what did I
+decide". This rule applies to `discarded` exactly as it does to `declined`.
 
 ### Failure behaviour
 
@@ -195,7 +216,8 @@ The five governance invariants each need a test that would fail if the invariant
 1. An envelope claiming `source: human` still writes `distilled`.
 2. A candidate matching a `human` fact is discarded and never presented.
 3. Declining writes nothing; accepting writes exactly one file.
-4. Declines and errors both produce audit records.
+4. Declines, discards and errors all produce audit records, and a discard is recorded as `discarded`
+   rather than `declined` (both discard routes, and never carrying the candidate's body).
 5. A throwing model call at session close does not prevent exit.
 
 Plus: the 5-candidate cap holds against an over-long envelope, and `POWERGENAI_NO_DISTILL` suppresses

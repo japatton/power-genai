@@ -368,7 +368,11 @@ exit (the `claude` provider shells out and can't be bounded that way); an explic
 is unbounded, since you asked for it. Set `POWERGENAI_NO_DISTILL` to switch off both automatic offers
 while keeping `/memory distill` working.
 
-Every decision — accepted, declined, or error — is appended to `Logs\memory-audit.jsonl`.
+Every decision — accepted, declined, discarded, or error — is appended to `Logs\memory-audit.jsonl`.
+`discarded` is a candidate PowerGenAI refused on your behalf because it duplicated one of your `human`
+facts; it is kept separate from `declined` (a candidate *you* said no to) so the log can show that the
+never-touch-your-facts rule actually fired. Neither ever records the candidate's body — only its
+one-line description.
 
 **Relevance recall.** Each turn, PowerGenAI scores your facts against your message (and, at half
 weight, its own previous reply) and injects the **full bodies** of the top matches — up to 3 facts and

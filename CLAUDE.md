@@ -164,9 +164,14 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   one file per scope) +
   `Invoke-GenAIMemoryDistill` (one fast-model call through `Invoke-GenAIBuildCall`, per-item `y/N`
   with NO bulk accept, writes `Source = 'distilled'` unconditionally, audits `accepted`/`declined`/
-  `error` **against the resolved coordinates** so the log describes the file actually written -
-  there is no `discarded` decision, since a human-fact duplicate is dropped before the user is ever
-  asked and so is never logged - never throws thanks to an outer try/catch backstop around the whole
+  `discarded`/`error` **against the resolved coordinates** so the log describes the file actually
+  written. `discarded` is its OWN literal, never a reuse of `declined`: "the machine refused on the
+  human's behalf" must stay distinguishable from "the human said no", and without it an empty run and
+  an all-human-duplicates run were indistinguishable, leaving the never-touch-a-human-fact invariant
+  unauditable. Both discard routes (score match, write-path collision) are logged with a `detail`
+  naming the duplicated fact and the route; candidates the PARSER dropped are NOT (they never reached
+  a disposition). A candidate `Body` is never logged, for `discarded` exactly as for `declined` -
+  never throws thanks to an outer try/catch backstop around the whole
   function, which also warns visibly and re-runs `Import-GenAIMemoryStore` when a write landed
   before the failure) + `Invoke-GenAIDistillOffer` (the single gate shared by both automatic
   triggers - pre-`/compact` and session close; honours `POWERGENAI_NO_DISTILL`; never throws so exit
