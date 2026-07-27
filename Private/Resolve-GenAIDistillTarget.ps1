@@ -31,7 +31,9 @@ function Resolve-GenAIDistillTarget {
            candidate whose derived name already exists in the scope it would land in OVERWRITES that
            file regardless of what the scorer concluded. A sub-threshold match is precisely where the
            two used to disagree, and the write won. So after the score check comes up empty, the
-           candidate's derived name is looked up in its target scope:
+           candidate's derived name is looked up in its target scope - matched on the SANITIZED
+           (safe) name both sides resolve to, since that, not the stored 'name:', is what picks the
+           file Save-GenAIMemory opens:
 
              collision with a 'human' fact     -> 'discard'  (never offered; see below)
              collision with a 'distilled' fact -> 'update'   (so the user sees the 'replaces:' line)
@@ -143,10 +145,21 @@ function Resolve-GenAIDistillTarget {
 
     # 2. Below the threshold, the write is still by name: check the file the candidate would land on.
     if (-not [string]::IsNullOrWhiteSpace($candName)) {
+        # SAFE-NAMES on both sides, because the FILE is what is at stake. Save-GenAIMemory writes to
+        # Resolve-GenAISafeNamePath over the record's Name, so two records collide exactly when their
+        # sanitized names collide - not when their stored names match. A hand-edited human fact whose
+        # frontmatter 'name:' is not already its own safe name ('Coffee Preference' living in
+        # coffee-preference.md - the store is documented as hand-editable and /remember itself tells
+        # users to go edit a file's triggers) is invisible to a stored-name comparison and yet IS the
+        # file the write lands on. Comparing in any namespace but the write's own reintroduces the
+        # guard-vs-write drift this function exists to remove.
+        $candSafe = ConvertTo-GenAISessionSafeName -Name $candName
         foreach ($m in @($Memories)) {
             if (-not $m) { continue }
             $h = & $toHashtable $m
-            if (([string]$h.Name).Trim() -ine $candName) { continue }
+            # Case-INsensitive on purpose: the store's filesystems (Windows/IL5, macOS) treat
+            # 'Coffee-Preference.md' and 'coffee-preference.md' as one and the same file.
+            if ((ConvertTo-GenAISessionSafeName -Name ([string]$h.Name)) -ine $candSafe) { continue }
             if ((& $scopeOf $h) -ne $candScope) { continue }
             if (([string]$h.Source).Trim() -ieq 'distilled') {
                 $co = & $coordsOf $h

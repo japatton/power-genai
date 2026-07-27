@@ -181,6 +181,35 @@ Describe 'Resolve-GenAIDistillTarget' {
             $r.Target.Name | Should -Be 'coffee-preference'
         }
     }
+    # -- Fix round 3 (NB-2): the collision guard reasoned about the STORED name while the write
+    #    resolves a SAFE name, so a hand-edited human fact whose 'name:' is not already its own slug
+    #    slipped through the guard and was overwritten by the write. --
+
+    It 'NB2: DISCARDS a collision with a human fact whose stored name is not its own safe-name' {
+        InModuleScope PowerGenAI {
+            # 'Coffee Preference' is what a hand-edited file's frontmatter can say while the file
+            # itself is coffee-preference.md - which is exactly the file this candidate would be
+            # written to, so the two ARE the same fact even though the stored names differ.
+            (ConvertTo-GenAISessionSafeName -Name 'Coffee Preference') | Should -Be 'Coffee-Preference'
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $human = @(@{ Name = 'Coffee Preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'human'; Type = 'project'; Scope = 'workspace' })
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $human
+            $r.Score | Should -BeLessThan 12      # the scorer alone would have said 'new'
+            $r.Disposition | Should -Be 'discard'
+        }
+    }
+    It 'NB2: still promotes the same slug-mismatched collision to update when the target is distilled' {
+        InModuleScope PowerGenAI {
+            $c = @{ Name = 'coffee-preference'; Description = 'likes espresso'; Type = 'project'; Body = 'prefers a double espresso in the morning'; Triggers = @() }
+            $dist = @(@{ Name = 'Coffee Preference'; Description = 'drinks tea'; Triggers = @('coffee'); Body = 'I only drink tea, never anything else'; Source = 'distilled'; Type = 'project'; Scope = 'workspace' })
+            $r = Resolve-GenAIDistillTarget -Candidate $c -Memories $dist
+            $r.Score | Should -BeLessThan 12
+            $r.Disposition | Should -Be 'update'
+            # The write coordinates stay the TARGET's stored name, so the write lands on the target's
+            # own file rather than forking a second one beside it.
+            $r.Name | Should -Be 'Coffee Preference'
+        }
+    }
     It 'ignores a same-name fact that lives in a DIFFERENT scope' {
         InModuleScope PowerGenAI {
             # A workspace-scoped write cannot clobber a global-scoped file, so this is not a collision.

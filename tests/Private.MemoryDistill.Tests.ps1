@@ -265,6 +265,52 @@ Describe 'Invoke-GenAIMemoryDistill' {
         }
     }
 
+    # -- Fix round 3 (NB-2): the collision guard compared STORED names while Save-GenAIMemory writes
+    #    to the SAFE name, so a hand-edited human fact whose frontmatter 'name:' is not already its
+    #    own file slug was invisible to the guard and overwritten in place by the write. --
+
+    It 'NB2: never overwrites a human fact whose frontmatter name differs from its file slug' {
+        InModuleScope PowerGenAI {
+            # Written by hand rather than through Save-GenAIMemory, because a slug/name mismatch is
+            # precisely the shape Save-GenAIMemory cannot produce - and the store is documented as
+            # hand-editable (/remember even tells users to go edit a file's triggers line).
+            $dir = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'C:\w' -Root $script:dRoot
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $file = Join-Path $dir 'coffee-preference.md'
+            (ConvertTo-GenAIMemoryFile -Memory @{
+                Name = 'Coffee Preference'; Description = 'drinks tea'; Type = 'project'
+                Triggers = @('coffee'); Source = 'human'
+                Created = '2020-01-01T00:00:00'; Updated = '2020-01-01T00:00:00'
+                Body = 'I only drink tea, never anything else'
+            }) | Set-Content -LiteralPath $file -Encoding UTF8
+            $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+
+            Import-GenAIMemoryStore -Root $script:dRoot -WorkingDir 'C:\w'
+            # The fixture really is in the store, and really does have the mismatched name.
+            @($script:GenAIMemory).Count | Should -Be 1
+            @($script:GenAIMemory)[0].Name | Should -Be 'Coffee Preference'
+
+            Mock Invoke-GenAIBuildCall { '{"candidates":[{"name":"coffee preference","description":"likes espresso","type":"project","body":"prefers a double espresso in the morning"}]}' }
+            Mock Read-GenAIPrompt { 'y' }
+
+            Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $script:dRoot -AuditPath $script:dAudit | Should -Be 0
+            # Never even offered: the user is not invited to approve an edit of their own writing.
+            Should -Not -Invoke Read-GenAIPrompt
+            # Byte-for-byte survival, and no second file forked beside it.
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) | Should -Be $before
+            @(Get-ChildItem -LiteralPath $dir -Filter '*.md').Count | Should -Be 1
+            $m = @(Get-GenAIMemoryList -Root $script:dRoot -WorkingDir 'C:\w')
+            $m.Count | Should -Be 1
+            $m[0].Source | Should -Be 'human'
+        }
+    }
+    # (The distilled sibling of this case - a slug-mismatched collision that must still become a
+    #  SHOWN update - is pinned at the resolver in Private.DistillTarget.Tests.ps1 rather than here.
+    #  End-to-end it would write to the target's safe name 'Coffee-Preference.md' beside the
+    #  hand-made 'coffee-preference.md' on a case-SENSITIVE filesystem, which is the separate
+    #  stored-vs-derived write hole already queued as a follow-up - not something this test should
+    #  assert either way. 'C1: ... becomes a shown update' above covers the end-to-end update path.)
+
     # -- Fix round 2, C2: an accepted update wrote the CANDIDATE's name/scope, not the target's, so
     #    it duplicated instead of replacing and the audit claimed an update that never happened. --
 
