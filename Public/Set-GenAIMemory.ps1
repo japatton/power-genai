@@ -52,12 +52,34 @@ function Set-GenAIMemory {
                 Write-Host "`n• No memories yet. Add one with /remember <fact>.`n" -ForegroundColor Yellow
                 return
             }
+            Save-GenAIMemoryRecallStat -Root $Root
+            $stats = Get-GenAIMemoryRecallStat -Root $Root
+            $staleCount = 0
             Write-Host "`nMemories ($($all.Count))" -ForegroundColor Cyan
             foreach ($m in $all) {
-                Write-Host ("  {0,-28} {1,-10} {2,-10} {3}" -f $m.Name, $m.Type, $m.Scope, $m.Source) -ForegroundColor Gray
+                # Get-GenAIMemoryList's records are already [hashtable] (Import-GenAIMemory /
+                # ConvertFrom-GenAIMemoryFile build them that way) - passed straight through.
+                # A raw Hashtable's .PSObject.Properties enumerates the CLR Hashtable class's OWN
+                # members (Keys/Values/Count/IsReadOnly/...), not the dictionary's key-value pairs,
+                # so copying via that enumeration silently drops every real field (Updated included)
+                # and Format-GenAIMemoryStaleness would see an empty record. Only a non-hashtable
+                # record (a future PSCustomObject shape) needs the property-walk conversion.
+                $h = if ($m -is [hashtable]) { $m } else {
+                    $t = @{}
+                    foreach ($p in @($m.PSObject.Properties)) { $t[$p.Name] = $p.Value }
+                    $t
+                }
+                $s = Format-GenAIMemoryStaleness -Memory $h -Stats $stats
+                if ($s.IsStale) { $staleCount++ }
+                $mark = if ($s.IsStale) { ' stale' } else { '' }
+                Write-Host ("  {0,-28} {1,-10} {2,-10} {3,-10} {4,5} {5,-6}{6}" -f `
+                    $m.Name, $m.Type, $m.Scope, $m.Source, $s.AgeText, $s.RecallText, $mark) -ForegroundColor Gray
                 if (-not [string]::IsNullOrWhiteSpace([string]$m.Description)) {
                     Write-Host ("      " + [string]$m.Description) -ForegroundColor DarkGray
                 }
+            }
+            if ($staleCount -gt 0) {
+                Write-Host "`n  $staleCount never recalled and over 90 days old - review with /memory show <name>, remove with /memory rm <name>." -ForegroundColor DarkGray
             }
             Write-Host ''
             return

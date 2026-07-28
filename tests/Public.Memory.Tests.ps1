@@ -36,10 +36,12 @@ Describe 'Set-GenAIMemory (/memory)' {
             $joined | Should -Match 'ai-fact'
             $joined | Should -Match 'distilled'
             # 'human' must appear as the rendered SOURCE column, not merely as a substring of the
-            # 'human-fact' name - the row's own trailing column is Source, so require it as the
-            # last token on the human-fact row (would fail if the source column were dropped).
+            # 'human-fact' name - the Source column follows Scope ('global' for this record), so
+            # require 'human' as its own token right after 'global' (would fail if the source
+            # column were dropped or reordered). Not anchored to end-of-line: Task 8 added
+            # age/recall-count/stale-marker columns after Source.
             $humanFactRow = $out | Where-Object { $_ -match 'human-fact' } | Select-Object -First 1
-            $humanFactRow | Should -Match '\bhuman\s*$'
+            $humanFactRow | Should -Match '\bglobal\s+human\b'
         }
     }
     It 'shows one memory body by name' {
