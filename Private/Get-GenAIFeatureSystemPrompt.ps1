@@ -6,10 +6,27 @@ function Get-GenAIFeatureSystemPrompt {
     .DESCRIPTION
         Pure helper for New-GenAIFeature, extracted so the ~100-line prompt blob can be tested on
         its own. Concatenates four sections - the shared contract core, the STARK gateway API
-        card, the mode-dependent format contract, and the mode-dependent worked example - and
+        card, the mode-dependent format contract, and the mode-dependent worked example(s) - and
         optionally appends a "Reference implementation" block built from an existing command's
         source (the --example flag). No IO, no network, no module state: given the same inputs it
         always returns the same string.
+
+        WHY the PRIMARY worked example is a LOCAL (non-network) feature, not a gateway call: a
+        real 33-generation ollama battery showed a model asked for a local IPv4 *validator*
+        reproduce this function's ONE-AND-ONLY-then worked example verbatim - a feature the user
+        asked to keep local instead sent the user's input to the model provider over the gateway.
+        The root cause was structural, not a one-off model slip: every request shipped exactly one
+        demonstration, and that demonstration called the AI, so the model pattern-matched to it
+        regardless of what was actually asked. The fix keeps a gateway example available - a
+        genuinely AI-calling feature still needs to see the STARK contract and a correct call
+        shape - but makes it clearly SECONDARY and labeled conditional ("use this pattern ONLY
+        when the request explicitly asks for AI/model involvement"), while the PRIMARY, first-shown
+        example is an ordinary local computation. The STARK gateway card ($starkCard below) got the
+        same treatment: it used to read as standing instruction included in every request (a second
+        inducement toward the gateway); it now opens with "reach for this ONLY if..." so a purely
+        local feature request has no textual nudge toward the network at all. Do not "simplify"
+        this back to a single gateway example or drop the conditional framing - that regresses the
+        exact defect this function exists to fix.
     .PARAMETER JsonMode
         When set, assembles the JSON-envelope format contract and worked example (used when the
         active provider's gateway honours response_format: json_object). When absent, assembles
@@ -58,7 +75,10 @@ Contract:
 
     $starkCard = @'
 
-Gateway contract (STARK API, OpenAI-compatible):
+Gateway contract (STARK API, OpenAI-compatible) - reach for this ONLY if the feature's purpose is
+to call the AI/model (e.g. the request asks it to "ask the AI", "summarize with AI", "chat about",
+or similar). Most features are local computations and do not need this section at all - its
+presence here is reference material for the (uncommon) AI-calling case, not an instruction to use it:
 - POST chat/completions via: Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body <hashtable>
 - The ONLY documented body keys are: model, messages, max_tokens, stream, temperature.
   Do not use other keys (e.g. response_format, tools) in generated features.
@@ -85,7 +105,13 @@ commandType "Prompt" = the body RETURNS a prompt string and the CLI sends it to 
 '@
         $workedExample = @'
 
-Worked example for "ask the AI a one-off question":
+Primary worked example - a LOCAL feature (no network calls; reads $CommandInput, computes, and
+prints the result). Most requests look like this one:
+{"command":"wordcount","description":"Count words in the given text","commandType":"Action","body":"if ([string]::IsNullOrWhiteSpace($CommandInput)) {\n    Write-Host \"Usage: /wordcount <text>\" -ForegroundColor Yellow\n    return\n}\n$text = $CommandInput.Trim()\n$words = -split $text\nWrite-Host (\"Word count: \" + $words.Count) -ForegroundColor White","testHint":"/wordcount how many words are in this sentence"}
+
+Secondary worked example - an AI-CALLING feature. Use this pattern ONLY when the feature request
+explicitly asks for AI/model involvement (e.g. "ask the AI", "summarize with AI"); most requests
+do not need it:
 {"command":"ask","description":"Ask the AI a one-off question","commandType":"Action","body":"if ([string]::IsNullOrWhiteSpace($CommandInput)) {\n    Write-Host \"Usage: /ask <question>\" -ForegroundColor Yellow\n    return\n}\n$body = @{\n    model    = (Get-GenAIDefaultModel)\n    messages = @( @{ role = 'user'; content = $CommandInput } )\n}\n$response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body $body\nif ($response) {\n    Write-Host $response.choices[0].message.content -ForegroundColor White\n}","testHint":"/ask what is dns"}
 '@
     } else {
@@ -105,7 +131,26 @@ COMMANDTYPE Prompt = the body RETURNS a prompt string and the CLI sends it to th
 '@
         $workedExample = @'
 
-Worked example for "ask the AI a one-off question":
+Primary worked example - a LOCAL feature (no network calls; reads $CommandInput, computes, and
+prints the result). Most requests look like this one:
+COMMAND: wordcount
+DESCRIPTION: Count words in the given text
+COMMANDTYPE: Action
+TESTHINT: /wordcount how many words are in this sentence
+
+```powershell
+if ([string]::IsNullOrWhiteSpace($CommandInput)) {
+    Write-Host "Usage: /wordcount <text>" -ForegroundColor Yellow
+    return
+}
+$text = $CommandInput.Trim()
+$words = -split $text
+Write-Host ("Word count: " + $words.Count) -ForegroundColor White
+```
+
+Secondary worked example - an AI-CALLING feature. Use this pattern ONLY when the feature request
+explicitly asks for AI/model involvement (e.g. "ask the AI", "summarize with AI"); most requests
+do not need it:
 COMMAND: ask
 DESCRIPTION: Ask the AI a one-off question
 COMMANDTYPE: Action
