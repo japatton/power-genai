@@ -1,6 +1,11 @@
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
+    $script:origNoGit = $env:POWERGENAI_NO_MEMORY_GIT
+}
+AfterAll {
+    if ($null -eq $script:origNoGit) { Remove-Item Env:\POWERGENAI_NO_MEMORY_GIT -ErrorAction SilentlyContinue }
+    else { $env:POWERGENAI_NO_MEMORY_GIT = $script:origNoGit }
 }
 
 Describe 'Restore-GenAIMemoryPrevious' {
@@ -16,6 +21,14 @@ Describe 'Restore-GenAIMemoryPrevious' {
         }
     }
 
+    # NOTE: the captured return value is deliberately named $res, never $r/$R/any case-variant of
+    # the -Root parameter. PowerShell variable names are case-INSENSITIVE, so a same-scope
+    # "$r = Restore-GenAIMemoryPrevious -Root $R" silently clobbers $R itself with the returned
+    # hashtable - any later "-Root $R" in the same block then passes a hashtable as -Root instead
+    # of the test's path, and downstream calls quietly return nothing instead of throwing. This bit
+    # the very first draft of this file (a "Should -Not -Contain 'second'" kept passing vacuously
+    # because the list was silently empty, not because 'second' was actually absent).
+
     It 'UNDOES A CREATION by deleting the file the restore leaves behind' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
@@ -23,10 +36,12 @@ Describe 'Restore-GenAIMemoryPrevious' {
                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
             $p = Save-GenAIMemory -Memory $m -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)'
             Test-Path -LiteralPath $p | Should -BeTrue
-            $r = Restore-GenAIMemoryPrevious -Root $R
-            $r.Undone | Should -BeTrue
+            $res = Restore-GenAIMemoryPrevious -Root $R
+            $res.Undone | Should -BeTrue
             Test-Path -LiteralPath $p | Should -BeFalse
-            @(Get-GenAIMemoryList -Root $R -WorkingDir 'wd' | ForEach-Object { $_.Name }) | Should -Not -Contain 'second'
+            $names = @(Get-GenAIMemoryList -Root $R -WorkingDir 'wd' | ForEach-Object { $_.Name })
+            $names | Should -Not -Contain 'second'
+            $names | Should -Contain 'first'
         }
     }
     It 'undoes an edit by restoring the previous body' {
@@ -77,9 +92,9 @@ Describe 'Restore-GenAIMemoryPrevious' {
     It 'reports nothing to undo when there is a single commit' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
-            $r = Restore-GenAIMemoryPrevious -Root $R
-            $r.Undone | Should -BeFalse
-            $r.Reason | Should -Match 'nothing to undo'
+            $res = Restore-GenAIMemoryPrevious -Root $R
+            $res.Undone | Should -BeFalse
+            $res.Reason | Should -Match 'nothing to undo'
         }
     }
     It 'never throws when the restore fails' {
@@ -91,6 +106,117 @@ Describe 'Restore-GenAIMemoryPrevious' {
             Mock Restore-GenAIGitTree { throw 'corrupt object' }
             { Restore-GenAIMemoryPrevious -Root $R } | Should -Not -Throw
             (Restore-GenAIMemoryPrevious -Root $R).Undone | Should -BeFalse
+        }
+    }
+
+    # --- Fix round 1: uncommitted-content safety net -------------------------------------------
+
+    It 'checkpoints an uncommitted hand edit and a hand-created file before reverting, so neither is an unrecoverable loss' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)' | Out-Null
+
+            # Hand-edit the already-committed 'first' fact directly on disk (never goes through
+            # Save-GenAIMemory / Save-GenAIMemoryHistoryPoint).
+            $p1 = Resolve-GenAIMemoryFilePath -Name 'first' -Scope workspace -WorkingDir 'wd' -Root $R
+            $original = Get-Content -LiteralPath $p1 -Raw
+            Set-Content -LiteralPath $p1 -Value ($original -replace 'ORIGINAL', 'HAND-EDITED-BY-USER') -NoNewline -Encoding UTF8
+
+            # Hand-create a brand-new fact file directly on disk, also never committed.
+            $handmade = Join-Path (Split-Path $p1 -Parent) 'handmade.md'
+            Set-Content -LiteralPath $handmade -Value "---`nname: handmade`ntype: project`nsource: human`n---`nBODY" -NoNewline -Encoding UTF8
+
+            $res = Restore-GenAIMemoryPrevious -Root $R
+            $res.Undone | Should -BeTrue
+            [string]$res.Checkpoint | Should -Not -BeNullOrEmpty
+
+            # Recoverable: the checkpoint commit the undo took FIRST still has both, reachable from
+            # the log even though the undo itself reverted past them on disk.
+            $repo = Get-GenAIMemoryPath -Scope root -Root $R
+            $log = @(Get-GenAIGitLog -RepoPath $repo)
+            $cp = $log | Where-Object { $_.Message -match '^checkpoint:' } | Select-Object -First 1
+            $cp | Should -Not -BeNullOrEmpty
+
+            Restore-GenAIGitTree -RepoPath $repo -Id $cp.Id | Out-Null
+            (Get-Content -LiteralPath $p1 -Raw) | Should -Match 'HAND-EDITED-BY-USER'
+            Test-Path -LiteralPath $handmade | Should -BeTrue
+        }
+    }
+
+    It 'reverts the last real change, not the checkpoint it just took' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            $p2 = Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)'
+
+            # Dirty edit unrelated to 'second', made AFTER 'second' was committed.
+            $p1 = Resolve-GenAIMemoryFilePath -Name 'first' -Scope workspace -WorkingDir 'wd' -Root $R
+            Set-Content -LiteralPath $p1 -Value 'garbage-hand-edit' -NoNewline -Encoding UTF8
+
+            $res = Restore-GenAIMemoryPrevious -Root $R
+            $res.Undone | Should -BeTrue
+            $res.Subject | Should -Match '^remember: second'
+            Test-Path -LiteralPath $p2 | Should -BeFalse
+        }
+    }
+
+    It 'refuses to undo when POWERGENAI_NO_MEMORY_GIT disables history' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second' | Out-Null
+            $env:POWERGENAI_NO_MEMORY_GIT = '1'
+            $res = Restore-GenAIMemoryPrevious -Root $R
+            $res.Undone | Should -BeFalse
+            $res.Reason | Should -Match 'disabled'
+        }
+    }
+
+    It 'reports failure (not success) when the prune cannot remove a leftover file' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            $p2 = Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)'
+            # Simulate a locked/AV-held file: the prune's Remove-Item silently no-ops.
+            Mock Remove-Item { }
+            $res = Restore-GenAIMemoryPrevious -Root $R
+            $res.Undone | Should -BeFalse
+            $res.Reason | Should -Match 'prune incomplete'
+            Test-Path -LiteralPath $p2 | Should -BeTrue
+        }
+    }
+
+    It 'reports success with a warning (not failure) when only the cache refresh fails' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            $p2 = Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)'
+            Mock Import-GenAIMemoryStore { throw 'index corrupt' }
+            $res = Restore-GenAIMemoryPrevious -Root $R
+            $res.Undone | Should -BeTrue
+            $res.Reason | Should -Match 'cache'
+            # The disk change is durable even though the cache refresh failed.
+            Test-Path -LiteralPath $p2 | Should -BeFalse
+        }
+    }
+
+    It 'keeps the undo subject bounded across repeated toggles instead of nesting unboundedly' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)' | Out-Null
+            1..6 | ForEach-Object {
+                $res = Restore-GenAIMemoryPrevious -Root $R
+                $res.Undone | Should -BeTrue
+                $res.Subject.Length | Should -BeLessOrEqual 100
+            }
         }
     }
 }

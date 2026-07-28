@@ -174,8 +174,19 @@ function Set-GenAIMemory {
             $ans = Read-GenAIPrompt -Prompt 'Undo this memory change? (y/N)'
             if ([string]$ans -notmatch '^(y|yes)$') { Write-Host "`n• Kept.`n" -ForegroundColor Cyan; return }
             $r = Restore-GenAIMemoryPrevious -Root $Root
-            if ($r.Undone) { Write-Host "`n• Reverted '$($r.Subject)'.`n" -ForegroundColor Green }
-            else { Write-Host "`n• Nothing undone: $($r.Reason)`n" -ForegroundColor Yellow }
+            if ($r.Undone) {
+                if (-not [string]::IsNullOrWhiteSpace([string]$r.Checkpoint)) {
+                    Write-Host "`n• Checkpointed your uncommitted changes as $($r.Checkpoint) before reverting.`n" -ForegroundColor DarkGray
+                }
+                Write-Host "`n• Reverted '$($r.Subject)'.`n" -ForegroundColor Green
+                # Undone can still be $true with a Reason: the disk change already succeeded (e.g.
+                # the revert committed) but something downstream (the cache refresh) needs attention.
+                if (-not [string]::IsNullOrWhiteSpace([string]$r.Reason)) {
+                    Write-Host "  Note: $($r.Reason)`n" -ForegroundColor Yellow
+                }
+            } else {
+                Write-Host "`n• Nothing undone: $($r.Reason)`n" -ForegroundColor Yellow
+            }
             return
         }
         'distill' {
