@@ -223,3 +223,87 @@ Describe 'Get-GenAIDiffPreview' {
         }
     }
 }
+
+Describe 'Test-GenAIScriptAnalyzerAvailable' {
+    It 'returns true when Invoke-ScriptAnalyzer resolves' {
+        InModuleScope PowerGenAI {
+            Test-GenAIScriptAnalyzerAvailable | Should -BeTrue
+        }
+    }
+    It 'returns false (never throws) when Invoke-ScriptAnalyzer cannot be resolved' {
+        InModuleScope PowerGenAI {
+            # Simulates the IL5 case (PSScriptAnalyzer not installed) WITHOUT uninstalling it:
+            # Get-Command is the only call this function makes, so mocking it here is a safe,
+            # narrowly-scoped stand-in for "the module is absent" - it does not touch any other
+            # Get-Command call in the suite (Pester mocks are cleaned up after this It).
+            Mock Get-Command { $null }
+            { $script:r = Test-GenAIScriptAnalyzerAvailable } | Should -Not -Throw
+            $script:r | Should -BeFalse
+        }
+    }
+}
+
+Describe 'Get-GenAIScriptAnalyzerIssues' {
+    It 'turns an Error-severity finding into an issue' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-ScriptAnalyzer {
+                [pscustomobject]@{ RuleName = 'PSAvoidAssignmentToAutomaticVariable'; Severity = 'Error'; Message = "The Variable 'host' cannot be assigned since it is a readonly automatic variable that is built into PowerShell, please use a different name." }
+            }
+            $r = @(Get-GenAIScriptAnalyzerIssues -Code 'irrelevant, Invoke-ScriptAnalyzer is mocked')
+            $r.Count | Should -Be 1
+            $r[0] | Should -Match 'PSAvoidAssignmentToAutomaticVariable'
+            $r[0] | Should -Match "readonly automatic variable"
+        }
+    }
+    It 'does not turn a Warning-severity finding into an issue' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-ScriptAnalyzer {
+                [pscustomobject]@{ RuleName = 'PSAvoidUsingWriteHost'; Severity = 'Warning'; Message = 'File writes output using Write-Host.' }
+            }
+            @(Get-GenAIScriptAnalyzerIssues -Code 'irrelevant, Invoke-ScriptAnalyzer is mocked').Count | Should -Be 0
+        }
+    }
+    It 'returns only the Error findings out of a mixed result set' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-ScriptAnalyzer {
+                @(
+                    [pscustomobject]@{ RuleName = 'PSAvoidUsingWriteHost'; Severity = 'Warning'; Message = 'warn 1' }
+                    [pscustomobject]@{ RuleName = 'PSAvoidAssignmentToAutomaticVariable'; Severity = 'Error'; Message = 'err 1' }
+                    [pscustomobject]@{ RuleName = 'PSUseSingularNouns'; Severity = 'Warning'; Message = 'warn 2' }
+                )
+            }
+            $r = @(Get-GenAIScriptAnalyzerIssues -Code 'irrelevant, Invoke-ScriptAnalyzer is mocked')
+            $r.Count | Should -Be 1
+            $r[0] | Should -Match 'err 1'
+        }
+    }
+    It 'skips the check entirely (no call, no issues) when PSScriptAnalyzer is unavailable' {
+        InModuleScope PowerGenAI {
+            Mock Test-GenAIScriptAnalyzerAvailable { $false }
+            Mock Invoke-ScriptAnalyzer { throw 'should never be called' }
+            @(Get-GenAIScriptAnalyzerIssues -Code 'x').Count | Should -Be 0
+            Should -Invoke Invoke-ScriptAnalyzer -Times 0 -Exactly
+        }
+    }
+    It 'swallows an analyzer failure and returns no issues (never throws)' {
+        InModuleScope PowerGenAI {
+            Mock Invoke-ScriptAnalyzer { throw 'PSScriptAnalyzer exploded' }
+            { $script:r = @(Get-GenAIScriptAnalyzerIssues -Code 'x') } | Should -Not -Throw
+            $script:r.Count | Should -Be 0
+        }
+    }
+    It 'catches the real $host automatic-variable assignment via the real PSScriptAnalyzer (no mocks)' {
+        InModuleScope PowerGenAI {
+            $code = @'
+function global:Test-HostUp {
+    param([string]$CommandInput)
+$host = $CommandInput.Trim()
+Write-Host $host
+}
+'@
+            $r = @(Get-GenAIScriptAnalyzerIssues -Code $code)
+            $r.Count | Should -BeGreaterThan 0
+            ($r -join ' ') | Should -Match 'PSAvoidAssignmentToAutomaticVariable'
+        }
+    }
+}

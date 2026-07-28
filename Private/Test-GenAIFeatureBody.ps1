@@ -6,8 +6,12 @@
         Pure helper for New-GenAIFeature. Extracts the COMMAND/DESCRIPTION and the longest fenced
         code block from the model's text, assembles the global: function + Register call exactly as
         it will be written to disk, and validates it with the PowerShell AST (no external URLs,
-        correct Invoke-GenAIRestCall params, no @args, no re-declared scaffold), returning issues
-        (hard, trigger a retry) and warnings (soft, shown as NOTE). No I/O, no gateway calls.
+        correct Invoke-GenAIRestCall params, no @args, no re-declared scaffold), plus a
+        PSScriptAnalyzer pass over the assembled file that turns Error-severity findings (e.g.
+        PSAvoidAssignmentToAutomaticVariable - `$host = ...`) into issues too - see
+        Get-GenAIScriptAnalyzerIssues for why that check is Error-only and always optional -
+        returning issues (hard, trigger a retry) and warnings (soft, shown as NOTE). No I/O, no
+        gateway calls, and no code execution (PSScriptAnalyzer parses; it never runs anything).
     .PARAMETER AiText
         The raw model response text.
     .PARAMETER FeatureName
@@ -323,6 +327,20 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$
                     }
                 }
             }
+        }
+    }
+
+    # PSScriptAnalyzer gate (Error severity only): catches "dead on arrival" bugs the hand-rolled
+    # AST checks above cannot see - e.g. `$host = $CommandInput.Trim()`, which IS assigned before
+    # use (so the unassigned-variable gate above lets it through) but throws at runtime because
+    # $host is a read-only automatic variable. Only run when the code actually parsed (a syntax
+    # error is already reported above and takes priority); see Get-GenAIScriptAnalyzerIssues for
+    # why this is Error-only and why it can never throw or become a hard dependency.
+    if (-not ($parseErrors -and $parseErrors.Count -gt 0)) {
+        try {
+            $issues += @(Get-GenAIScriptAnalyzerIssues -Code $fullCode)
+        } catch {
+            Write-Verbose "PSScriptAnalyzer check failed unexpectedly; skipping. $_"
         }
     }
 

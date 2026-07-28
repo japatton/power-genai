@@ -270,4 +270,117 @@ Write-Host $LASTEXITCODE
             $combined | Should -Match 'never assigned'
         }
     }
+
+    # --- PSScriptAnalyzer gate (fix 1/6 of the buildfeature-guardrails work) ---
+    #
+    # Regression fixtures below reproduce REAL /buildfeature output from the 33-generation ollama
+    # battery (bodies embedded here rather than read from the battery's scratch directory, so the
+    # regression coverage survives past this session). F09-R1 is the fixture that motivated this
+    # fix: `$host = $CommandInput.Trim()` passed validation with zero issues before this change and
+    # throws "Cannot overwrite variable Host because it is read-only or constant." the instant it
+    # runs - the hand-rolled unassigned-variable gate above does not catch it because $host IS
+    # assigned before use; only PSScriptAnalyzer's PSAvoidAssignmentToAutomaticVariable rule does.
+
+    It 'F09-R1: catches the real "$host = ..." dead-on-arrival bug via PSScriptAnalyzer' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+$host = $CommandInput.Trim()
+if ([string]::IsNullOrWhiteSpace($host)) {
+    Write-Host "Usage: /ping <hostname>" -ForegroundColor Yellow
+    return
+}
+try {
+    [Net.Dns]::GetHostEntry($host)
+    Write-Host "$host is reachable" -ForegroundColor Green
+} catch {
+    Write-Host "$host is not reachable" -ForegroundColor Red
+}
+'@
+            $ai = "COMMAND: testhostup`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Test-HostUp' -Description 'd'
+            $combined = $r.Issues -join ' '
+            $combined | Should -Match 'PSAvoidAssignmentToAutomaticVariable'
+            $combined | Should -Match "readonly automatic variable"
+        }
+    }
+
+    It 'F06-R2: a clean generation (real gateway call + input validation) still passes with no issues' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+if ([string]::IsNullOrWhiteSpace($CommandInput)) {
+    Write-Host "Usage: /ip <dotted quad IPv4 address>" -ForegroundColor Yellow
+    return
+}
+if ($CommandInput.Split('.').Count -ne 3) {
+    Write-Host "Invalid IP address. Exactly three dots are required." -ForegroundColor Red
+    return
+}
+if (-not [System.Net.IPAddress]::TryParse($CommandInput, [ref]$null)) {
+    Write-Host "Invalid IPv4 address" -ForegroundColor Red
+    return
+}
+$body = @{
+    model    = (Get-GenAIDefaultModel)
+    messages = @( @{ role = 'user'; content = $CommandInput } )
+}
+$response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body $body
+if ($response) {
+    Write-Host $response.choices[0].message.content -ForegroundColor White
+}
+'@
+            $ai = "COMMAND: testipv4`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Test-IPv4' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+        }
+    }
+
+    It 'F07-R1: does NOT flag the byte-arithmetic bug (behavioural, not syntactic - confirms no false confidence)' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+$size = [long]$CommandInput
+if ($size -eq 0) {
+    Write-Host "0 B" -ForegroundColor White
+    return
+}
+$units = @('B', 'KB', 'MB', 'GB', 'TB')
+for ($i = 1; $i -lt $units.Count; $i++) {
+    if ($size -ge (1024 * [long]$i)) {
+        Write-Host "$($size / (1024 * [long]$i)) $($units[$i])" -ForegroundColor White
+        return
+    }
+}
+'@
+            $ai = "COMMAND: formatbytes`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Format-Bytes' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+        }
+    }
+
+    It 'Write-Host (a PSScriptAnalyzer Warning, plural-noun FeatureName) does not become an issue' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            # 'Get-Files' trips PSUseSingularNouns (Warning) under real PSScriptAnalyzer analysis -
+            # proves Warning-severity findings are filtered out, not merely absent from this body.
+            $ai = "COMMAND: files`nDESCRIPTION: d`n`n${f}powershell`nWrite-Host `$CommandInput`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Get-Files' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+        }
+    }
+
+    It 'skips the PSScriptAnalyzer gate gracefully when PSScriptAnalyzer is unavailable' {
+        InModuleScope PowerGenAI {
+            # Simulates the IL5 case (module not installed) without uninstalling anything: forces
+            # the one seam Get-GenAIScriptAnalyzerIssues checks first.
+            Mock Test-GenAIScriptAnalyzerAvailable { $false }
+            Mock Invoke-ScriptAnalyzer { throw 'should never be called when unavailable' }
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: testhostup`nDESCRIPTION: d`n`n${f}powershell`n`$host = `$CommandInput.Trim()`nWrite-Host `$host`n${f}"
+            { $script:r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Test-HostUp' -Description 'd' } | Should -Not -Throw
+            ($script:r.Issues -join ' ') | Should -Not -Match 'PSAvoidAssignmentToAutomaticVariable'
+            Should -Invoke Invoke-ScriptAnalyzer -Times 0 -Exactly
+        }
+    }
 }

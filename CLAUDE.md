@@ -51,6 +51,10 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `Get-GenAIGatewayErrorHint` + `Get-GenAIDiffPreview` (the /buildfeature v2 helpers: cached
   response_format probe, $env:GENAI_FAST_MODEL critique model, advisory fast-model review,
   STARK error classifier, overwrite diff).
+  `Test-GenAIScriptAnalyzerAvailable` + `Get-GenAIScriptAnalyzerIssues` (the /buildfeature
+  guardrails PSScriptAnalyzer gate: Error-severity-only, static (parses, never executes), and
+  always optional - skips cleanly when PSScriptAnalyzer isn't installed, which it never is on
+  IL5, and never throws out of `Test-GenAIFeatureBody`, which is the only caller).
   Themes (semantic-role color model): colorizers/chrome/banner emit a ROLE (`heading`, `code`,
   `glyph-ok`, `header-title`, `notice-warn`, `panel-bg`, ...) and the active theme maps role->RGB;
   the TUI header panel + session sidebar render a deep-teal `panel-bg` background (truecolor,
