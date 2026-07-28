@@ -361,7 +361,10 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   `context` + an instruction body) under `Skills\<name>\SKILL.md` (built-in) and
   `%APPDATA%\PowerGenAI\Skills\` (user). `Import-GenAISkill` auto-registers each as a `/<name>` Prompt
   command (sent prompt = body + allowlisted read-only `context` + user input, secrets redacted); `/skills`
-  lists them. Built-ins: `/code-review`, `/commit-msg` (staged diff), `/readme` (repo tree). Re-loaded by
+  lists them. Built-ins: `/code-review`, `/commit-msg` (staged diff), `/readme` (repo tree),
+  `/oneshot-script` (plain-language -> one complete runnable script; encodes the generation rules
+  validated by the script gauntlet - automatic variables, UTC, the 1024 ladder, parse-don't-cast,
+  `-Include`/`-Recurse`, `-File`, one-element-per-line, case sensitivity, version sorting, ties). Re-loaded by
   `/reload`. A skill never runs arbitrary commands - `context` is a fixed safe allowlist
   (`git-diff-staged`/`git-diff`/`git-status`/`repo-tree`/`none`).
 - Dispatcher: `Start-GenAIChat` routes `!` / `/run` to local PowerShell; `/cmd` to the registry

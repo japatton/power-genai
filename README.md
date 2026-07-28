@@ -44,7 +44,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
   services, connections, persistence, scheduled tasks, events, sysinfo, plus
   `/explain-error`, `/summarize-log`, and `/vet-command`.
 - **Skills** — drop a `SKILL.md` prompt pack in a folder and it becomes a slash command.
-  Built-ins: `/code-review`, `/commit-msg`, `/readme`.
+  Built-ins: `/code-review`, `/commit-msg`, `/readme`, `/oneshot-script`.
 - **`/buildfeature`** — the model writes a new command; static validation (AST, command and
   parameter resolution, schema checks) plus a fast-model critique review it; **you** approve
   before anything is saved, and every run is audit-logged. Generated code is never executed
@@ -229,6 +229,7 @@ footer collapse back to the classic single-row input.)
 |---|---|
 | `/skills` | List installed skills |
 | `/code-review`, `/commit-msg`, `/readme` | Built-in skills (git/repo-aware prompts) |
+| `/oneshot-script <description>` | Built-in skill: write a complete PowerShell 7 script from a plain-language description |
 | `/buildfeature <description>` | Have the model build a new command (human-gated) |
 | `/reload` | Hot-reload all features without restarting |
 
