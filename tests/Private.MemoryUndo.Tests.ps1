@@ -97,7 +97,7 @@ Describe 'Restore-GenAIMemoryPrevious' {
             $res.Reason | Should -Match 'nothing to undo'
         }
     }
-    It 'never throws when the restore fails' {
+    It 'never throws when the restore fails, and reports success with a warning (disk may already have changed)' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
             $m = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
@@ -105,7 +105,12 @@ Describe 'Restore-GenAIMemoryPrevious' {
             Save-GenAIMemory -Memory $m -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second' | Out-Null
             Mock Restore-GenAIGitTree { throw 'corrupt object' }
             { Restore-GenAIMemoryPrevious -Root $R } | Should -Not -Throw
-            (Restore-GenAIMemoryPrevious -Root $R).Undone | Should -BeFalse
+            $res = Restore-GenAIMemoryPrevious -Root $R
+            # Restore-GenAIGitTree writes blobs before the index (Private/GenAIGitCheckout.ps1), so a
+            # throw from the call itself - not just from what follows it - may already have changed
+            # disk. This is reported as success-with-a-warning, never Undone=$false.
+            $res.Undone | Should -BeTrue
+            $res.Reason | Should -Match 'restore may be incomplete'
         }
     }
 
@@ -303,6 +308,70 @@ Describe 'Restore-GenAIMemoryPrevious' {
             $second.Undone | Should -BeTrue
             $second.Subject | Should -Match '^remember: second'
             Test-Path -LiteralPath $p2 | Should -BeFalse
+        }
+    }
+
+    # --- Fix round 3: one resolver for the confirm prompt and the action; the restore call itself
+    #     is inside the warnings region ----------------------------------------------------------
+
+    It 'names the same commit for the confirm-prompt peek and for what actually gets reverted, even with a stale checkpoint at HEAD' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            $p2 = Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)'
+
+            # Leave a stale checkpoint at HEAD directly (as if a previous undo attempt checkpointed
+            # successfully but then failed further down) - a real content change plus the exact
+            # message the checkpoint step itself uses, so no mock is needed for this test.
+            $p1 = Resolve-GenAIMemoryFilePath -Name 'first' -Scope workspace -WorkingDir 'wd' -Root $R
+            Set-Content -LiteralPath $p1 -Value 'stale-checkpoint-content' -NoNewline -Encoding UTF8
+            Save-GenAIMemoryHistoryPoint -Message (Get-GenAIMemoryUndoCheckpointMessage) -Root $R | Out-Null
+            $repo = Get-GenAIMemoryPath -Scope root -Root $R
+            (Get-GenAIGitLog -RepoPath $repo)[0].Message | Should -Match 'genai-undo-checkpoint'
+
+            # The SAME resolver the /memory undo confirm prompt calls must name the real change
+            # ('second'), not the checkpoint sitting at HEAD.
+            $peek = Resolve-GenAIMemoryUndoTarget -Root $R
+            $peek.Ok | Should -BeTrue
+            $peek.Subject | Should -Match '^remember: second'
+
+            # And the actual revert must agree with that peek exactly.
+            $res = Restore-GenAIMemoryPrevious -Root $R
+            $res.Undone | Should -BeTrue
+            $res.Subject | Should -Be $peek.Subject
+            Test-Path -LiteralPath $p2 | Should -BeFalse
+        }
+    }
+
+    It 'reports success with a warning (not failure) when the index write fails mid-restore, and the cache reflects the partial disk change' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m = @{ Name = 'first'; Description = 'CHANGED-DESC'; Type = 'project'; Triggers = @()
+                    Source = 'human'; Created = 'c'; Updated = 'u2'; Body = 'CHANGED' }
+            Save-GenAIMemory -Memory $m -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'update: first' | Out-Null
+            $p1 = Resolve-GenAIMemoryFilePath -Name 'first' -Scope workspace -WorkingDir 'wd' -Root $R
+            (Get-Content -LiteralPath $p1 -Raw) | Should -Match 'CHANGED'
+            Import-GenAIMemoryStore -WorkingDir 'wd' -Root $R
+            $script:GenAIMemoryIndex | Should -Match 'CHANGED-DESC'
+
+            # Restore-GenAIGitTree (Private/GenAIGitCheckout.ps1) writes every blob to disk BEFORE
+            # writing the index - mocking the index write simulates exactly that mid-restore failure:
+            # real content already rewritten, but the call that would have made it "official" never
+            # completes.
+            Mock Write-GenAIGitIndex { throw 'disk full' }
+            $res = Restore-GenAIMemoryPrevious -Root $R
+
+            $res.Undone | Should -BeTrue
+            $res.Reason | Should -Match 'restore may be incomplete'
+            $res.Reason | Should -Match '/memory list'
+
+            # Disk was already rewritten by the blob-write phase, even though the index write (and
+            # therefore the prune/commit that follow it) never got a chance to run.
+            (Get-Content -LiteralPath $p1 -Raw) | Should -Match 'ORIGINAL'
+
+            # The cache was refreshed to match that partial disk state, not left stale.
+            $script:GenAIMemoryIndex | Should -Not -Match 'CHANGED-DESC'
         }
     }
 }

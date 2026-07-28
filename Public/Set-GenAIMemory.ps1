@@ -168,9 +168,13 @@ function Set-GenAIMemory {
             return
         }
         'undo' {
-            $entries = @(Get-GenAIMemoryHistory -Max 1 -Root $Root)
-            if ($entries.Count -eq 0) { Write-Host "`n• No memory history yet.`n" -ForegroundColor Yellow; return }
-            Write-Host "`nAbout to revert: $($entries[0].Subject)" -ForegroundColor Cyan
+            # The SAME resolver Restore-GenAIMemoryPrevious itself uses to pick what to revert - so
+            # the commit named here is provably the commit that gets reverted below. A raw peek at
+            # HEAD (e.g. via Get-GenAIMemoryHistory) would name a stale checkpoint commit whenever one
+            # sits at HEAD, since only the resolver knows to skip past it.
+            $peek = Resolve-GenAIMemoryUndoTarget -Root $Root
+            if (-not $peek.Ok) { Write-Host "`n• Nothing to undo: $($peek.Reason)`n" -ForegroundColor Yellow; return }
+            Write-Host "`nAbout to revert: $($peek.Subject)" -ForegroundColor Cyan
             $ans = Read-GenAIPrompt -Prompt 'Undo this memory change? (y/N)'
             if ([string]$ans -notmatch '^(y|yes)$') { Write-Host "`n• Kept.`n" -ForegroundColor Cyan; return }
             $r = Restore-GenAIMemoryPrevious -Root $Root
