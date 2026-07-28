@@ -60,8 +60,9 @@ Describe 'Set-GenAIMemory (/memory)' {
             } | Out-Null
             # In-memory only, per Update-GenAIMemoryRecallStat's own contract - simulates this fact
             # having been recalled once this session, so /memory list's recall column has a real
-            # count to render instead of 'never'.
-            Update-GenAIMemoryRecallStat -Name @('e2e-fact')
+            # count to render instead of 'never'. Keyed (scope, name), and scoped to this test's own
+            # root so nothing reads or writes the developer's real store.
+            Update-GenAIMemoryRecallStat -Root $R -Key @('global:e2e-fact')
 
             $out = [System.Collections.Generic.List[string]]::new()
             Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
@@ -325,6 +326,64 @@ Describe 'Set-GenAIMemory rm confirm names its target in the prompt' {
             Mock Read-GenAIPrompt { 'YES' }
             Set-GenAIMemory -CommandInput 'rm doomed' -Root $R
             @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
+        }
+    }
+}
+
+Describe 'Set-GenAIMemory undo confirm states its real scope' {
+    # Final review, IMPORTANT 2. The gate named ONE commit subject while the revert could touch more
+    # than the fact that subject names: every mutation syncs the whole store, so an uncommitted hand
+    # edit is swept into the next 'remember:' commit and reverted along with it. No data is lost
+    # (undo is itself a commit), but a destructive gate must describe what it does.
+    BeforeEach {
+        $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        Remove-Item Env:\POWERGENAI_NO_MEMORY_GIT -ErrorAction SilentlyContinue
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $script:genAISessionWorkingDir = 'C:\w'
+            Save-GenAIMemory -Root $R -Scope global -HistoryNote 'remember: keeper (global, human)' -Memory @{
+                Name = 'keeper'; Description = 'stays'; Type = 'user'
+                Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'ORIGINAL-KEEPER'
+            } | Out-Null
+        }
+    }
+    It 'lists the files a revert would touch, including one the subject does not name' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $keeperPath = (@(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'keeper' }))[0].Path
+            $orig = Get-Content -LiteralPath $keeperPath -Raw
+            Set-Content -LiteralPath $keeperPath -Value ($orig -replace 'ORIGINAL-KEEPER', 'MY-IMPORTANT-HAND-EDIT') -NoNewline -Encoding UTF8
+
+            Save-GenAIMemory -Root $R -Scope global -HistoryNote 'remember: unrelated (global, human)' -Memory @{
+                Name = 'unrelated'; Description = 'new'; Type = 'user'
+                Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW'
+            } | Out-Null
+
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Mock Read-GenAIPrompt { 'n' }
+            Set-GenAIMemory -CommandInput 'undo' -Root $R
+            $joined = $out -join "`n"
+
+            $joined | Should -Match 'About to revert: remember: unrelated'
+            $joined | Should -Match 'Reverts 2 file'
+            $joined | Should -Match 'keeper\.md' -Because 'the user must see the hand edit is in scope before answering'
+            $joined | Should -Match 'unrelated\.md'
+        }
+    }
+    It 'says so plainly when the affected files cannot be determined, instead of implying none' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Save-GenAIMemory -Root $R -Scope global -HistoryNote 'remember: second (global, human)' -Memory @{
+                Name = 'second'; Description = 'new'; Type = 'user'
+                Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW'
+            } | Out-Null
+            Mock Expand-GenAIGitTree { throw 'corrupt tree' }
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Mock Read-GenAIPrompt { 'n' }
+            Set-GenAIMemory -CommandInput 'undo' -Root $R
+            ($out -join "`n") | Should -Match 'could not determine which files'
         }
     }
 }

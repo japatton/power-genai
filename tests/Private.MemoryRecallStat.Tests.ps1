@@ -17,13 +17,60 @@ Describe 'recall statistics' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
             Get-GenAIMemoryRecallStat -Root $R | Out-Null
-            Update-GenAIMemoryRecallStat -Name @('pester-pin')
-            Update-GenAIMemoryRecallStat -Name @('pester-pin')
+            Update-GenAIMemoryRecallStat -Root $R -Key @('workspace:pester-pin')
+            Update-GenAIMemoryRecallStat -Root $R -Key @('workspace:pester-pin')
             Save-GenAIMemoryRecallStat -Root $R
             $script:GenAIRecallStats = $null
             $reloaded = Get-GenAIMemoryRecallStat -Root $R
-            $reloaded['pester-pin'].RecallCount | Should -Be 2
-            $reloaded['pester-pin'].LastRecalled | Should -Not -BeNullOrEmpty
+            $reloaded['workspace:pester-pin'].RecallCount | Should -Be 2
+            $reloaded['workspace:pester-pin'].LastRecalled | Should -Not -BeNullOrEmpty
+        }
+    }
+
+    # --- Final review, CRITICAL 1: the load -> accumulate -> flush ROUND TRIP ---------------------
+    #
+    # The gap that let the defect ship. Every previous test either loaded explicitly first (which
+    # production only does when the user happens to run /memory list) or asserted on a single
+    # session's table, so nothing exercised what a plain session actually does: recall on every turn,
+    # never touch /memory list, flush the whole table over the sidecar on exit. Update seeded an
+    # EMPTY table in that case, so the flush destroyed every fact it had not personally seen.
+    #
+    # Mutation check for anyone editing this: delete the Get-GenAIMemoryRecallStat call from
+    # Update-GenAIMemoryRecallStat and this test must fail (beta vanishes, alpha regresses to 1).
+    It 'accumulates across sessions - a session that never runs /memory list must not wipe the sidecar' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $fresh = { $script:GenAIRecallStats = $null; $script:GenAIRecallStatsRoot = $null }
+
+            # --- session 1: recalls alpha and beta twice each, then exits (flush at session close).
+            # NOTE: no Get-GenAIMemoryRecallStat call anywhere - that is the whole point. A session
+            # only loads via /memory list, which an ordinary session never runs.
+            & $fresh
+            Update-GenAIMemoryRecallStat -Root $R -Key @('global:alpha', 'workspace:beta')
+            Update-GenAIMemoryRecallStat -Root $R -Key @('global:alpha', 'workspace:beta')
+            Save-GenAIMemoryRecallStat -Root $R
+
+            # --- session 2 (fresh process): recalls ONLY alpha, then exits.
+            & $fresh
+            Update-GenAIMemoryRecallStat -Root $R -Key @('global:alpha')
+            Save-GenAIMemoryRecallStat -Root $R
+
+            # --- session 3 reads what actually survived on disk.
+            & $fresh
+            $final = Get-GenAIMemoryRecallStat -Root $R
+            $final['workspace:beta'] | Should -Not -BeNullOrEmpty -Because 'session 2 must not destroy a fact it never recalled'
+            $final['workspace:beta'].RecallCount | Should -Be 2
+            $final['global:alpha'].RecallCount | Should -Be 3 -Because 'counts accumulate across sessions, never restart'
+        }
+    }
+    It 'loading is a READ - the accumulate path creates no sidecar when none exists' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            # The Critical 1 fix put a loader on the per-turn recall path. It must stay a read: the
+            # sub-project's central invariant is that recall never writes.
+            Update-GenAIMemoryRecallStat -Root $R -Key @('global:alpha')
+            Test-Path -LiteralPath (Join-Path (Get-GenAIMemoryPath -Scope root -Root $R) '.recall-stats.json') |
+                Should -BeFalse
         }
     }
     It 'writes NO file until flushed - at the explicit root AND at the default (unqualified) root' {
@@ -38,7 +85,7 @@ Describe 'recall statistics' {
             Mock Get-GenAIAppDataRoot { $defaultRoot }
 
             Get-GenAIMemoryRecallStat -Root $R | Out-Null
-            Update-GenAIMemoryRecallStat -Name @('pester-pin')
+            Update-GenAIMemoryRecallStat -Root $R -Key @('workspace:pester-pin')
 
             $sideAtRoot = Join-Path (Get-GenAIMemoryPath -Scope root -Root $R) '.recall-stats.json'
             $sideAtDefault = Join-Path (Get-GenAIMemoryPath -Scope root) '.recall-stats.json'
@@ -75,7 +122,7 @@ Describe 'recall statistics' {
             # harvests the array's own CLR reflection properties (Length, Count, Rank, SyncRoot,
             # IsFixedSize) as if they were fact names. Recording a recall and flushing must not
             # re-emit any of those onto disk, self-healing the sidecar instead of compounding it.
-            Update-GenAIMemoryRecallStat -Name @('pester-pin')
+            Update-GenAIMemoryRecallStat -Root $R -Key @('workspace:pester-pin')
             Save-GenAIMemoryRecallStat -Root $R
             $onDisk = Get-Content -LiteralPath $sidecar -Raw
             $onDisk | Should -Not -Match 'Length'
@@ -141,7 +188,7 @@ Describe 'recall statistics' {
             $rootB = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
 
             Get-GenAIMemoryRecallStat -Root $RootA | Out-Null
-            Update-GenAIMemoryRecallStat -Name @('fact-a')
+            Update-GenAIMemoryRecallStat -Root $RootA -Key @('fact-a')
             Save-GenAIMemoryRecallStat -Root $RootA
 
             $dirB = Get-GenAIMemoryPath -Scope root -Root $rootB
@@ -163,9 +210,64 @@ Describe 'recall statistics' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
             Get-GenAIMemoryRecallStat -Root $R | Out-Null
-            Update-GenAIMemoryRecallStat -Name @('x')
+            Update-GenAIMemoryRecallStat -Root $R -Key @('global:x')
             Mock Set-Content { throw 'read-only volume' }
             { Save-GenAIMemoryRecallStat -Root $R } | Should -Not -Throw
+        }
+    }
+
+    # --- Final review, MINOR 4: LastRecalled must round-trip ------------------------------------
+    It 'round-trips LastRecalled in the sortable format, not the current culture''s' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            # ConvertFrom-Json turns the stored ISO string into a real [datetime]; stringifying THAT
+            # re-emits "01/01/2026 00:00:00" (or whatever the box's culture says), which the next
+            # flush would persist - the field drifts into a locale-dependent spelling nothing can
+            # reliably parse. Load-then-flush must leave the shape unchanged.
+            $dir = Get-GenAIMemoryPath -Scope root -Root $R
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $sidecar = Join-Path $dir '.recall-stats.json'
+            '{"global:dated": {"LastRecalled": "2026-01-02T03:04:05", "RecallCount": 1}}' |
+                Set-Content -LiteralPath $sidecar -Encoding UTF8
+
+            $stats = Get-GenAIMemoryRecallStat -Root $R
+            $stats['global:dated'].LastRecalled | Should -Be '2026-01-02T03:04:05'
+
+            Save-GenAIMemoryRecallStat -Root $R
+            (Get-Content -LiteralPath $sidecar -Raw) | Should -Match '2026-01-02T03:04:05'
+            (Get-Content -LiteralPath $sidecar -Raw) | Should -Not -Match '01/02/2026'
+        }
+    }
+
+    # --- Final review, MINOR 5: keys are (scope, name), and a legacy sidecar migrates ------------
+    It 'keeps separate counters for the same name in two scopes' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            # The design keys on (scope, name). Sharing one counter let a recall of the workspace
+            # copy suppress the global copy's legitimate 'stale' flag.
+            Update-GenAIMemoryRecallStat -Root $R -Key @('workspace:pester-pin')
+            Update-GenAIMemoryRecallStat -Root $R -Key @('workspace:pester-pin')
+            $stats = Get-GenAIMemoryRecallStat -Root $R
+            $stats['workspace:pester-pin'].RecallCount | Should -Be 2
+            $stats.ContainsKey('global:pester-pin') | Should -BeFalse
+        }
+    }
+    It 'migrates a pre-(scope,name) sidecar entry onto the scoped key, without losing or double-counting it' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $dir = Get-GenAIMemoryPath -Scope root -Root $R
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            '{"pester-pin": {"LastRecalled": "2026-01-02T03:04:05", "RecallCount": 7}}' |
+                Set-Content -LiteralPath (Join-Path $dir '.recall-stats.json') -Encoding UTF8
+
+            # Loading keeps the legacy entry verbatim - nothing is discarded on read.
+            $stats = Get-GenAIMemoryRecallStat -Root $R
+            $stats['pester-pin'].RecallCount | Should -Be 7
+
+            # The first scoped recall adopts that history and retires the legacy key.
+            Update-GenAIMemoryRecallStat -Root $R -Key @('workspace:pester-pin')
+            $stats['workspace:pester-pin'].RecallCount | Should -Be 8
+            $stats.ContainsKey('pester-pin') | Should -BeFalse -Because 'keeping both would double-count the same fact'
         }
     }
 }
@@ -174,6 +276,8 @@ Describe 'THE INVARIANT: recall never writes to a memory file and never commits'
     It 'a recall changes no memory file and produces no commit' {
         InModuleScope PowerGenAI {
             $R = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $script:GenAIRecallStats = $null
+            $script:GenAIRecallStatsRoot = $null
             $script:genAISessionWorkingDir = 'wd'
             $m = @{ Name = 'pester-pin'; Description = 'the suite needs pester five'; Type = 'project'
                     Triggers = @('pester', 'suite'); Source = 'human'
@@ -186,11 +290,40 @@ Describe 'THE INVARIANT: recall never writes to a memory file and never commits'
             $hashBefore = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash
             $mtimeBefore = (Get-Item -LiteralPath $p).LastWriteTimeUtc
 
-            Update-GenAIRecallBlock -UserText 'what about pester and the suite?' -AssistantText ''
+            # MANY consecutive recalls, not one: the Critical 1 fix put a sidecar LOAD on this path,
+            # and a load that ever became a load-or-create (or that a future edit turned into a
+            # flush) would break the invariant on the second turn, not the first.
+            1..10 | ForEach-Object {
+                Update-GenAIRecallBlock -UserText 'what about pester and the suite?' -AssistantText '' -Root $R
+            }
+            @($script:GenAIRecalledNames) | Should -Contain 'pester-pin' -Because 'the recall must actually have happened for this to prove anything'
 
             (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash | Should -Be $hashBefore
             (Get-Item -LiteralPath $p).LastWriteTimeUtc | Should -Be $mtimeBefore
             @(Get-GenAIGitLog -RepoPath $repo).Count | Should -Be $before
+            # And the sidecar itself - the one file recall is allowed to know about - stays unwritten
+            # until an explicit flush.
+            Test-Path -LiteralPath (Join-Path $repo '.recall-stats.json') | Should -BeFalse
+        }
+    }
+    It 'counts every one of those recalls, scoped to the fact''s own scope' {
+        InModuleScope PowerGenAI {
+            $R = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $script:GenAIRecallStats = $null
+            $script:GenAIRecallStatsRoot = $null
+            $script:genAISessionWorkingDir = 'wd'
+            $m = @{ Name = 'pester-pin'; Description = 'the suite needs pester five'; Type = 'project'
+                    Triggers = @('pester', 'suite'); Source = 'human'
+                    Created = 'c'; Updated = 'u'; Body = 'bootstrap installs pester six' }
+            Save-GenAIMemory -Memory $m -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: pester-pin (workspace, human)' | Out-Null
+            Import-GenAIMemoryStore -WorkingDir 'wd' -Root $R
+
+            1..3 | ForEach-Object {
+                Update-GenAIRecallBlock -UserText 'what about pester and the suite?' -AssistantText '' -Root $R
+            }
+            $stats = Get-GenAIMemoryRecallStat -Root $R
+            $stats['workspace:pester-pin'].RecallCount | Should -Be 3
+            $stats.ContainsKey('pester-pin') | Should -BeFalse -Because 'the wiring must emit the scope-qualified key, not the bare name'
         }
     }
 }

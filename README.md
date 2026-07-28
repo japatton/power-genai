@@ -337,8 +337,9 @@ human-editable, living beside Sessions under the app-data dir
   but a fact whose opening words contain no letters or digits at all (`/remember !!!`) is refused,
   because no name could be derived from it.
 - **`/memory`** lists every fact with its type, scope, **source** (`human` for anything you wrote,
-  `distilled` for a model-proposed fact you approved), age, recall count, and a `stale` marker (with
-  a prune hint) when anything qualifies — see **Staleness** below. `show`, `search`, `rm` (confirms),
+  `distilled` for a model-proposed fact you approved), age, how often *and how recently* it's been
+  recalled (`x3 12d`, or `never`), and a `stale` marker (with a prune hint) when anything qualifies —
+  see **Staleness** below. `show`, `search`, `rm` (confirms),
   and `promote`/`demote` (move between scopes) round it out; `history`/`undo` are covered next.
 - A generated **index** of names and summaries rides into the standing prompt on every turn, capped
   at 8000 characters. `/context` reports what the standing prompt costs, separately from history.
@@ -403,8 +404,11 @@ to fire on it — reach for `/recall <name>`, or give the fact ASCII `triggers:`
 **History and undo.** Every write, removal, and scope move commits the memory store to a git
 repository at the store root — created automatically the first time it's needed, using PowerGenAI's
 own pure-PowerShell git engine, so **no `git` binary is required**. `/memory history [n]` lists the
-`n` most recent commits (default 15), newest first; `/memory undo` shows what it's about to revert,
-asks to confirm, then reverts it — and that revert is itself committed, so undoing an undo works.
+`n` most recent commits (default 15), newest first; `/memory undo` shows what it's about to revert —
+the commit's subject *and* the files that revert would change — asks to confirm, then reverts it, and
+that revert is itself committed, so undoing an undo works. The file list matters because each commit
+syncs the whole store: a hand edit made since the last commit rides along in the next `remember:`
+commit, so undoing it reverts that edit too (recoverably — undo an undo to get it back).
 
 Undo is careful about content it never committed: the store is meant to be hand-edited, so before
 reverting, undo first checkpoints any uncommitted `.md` changes it finds (a hand edit, a
@@ -418,11 +422,13 @@ or `git checkout` inside the store yourself to inspect or recover anything by ha
 `POWERGENAI_NO_MEMORY_GIT` to stop new commits from being made — reads, `/memory list`, and
 staleness keep working exactly as before.
 
-**Staleness.** `/memory list` shows each fact's age and how many times it's been recalled, and marks
-a fact `stale` when it has **never** been recalled *and* hasn't been updated in 90 days. Both
-conditions must hold, so a fact you rarely need but do occasionally use is never flagged. Nothing is
-ever deleted for you — the marker is only a prompt to run `/memory rm` yourself if you agree. Recall
-counts live in an un-versioned sidecar beside the store and are not part of the git history.
+**Staleness.** `/memory list` shows each fact's age plus how many times and how long ago it was
+recalled (`x3 12d` — three recalls, the last 12 days ago), and marks a fact `stale` when it has
+**never** been recalled *and* hasn't been updated in 90 days. Both conditions must hold, so a fact
+you rarely need but do occasionally use is never flagged. Nothing is ever deleted for you — the
+marker is only a prompt to run `/memory rm` yourself if you agree. Recall counts live in an
+un-versioned sidecar beside the store, keyed per scope (so the same name in a workspace and in
+global keeps separate counts) and not part of the git history.
 
 ## Themes
 

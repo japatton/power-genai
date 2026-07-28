@@ -344,6 +344,73 @@ Describe 'Restore-GenAIMemoryPrevious' {
         }
     }
 
+    # --- Final review, IMPORTANT 2: the confirm gate must state its real scope ------------------
+
+    It 'reports EVERY file the revert would touch, including a hand edit swept into the same commit' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            # The reviewer's scenario. Save-GenAIMemoryHistoryPoint syncs the WHOLE store on every
+            # mutation (deliberately - otherwise a hand edit sits uncommitted forever and the next
+            # undo silently reverts it). So a hand edit made since the last commit rides along in the
+            # next 'remember:' commit, and undoing that commit reverts the hand edit too. Nothing is
+            # lost, but the gate said "About to revert: remember: unrelated" and reverted two files.
+            $keeperPath = Resolve-GenAIMemoryFilePath -Name 'first' -Scope workspace -WorkingDir 'wd' -Root $R
+            $orig = Get-Content -LiteralPath $keeperPath -Raw
+            Set-Content -LiteralPath $keeperPath -Value ($orig -replace 'ORIGINAL', 'MY-IMPORTANT-HAND-EDIT') -NoNewline -Encoding UTF8
+
+            $m2 = @{ Name = 'unrelated'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: unrelated (workspace, human)' | Out-Null
+
+            $peek = Resolve-GenAIMemoryUndoTarget -Root $R
+            $peek.Ok | Should -BeTrue
+            $peek.Subject | Should -Match '^remember: unrelated'
+            @($peek.Files).Count | Should -Be 2 -Because 'the commit swept in the hand edit as well as the new fact'
+            ($peek.Files -join ' ') | Should -Match 'first\.md'
+            ($peek.Files -join ' ') | Should -Match 'unrelated\.md'
+
+            # And the report is true: reverting really does put the hand edit back to ORIGINAL.
+            Restore-GenAIMemoryPrevious -Root $R | Out-Null
+            (Get-Content -LiteralPath $keeperPath -Raw) | Should -Match 'ORIGINAL'
+            (Get-Content -LiteralPath $keeperPath -Raw) | Should -Not -Match 'MY-IMPORTANT-HAND-EDIT'
+        }
+    }
+    It 'names exactly the one file a single-fact change touches' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)' | Out-Null
+            $peek = Resolve-GenAIMemoryUndoTarget -Root $R
+            @($peek.Files).Count | Should -Be 1
+            $peek.Files[0] | Should -Match 'second\.md$'
+        }
+    }
+    It 'reports a deletion as an affected file too' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $p = Resolve-GenAIMemoryFilePath -Name 'first' -Scope workspace -WorkingDir 'wd' -Root $R
+            Remove-Item -LiteralPath $p -Force
+            Save-GenAIMemoryHistoryPoint -Message 'rm: first (workspace, human)' -Root $R | Out-Null
+            $peek = Resolve-GenAIMemoryUndoTarget -Root $R
+            @($peek.Files).Count | Should -Be 1
+            $peek.Files[0] | Should -Match 'first\.md$'
+        }
+    }
+    It 'yields an empty (unknown) file list rather than throwing when the trees cannot be read' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)' | Out-Null
+            Mock Expand-GenAIGitTree { throw 'corrupt tree' }
+            $peek = Resolve-GenAIMemoryUndoTarget -Root $R
+            # Still resolvable - a broken scope report must not disable undo itself.
+            $peek.Ok | Should -BeTrue
+            @($peek.Files).Count | Should -Be 0
+        }
+    }
+
     It 'reports success with a warning (not failure) when the index write fails mid-restore, and the cache reflects the partial disk change' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)

@@ -35,6 +35,78 @@ function Test-GenAIMemoryUndoCheckpointCommit {
     return $Message -match [regex]::Escape($script:GenAIMemoryUndoCheckpointMarker)
 }
 
+function Get-GenAIMemoryCommitChange {
+    <#
+    .SYNOPSIS
+        The store-relative paths whose content differs between two commits.
+    .DESCRIPTION
+        Compares the two commits' trees entry by entry and returns every path that was added,
+        removed, or modified, sorted. This is what makes the /memory undo confirm gate able to state
+        its real blast radius.
+
+        It has to be computed rather than inferred from the commit subject, because the two are
+        legitimately allowed to disagree: Save-GenAIMemoryHistoryPoint SYNCS the whole store on every
+        mutation (so a hand edit is never left uncommitted and silently reverted later), while the
+        subject names the one fact the user acted on. A hand edit made since the previous commit is
+        therefore swept into the next "remember: X" commit - correct, and no data is at risk since
+        undo-of-undo recovers it, but a gate that says "revert remember: X" while also reverting the
+        user's edit to an unrelated fact is not informed consent. The gate must name what it does.
+
+        Never throws: a comparison that cannot be completed yields an empty set, which callers read
+        as "unknown" rather than "nothing changed" (a commit that changed nothing is impossible here
+        - Save-GenAIMemoryHistoryPoint's no-op guard never mints one).
+    .PARAMETER RepoPath
+        The memory repo root.
+    .PARAMETER CommitId
+        The newer commit.
+    .PARAMETER ParentId
+        The commit to compare against (its parent).
+    .EXAMPLE
+        Get-GenAIMemoryCommitChange -RepoPath $repo -CommitId $t.Id -ParentId $p.Id
+    .NOTES
+        PowerShell 7.6+. Private (not exported). Read-only; never throws.
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoPath,
+        [AllowEmptyString()][string]$CommitId = '',
+        [AllowEmptyString()][string]$ParentId = ''
+    )
+
+    try {
+        # $repo is passed in rather than captured, so the reader is explicit about every input it
+        # reads (and so a static analyzer can see the parameter is used).
+        $readTree = {
+            param([string]$repo, [string]$id)
+            $map = @{}
+            if (-not [string]::IsNullOrWhiteSpace($id)) {
+                $commit = ConvertFrom-GenAIGitCommit -Content (Get-GenAIGitObject -RepoPath $repo -Id $id).Content
+                foreach ($e in @(Expand-GenAIGitTree -RepoPath $repo -TreeId $commit.Tree)) {
+                    $map[[string]$e.Path] = [string]$e.Id
+                }
+            }
+            return $map
+        }
+        $before = & $readTree $RepoPath $ParentId
+        $after = & $readTree $RepoPath $CommitId
+
+        $paths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($k in @($before.Keys)) { [void]$paths.Add($k) }
+        foreach ($k in @($after.Keys)) { [void]$paths.Add($k) }
+
+        $changed = [System.Collections.Generic.List[string]]::new()
+        foreach ($k in $paths) {
+            $b = if ($before.ContainsKey($k)) { [string]$before[$k] } else { '' }
+            $a = if ($after.ContainsKey($k)) { [string]$after[$k] } else { '' }
+            if ($a -ne $b) { $changed.Add($k) }
+        }
+        return @($changed | Sort-Object)
+    } catch {
+        return @()
+    }
+}
+
 function Resolve-GenAIMemoryUndoTarget {
     <#
     .SYNOPSIS
@@ -54,10 +126,20 @@ function Resolve-GenAIMemoryUndoTarget {
         undo"). Skips any leading checkpoint commits (Test-GenAIMemoryUndoCheckpointCommit) when
         picking the target, exactly as the revert itself must.
 
+        Also reports WHICH FILES reverting would touch (Files), because the subject alone understates
+        it. Save-GenAIMemoryHistoryPoint syncs the whole store on every mutation, so a hand edit made
+        since the last commit rides along in the next "remember: X" commit - undoing that commit then
+        reverts the hand edit too. Nothing is lost (undo is itself a commit, so undo-of-undo recovers
+        it), but a destructive gate must describe its real scope, not just the one fact the subject
+        names. Same lesson as the Target/Subject unification above, one level up.
+
         Read-only: never checkpoints, never restores, never commits, never refreshes the cache.
 
-        NEVER throws; reports @{ Ok; Repo; Target; Parent; Subject; Reason } instead. Target/Parent
-        are the raw Get-GenAIGitLog records (Id/Message/...); Subject is Target's first message line.
+        NEVER throws; reports @{ Ok; Repo; Target; Parent; Subject; Files; Reason } instead.
+        Target/Parent are the raw Get-GenAIGitLog records (Id/Message/...); Subject is Target's first
+        message line; Files is the store-relative paths the revert would change, or empty when that
+        could not be determined (never "nothing changed" - the no-op guard makes empty commits
+        impossible).
     .PARAMETER Root
         Override for the memory store base dir (tests pass a TestDrive path).
     .EXAMPLE
@@ -68,7 +150,7 @@ function Resolve-GenAIMemoryUndoTarget {
     [CmdletBinding()]
     param([string]$Root)
 
-    $out = @{ Ok = $false; Repo = ''; Target = $null; Parent = $null; Subject = ''; Reason = '' }
+    $out = @{ Ok = $false; Repo = ''; Target = $null; Parent = $null; Subject = ''; Files = @(); Reason = '' }
     try {
         if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_MEMORY_GIT)) {
             $out.Reason = 'memory history is disabled (POWERGENAI_NO_MEMORY_GIT); nothing trustworthy to revert to'
@@ -90,6 +172,10 @@ function Resolve-GenAIMemoryUndoTarget {
         $out.Target = $log[$targetIndex]
         $out.Parent = $log[$targetIndex + 1]
         $out.Subject = (([string]$out.Target.Message) -split "`n")[0].Trim()
+        # What reverting would actually touch - see Get-GenAIMemoryCommitChange. Resolved HERE so the
+        # confirm prompt and the revert read one answer, exactly as they do for Target/Subject.
+        $out.Files = @(Get-GenAIMemoryCommitChange -RepoPath $repo `
+            -CommitId ([string]$out.Target.Id) -ParentId ([string]$out.Parent.Id))
         $out.Ok = $true
         return $out
     } catch {

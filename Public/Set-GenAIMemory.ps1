@@ -72,8 +72,13 @@ function Set-GenAIMemory {
                 $s = Format-GenAIMemoryStaleness -Memory $h -Stats $stats
                 if ($s.IsStale) { $staleCount++ }
                 $mark = if ($s.IsStale) { ' stale' } else { '' }
-                Write-Host ("  {0,-28} {1,-10} {2,-10} {3,-10} {4,5} {5,-6}{6}" -f `
-                    $m.Name, $m.Type, $m.Scope, $m.Source, $s.AgeText, $s.RecallText, $mark) -ForegroundColor Gray
+                # Count AND how long ago in one column ("x3 12d" / "never"): the design promises
+                # /memory list says when a fact was last recalled, and a separate timestamp column
+                # would not fit beside name/type/scope/source/age on an 80-column console.
+                $recall = if ([string]::IsNullOrEmpty([string]$s.LastRecalledText)) { [string]$s.RecallText }
+                          else { "$($s.RecallText) $($s.LastRecalledText)" }
+                Write-Host ("  {0,-28} {1,-10} {2,-10} {3,-10} {4,5} {5,-10}{6}" -f `
+                    $m.Name, $m.Type, $m.Scope, $m.Source, $s.AgeText, $recall, $mark) -ForegroundColor Gray
                 if (-not [string]::IsNullOrWhiteSpace([string]$m.Description)) {
                     Write-Host ("      " + [string]$m.Description) -ForegroundColor DarkGray
                 }
@@ -166,9 +171,10 @@ function Set-GenAIMemory {
                 return
             }
             # ONE history point covering both the copy and the delete, so a scope move is a single
-            # revertable commit rather than two. $verb (not a hardcoded 'promote') so a demote logs
-            # as 'demote:' - the brief's literal snippet hardcodes 'promote:' for both branches,
-            # which would mislabel a demote's commit subject; see task-4-report.md for this deviation.
+            # revertable commit rather than two. The subject is built from $verb rather than a
+            # hardcoded 'promote:', so a demote logs as 'demote:'; the message format is greppable
+            # and it is what the /memory undo confirm gate reads back to the user, so a demote
+            # labelled 'promote:' would misdescribe the change in both places.
             Save-GenAIMemoryHistoryPoint -Message "$($verb): $($m.Name) ($($m.Scope) -> $target)" -Root $Root | Out-Null
             Write-Host "`n• Moved '$($m.Name)' to the $target scope.`n" -ForegroundColor Cyan
             return
@@ -197,6 +203,21 @@ function Set-GenAIMemory {
             $peek = Resolve-GenAIMemoryUndoTarget -Root $Root
             if (-not $peek.Ok) { Write-Host "`n• Nothing to undo: $($peek.Reason)`n" -ForegroundColor Yellow; return }
             Write-Host "`nAbout to revert: $($peek.Subject)" -ForegroundColor Cyan
+            # The subject names ONE fact; the commit can legitimately carry more. Every mutation syncs
+            # the whole store (so a hand edit is never left uncommitted and reverted later by
+            # surprise), which means an edit made since the last commit rides along in the next
+            # 'remember:' commit - and undoing that commit reverts it too. Nothing is lost, but a
+            # destructive gate has to state its real scope, so list the files.
+            $files = @($peek.Files)
+            if ($files.Count -gt 0) {
+                $shown = @($files | Select-Object -First 4)
+                $more = if ($files.Count -gt $shown.Count) { ", +$($files.Count - $shown.Count) more" } else { '' }
+                Write-Host ("  Reverts $($files.Count) file(s): " + ($shown -join ', ') + $more) -ForegroundColor Yellow
+            } else {
+                # Empty means the comparison failed, never "changed nothing" - the no-op guard makes
+                # empty commits impossible. Say so rather than imply a zero-file revert.
+                Write-Host '  (could not determine which files this affects)' -ForegroundColor Yellow
+            }
             $ans = Read-GenAIPrompt -Prompt 'Undo this memory change? (y/N)'
             if ([string]$ans -notmatch '^(y|yes)$') { Write-Host "`n• Kept.`n" -ForegroundColor Cyan; return }
             $r = Restore-GenAIMemoryPrevious -Root $Root
