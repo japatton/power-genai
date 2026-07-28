@@ -294,7 +294,24 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$
             if ($cnBare -ieq $FeatureName) { continue }                  # self-reference (global: or bare)
             if ($cn -ieq 'Invoke-GenAIRestCall') { continue }            # dedicated check above owns this
 
-            $ri = Get-Command -Name $cn -ErrorAction SilentlyContinue
+            # Get-Command's -Name is a WILDCARD pattern, and -ErrorAction SilentlyContinue does
+            # NOT suppress a WildcardPatternException: it is thrown while compiling the pattern
+            # during parameter binding, before the cmdlet's own non-terminating-error machinery
+            # ever runs, so the common parameter has no effect on it. A generated command name
+            # containing '[', ']', '*', or '?' (e.g. a model emitting 'foo[bar') reproduces this -
+            # Get-Command -Name 'foo[bar' -ErrorAction SilentlyContinue throws instead of returning
+            # $null. Semantically we want "does a command with exactly this name exist", not a
+            # wildcard search, so escape first (a no-op for an ordinary name); the try/catch is
+            # belt-and-braces against any OTHER unanticipated Get-Command failure, because this is
+            # a pure validator that must never crash - a bad token must become a clean issue that
+            # feeds the /buildfeature retry loop, never an unhandled exception. Do not "simplify"
+            # this back to a bare call.
+            $cnEscaped = [System.Management.Automation.WildcardPattern]::Escape($cn)
+            try {
+                $ri = Get-Command -Name $cnEscaped -ErrorAction SilentlyContinue
+            } catch {
+                $ri = $null
+            }
             if (-not $ri) {
                 if (-not $flaggedCommands.ContainsKey($cn)) {
                     $flaggedCommands[$cn] = $true

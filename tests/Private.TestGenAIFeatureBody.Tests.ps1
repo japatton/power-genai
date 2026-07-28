@@ -168,6 +168,48 @@ Describe 'Test-GenAIFeatureBody' {
             @($v.Issues | Where-Object { $_ -match 'Get-FlorpData' }).Count | Should -Be 1
         }
     }
+    It 'reports a clean issue (not a throw) for a command name containing a wildcard metacharacter' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            # Reproduces a real /buildfeature generation: a model emitted a command-name token
+            # containing '[' (e.g. 'foo[bar'). Get-Command -Name 'foo[bar' -ErrorAction
+            # SilentlyContinue THROWS a WildcardPatternException (the ErrorAction common parameter
+            # does not suppress it - see Test-GenAIFeatureBody.ps1's command-resolution comment).
+            # This must surface as the ordinary unknown-command issue, not an unhandled exception.
+            $t = "COMMAND: x`nDESCRIPTION: d`n`n${f}powershell`nfoo[bar 1 2`n${f}"
+            $v = Test-GenAIFeatureBody -AiText $t -FeatureName 'Invoke-X' -Description 'd'
+            @($v.Issues | Where-Object { $_ -match "Unknown command 'foo\[bar'" }).Count | Should -Be 1
+        }
+    }
+    It 'does not let a typo containing ], *, or ? wildcard-match a real cmdlet it is not' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            # Unlike an unbalanced '[', a lone ']', '*', or '?' does not make Get-Command THROW -
+            # it makes it do a WILDCARD SEARCH instead of an exact-name lookup. Each of these bogus
+            # tokens is a wildcard pattern that happens to match the real 'Get-ChildItem' (a
+            # character class, a star, and a single-char wildcard respectively). Without escaping,
+            # Get-Command -Name would resolve the typo to Get-ChildItem and NO issue would be
+            # reported - silently accepting broken generated code. Each must instead be flagged as
+            # its own unknown command.
+            foreach ($bogus in @('Get-ChildIt[e]m', 'Get-ChildIt*m', 'Get-Chil?Item')) {
+                $t = "COMMAND: x`nDESCRIPTION: d`n`n${f}powershell`n$bogus`n${f}"
+                $v = Test-GenAIFeatureBody -AiText $t -FeatureName 'Invoke-X' -Description 'd'
+                @($v.Issues | Where-Object { $_ -match [regex]::Escape("Unknown command '$bogus'") }).Count | Should -Be 1
+            }
+        }
+    }
+    It 'still resolves an ordinary real cmdlet and still flags a genuinely unknown ordinary name' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            # Guards against the fix over-correcting: escaping (WildcardPattern]::Escape) must be a
+            # no-op for names with no metacharacters, so real commands keep resolving and bogus
+            # ordinary names keep being flagged exactly as before.
+            $t = "COMMAND: x`nDESCRIPTION: d`n`n${f}powershell`nGet-ChildItem -Path `$env:TEMP | Out-Null`nGet-TotallyBogusThing`n${f}"
+            $v = Test-GenAIFeatureBody -AiText $t -FeatureName 'Invoke-X' -Description 'd'
+            @($v.Issues | Where-Object { $_ -match 'Get-ChildItem' }).Count | Should -Be 0
+            @($v.Issues | Where-Object { $_ -match "Unknown command 'Get-TotallyBogusThing'" }).Count | Should -Be 1
+        }
+    }
     It 'hard-fails a known command called with a nonexistent parameter' {
         InModuleScope PowerGenAI {
             $f = [string]([char]96) * 3
