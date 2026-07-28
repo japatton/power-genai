@@ -383,4 +383,54 @@ for ($i = 1; $i -lt $units.Count; $i++) {
             Should -Invoke Invoke-ScriptAnalyzer -Times 0 -Exactly
         }
     }
+
+    # --- Fix 4 (buildfeature-guardrails, batch 2): contract-metadata leak ---
+    #
+    # F01-R2 is the real battery fixture that motivated this fix: the model wrapped all four
+    # contract fields (COMMAND/DESCRIPTION/COMMANDTYPE/TESTHINT) in Write-Host calls instead of
+    # writing bare lines, so the line-start-only strip missed every one of them and the generated
+    # /utcnow command's entire behaviour was printing protocol metadata - zero issues, zero
+    # warnings, "Validation passed".
+
+    It 'F01-R2: flags a wrapped contract-metadata leak (Write-Host "COMMAND: ...") as an issue' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+$currentTime = Get-Date -UFormat "%Y-%m-%d %H:%M:%S"
+Write-Host "COMMAND: showtime" -NoNewline
+Write-Host "DESCRIPTION: Show current UTC time" -NoNewline
+Write-Host "COMMANDTYPE: Action" -NoNewline
+Write-Host "TESTHINT: /showtime"
+Write-Host $currentTime
+'@
+            $ai = "COMMAND: utcnow`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Get-UtcNow' -Description 'd'
+            ($r.Issues -join ' ') | Should -Match 'echoes contract metadata'
+        }
+    }
+
+    It 'silently strips bare COMMANDTYPE:/TESTHINT: lines echoed inside the block' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+COMMANDTYPE: Action
+TESTHINT: /foo bar
+Write-Host "hi $CommandInput"
+'@
+            $ai = "COMMAND: foo`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Foo' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+            $r.FullCode | Should -Not -Match 'COMMANDTYPE:'
+            $r.FullCode | Should -Not -Match 'TESTHINT:'
+        }
+    }
+
+    It 'does not flag a clean body that never mentions contract fields' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: greet`nDESCRIPTION: greet someone`n`n${f}powershell`nWrite-Host `"hi `$CommandInput`"`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'greet someone'
+            ($r.Issues -join ' ') | Should -Not -Match 'contract metadata'
+        }
+    }
 }

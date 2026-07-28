@@ -12,6 +12,11 @@
         Get-GenAIScriptAnalyzerIssues for why that check is Error-only and always optional -
         returning issues (hard, trigger a retry) and warnings (soft, shown as NOTE). No I/O, no
         gateway calls, and no code execution (PSScriptAnalyzer parses; it never runs anything).
+        Also (fix 4 of the buildfeature-guardrails work, from a 33-generation ollama battery): a
+        contract-metadata leak (COMMAND:/DESCRIPTION:/COMMANDTYPE:/TESTHINT: echoed back as the
+        feature's own output) is a hard ISSUE when wrapped in a statement (e.g. Write-Host "COMMAND:
+        ...") since silently deleting it could leave nonsensical code, but silently STRIPPED when
+        it is a bare drifted line (harmless, and stripping is the correct repair).
     .PARAMETER AiText
         The raw model response text.
     .PARAMETER FeatureName
@@ -115,14 +120,36 @@
         }
     }
     $rawBody = ($rawBody -replace "`r`n", "`n").Trim()
-    # If the model echoed the COMMAND/DESCRIPTION lines inside the block, drop them.
-    $rawBody = ($rawBody -replace '(?im)^\s*(COMMAND|DESCRIPTION)\s*:.*\n?', '').Trim()
+    # If the model echoed a BARE COMMAND:/DESCRIPTION:/COMMANDTYPE:/TESTHINT: line inside the
+    # block, drop it silently: a bare header line is pure drift (a duplicated label that adds
+    # nothing), and stripping it is exactly the right repair - the rest of the block is still a
+    # real body. This must cover all four contract fields, not just the two original ones: a
+    # generation that echoed only COMMANDTYPE:/TESTHINT: would otherwise sail through untouched.
+    $rawBody = ($rawBody -replace '(?im)^\s*(COMMAND|DESCRIPTION|COMMANDTYPE|TESTHINT)\s*:.*\n?', '').Trim()
 
     $issues   = @()
     $warnings = @()
 
     if ([string]::IsNullOrWhiteSpace($rawBody)) {
         $issues += "No code body found. Return the body inside a single ```powershell block (or the 'body' field of the JSON envelope)."
+    }
+
+    # Contract metadata that survives the bare-line strip above is a different, worse failure:
+    # the model WRAPPED the field in a statement instead of writing it bare - e.g.
+    #   Write-Host "COMMAND: showtime" -NoNewline
+    # (verbatim from the F01-R2 battery fixture, all four fields, one per Write-Host line). That
+    # line doesn't start with "COMMAND:" so the line-start strip above never touches it, and the
+    # generated /utcnow command's entire runtime behaviour was printing protocol metadata at the
+    # user - zero issues, validation passed. Silently deleting the string here would be WRONG in
+    # the other direction: the surrounding Write-Host call (or whatever statement wraps it) is the
+    # model's actual attempt at the feature, and removing just the literal could leave dead code,
+    # a syntax error, or a call with no purpose left. So this is a hard ISSUE instead of a strip -
+    # it sends the generation back through the retry loop so the model writes real behaviour.
+    # Case-SENSITIVE on purpose: the contract instructs the model to emit these fields in exact
+    # upper case, and real leaks reproduce that case verbatim, so matching only the exact tokens
+    # keeps this from firing on ordinary text that happens to contain the word "command".
+    if ($rawBody -match '(?<![A-Za-z])(COMMANDTYPE|COMMAND|DESCRIPTION|TESTHINT)\s*:') {
+        $issues += "The body still echoes contract metadata (COMMAND:/DESCRIPTION:/COMMANDTYPE:/TESTHINT:) as output instead of doing real work. Remove the echoed field(s) and write the feature's actual behavior."
     }
 
     # Anti-drift: the model must NOT re-emit the scaffold the tool already owns.
