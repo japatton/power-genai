@@ -5,8 +5,9 @@ function Set-GenAIMemory {
     .DESCRIPTION
         Subcommands: bare or 'list' (every memory with type, scope, and SOURCE), 'show <name>'
         (full body), 'rm <name>' (typed confirm), 'search <term>' (name/description/triggers/body),
-        'promote <name>' (workspace -> global), 'demote <name>' (global -> workspace), and 'distill'
-        (propose and accept memory candidates from the conversation). The list deliberately surfaces
+        'promote <name>' (workspace -> global), 'demote <name>' (global -> workspace), 'history
+        [n]' (recent memory-store commits, newest first), and 'distill' (propose and accept memory
+        candidates from the conversation). The list deliberately surfaces
         'source' so a model-distilled fact is visibly distinct from one you wrote - memories are
         injected into every subsequent prompt, so provenance must be legible at read time, not just
         recorded at write time. No AI call anywhere in this command except 'distill'.
@@ -149,19 +150,35 @@ function Set-GenAIMemory {
             Write-Host "`n• Moved '$($m.Name)' to the $target scope.`n" -ForegroundColor Cyan
             return
         }
+        'history' {
+            $n = 0
+            if (-not [string]::IsNullOrWhiteSpace($arg)) { [void][int]::TryParse($arg, [ref]$n) }
+            if ($n -le 0) { $n = 15 }
+            $entries = @(Get-GenAIMemoryHistory -Max $n -Root $Root)
+            if ($entries.Count -eq 0) {
+                Write-Host "`n• No memory history yet.`n" -ForegroundColor Yellow
+                return
+            }
+            Write-Host "`nMemory history ($($entries.Count))" -ForegroundColor Cyan
+            foreach ($e in $entries) {
+                Write-Host ("  {0}  {1:yyyy-MM-dd HH:mm}  {2}" -f $e.Short, $e.Date, $e.Subject) -ForegroundColor Gray
+            }
+            Write-Host "`n  Undo the most recent change with /memory undo.`n" -ForegroundColor DarkGray
+            return
+        }
         'distill' {
             # The model proposes; each candidate needs its own y. See Invoke-GenAIMemoryDistill.
             Invoke-GenAIMemoryDistill -Trigger 'distill' -Root $Root | Out-Null
             return
         }
         default {
-            Write-Host "`n• Usage: /memory [list|show <name>|rm <name>|search <term>|promote <name>|demote <name>|distill]`n" -ForegroundColor Yellow
+            Write-Host "`n• Usage: /memory [list|show <name>|rm <name>|search <term>|promote <name>|demote <name>|history [n]|distill]`n" -ForegroundColor Yellow
             return
         }
     }
 }
 
-Register-GenAISlashCommand -Name "memory" -Description "List/curate remembered facts (/memory [list|show|rm|search|promote|demote|distill])" -Type "Action" -Action {
+Register-GenAISlashCommand -Name "memory" -Description "List/curate remembered facts (/memory [list|show|rm|search|promote|demote|history|distill])" -Type "Action" -Action {
     param($CommandInput)
     Set-GenAIMemory -CommandInput $CommandInput
 }
