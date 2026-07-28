@@ -36,3 +36,45 @@ Describe 'the suite never writes to the real per-user app-data root' {
         $offenders | Should -BeNullOrEmpty -Because "these invoke Start-GenAIChat with -PersistHistory defaulting to `$true, which rewrites the developer's real history.txt: $($offenders -join ', ')"
     }
 }
+Describe 'Import-PowerGenAIForTest redirects the app-data root for the whole test process' {
+    # Dynamic counterpart to the AST guard above: proves the harness-level fix, not just one call
+    # site. Every store function (Save-GenAIMemory among them) takes an optional -Root so tests can
+    # point it at $TestDrive, but nothing enforced it - a forgotten -Root silently fell through to
+    # Get-GenAIAppDataRoot and wrote the developer's REAL profile. This happened four times in this
+    # project (three review probes, one implementer mutation) before Import-PowerGenAIForTest was
+    # extended to redirect $env:APPDATA for the whole process. This test calls Save-GenAIMemory with
+    # NO -Root and asserts the write landed under the redirected root and - the meaningful half -
+    # that nothing was created at the real, un-redirected path.
+    It 'a memory-store call with no -Root lands under the redirected root, not the real profile' {
+        # Compute what Get-GenAIAppDataRoot would resolve to WITHOUT the test-harness redirect, by
+        # reading it with APPDATA/USERPROFILE cleared - the same fallback chain the function itself
+        # uses (APPDATA -> USERPROFILE -> HOME/.config -> temp), so this is the developer's actual
+        # real root on whatever platform the suite runs on, not a hardcoded guess.
+        $savedAppData = $env:APPDATA
+        $savedUserProfile = $env:USERPROFILE
+        try {
+            Remove-Item Env:\APPDATA -ErrorAction SilentlyContinue
+            Remove-Item Env:\USERPROFILE -ErrorAction SilentlyContinue
+            $realRoot = InModuleScope PowerGenAI { Get-GenAIAppDataRoot }
+        } finally {
+            $env:APPDATA = $savedAppData
+            if ($null -ne $savedUserProfile) { $env:USERPROFILE = $savedUserProfile }
+        }
+        $realFactPath = Join-Path $realRoot 'Memory/global' 'zz-appdata-isolation-canary.md'
+
+        $mem = @{
+            Name = 'zz-appdata-isolation-canary'; Description = 'canary'; Type = 'user'
+            Triggers = @('canary'); Source = 'human'; Created = 'c'; Updated = 'u'
+            Body = 'proves a forgotten -Root cannot reach the real profile'
+        }
+        InModuleScope PowerGenAI -Parameters @{ M = $mem } {
+            param($M)
+            Save-GenAIMemory -Memory $M -Scope global -NoHistory | Out-Null
+        }
+
+        $realFactPath | Should -Not -Exist -Because 'a call with no -Root must never touch the developer real profile'
+
+        $redirectedFactPath = Join-Path $env:APPDATA 'PowerGenAI/Memory/global' 'zz-appdata-isolation-canary.md'
+        $redirectedFactPath | Should -Exist -Because 'the un-Rooted call should still land somewhere - the redirected scratch root'
+    }
+}
