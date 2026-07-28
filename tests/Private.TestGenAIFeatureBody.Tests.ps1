@@ -433,4 +433,43 @@ Write-Host "hi $CommandInput"
             ($r.Issues -join ' ') | Should -Not -Match 'contract metadata'
         }
     }
+
+    # --- Fix 5 (buildfeature-guardrails, batch 2): usage-text / registered-name cross-check ---
+    #
+    # F06-R2 is a real, otherwise-clean battery generation (0 issues under the existing suite):
+    # the body prints "Usage: /ip <dotted quad IPv4 address>" while the command actually registers
+    # as /testipv4. A user who types what the feature itself told them to type gets "unknown
+    # command". This is intentionally a WARNING: the body is fully functional under its real name,
+    # so a hard issue here would fail a working generation over a cosmetic label mismatch.
+
+    It 'F06-R2: warns (does not error) when Usage text names a different command than the one registered' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+if ([string]::IsNullOrWhiteSpace($CommandInput)) {
+    Write-Host "Usage: /ip <dotted quad IPv4 address>" -ForegroundColor Yellow
+    return
+}
+if (-not [System.Net.IPAddress]::TryParse($CommandInput, [ref]$null)) {
+    Write-Host "Invalid IPv4 address" -ForegroundColor Red
+    return
+}
+Write-Host "$CommandInput looks valid" -ForegroundColor Green
+'@
+            $ai = "COMMAND: testipv4`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Test-IPv4' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+            ($r.Warnings -join ' ') | Should -Match "Usage text says '/ip'"
+            ($r.Warnings -join ' ') | Should -Match 'testipv4'
+        }
+    }
+
+    It 'does not warn when the Usage text legitimately references another real command' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: brief`nDESCRIPTION: d`n`n${f}powershell`nWrite-Host `"Usage: /help for more options`"`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Get-Brief' -Description 'd' -ExistingCommands @('help', 'models')
+            @($r.Warnings | Where-Object { $_ -match 'unknown command' }).Count | Should -Be 0
+        }
+    }
 }

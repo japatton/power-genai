@@ -16,7 +16,11 @@
         contract-metadata leak (COMMAND:/DESCRIPTION:/COMMANDTYPE:/TESTHINT: echoed back as the
         feature's own output) is a hard ISSUE when wrapped in a statement (e.g. Write-Host "COMMAND:
         ...") since silently deleting it could leave nonsensical code, but silently STRIPPED when
-        it is a bare drifted line (harmless, and stripping is the correct repair).
+        it is a bare drifted line (harmless, and stripping is the correct repair). Also (fix 5): a
+        Usage: line naming a different slash-command than the one actually registered is a
+        WARNING (a body can be fully working under its real name, so this must not fail
+        generation - ExistingCommands is consulted so a Usage: line that legitimately references
+        another real command is not flagged).
     .PARAMETER AiText
         The raw model response text.
     .PARAMETER FeatureName
@@ -24,7 +28,9 @@
     .PARAMETER Description
         The original feature request (used as a description/help fallback).
     .PARAMETER ExistingCommands
-        The currently-registered slash-command names, used to compute WillOverwrite.
+        The currently-registered slash-command names, used to compute WillOverwrite and (as a
+        legitimate-mention escape hatch) to avoid flagging a Usage: line that names another real
+        command on purpose.
     .OUTPUTS
         [pscustomobject] with Command, Description, DescEscaped, CommandType, TestHint, FullCode,
         Issues, Warnings, WillOverwrite.
@@ -375,6 +381,30 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$
     if (-not [string]::IsNullOrWhiteSpace($rawBody)) {
         if ($commandType -eq 'Prompt' -and $rawBody -match '(?i)Invoke-GenAI(Rest|Stream)Call') {
             $warnings += 'Prompt-type body calls the gateway itself; the dispatcher already sends the returned prompt to the AI (double call).'
+        }
+
+        # Usage-text / registered-name cross-check: 9 of 20 battery generations wrote a working
+        # "Usage: /xxx ..." hint whose slash-command name did NOT match the name this feature
+        # actually registers under (e.g. body says "Usage: /ip <address>" while the command
+        # registers as /testipv4, from the real F06-R2 fixture). A user who types exactly what the
+        # feature itself told them to type gets "unknown command". This is a WARNING, not a hard
+        # issue: F06-R2 is otherwise a clean, working generation (0 issues) - the code runs
+        # correctly under its real name - so failing it outright would punish a cosmetic label
+        # mismatch as hard as a broken feature. The review screen already shows the assembled
+        # diff (including the true /command name), so surfacing a NOTE lets the human judge
+        # whether it matters, and the model can trivially fix it on request if it does. Scoped to
+        # "Usage:" text specifically (not any "/word" in the body) so a feature that legitimately
+        # references another real command in passing - "see /help for options" - is not flagged;
+        # -ExistingCommands is still consulted as a second escape hatch for a Usage: line that
+        # intentionally points at another genuine command.
+        $flaggedUsageMismatch = @{}
+        foreach ($um in [regex]::Matches($rawBody, '(?i)Usage:\s*/(\w+)')) {
+            $usageCmd = ($um.Groups[1].Value -replace '[^a-zA-Z0-9]', '').ToLower()
+            if (-not $usageCmd -or $usageCmd -eq $command) { continue }
+            if ($ExistingCommands -contains $usageCmd) { continue }
+            if ($flaggedUsageMismatch.ContainsKey($usageCmd)) { continue }
+            $flaggedUsageMismatch[$usageCmd] = $true
+            $warnings += ("Usage text says '/" + $um.Groups[1].Value + "' but this feature registers as '/" + $command + "'. A user who types what the usage line says will get 'unknown command'.")
         }
     }
 
