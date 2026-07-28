@@ -334,6 +334,16 @@ containing ONLY the function body. Do not include a function declaration, param(
 
         # --- Advisory critique on the fast model (static review; never blocks) ---
         $lastCritique = @(Get-GenAIFeatureCritique -Code $fullCode)
+        # The critique is silent (0 concerns) both when it ran clean AND when it could not run at
+        # all (e.g. GENAI_FAST_MODEL unresolved on the active provider - the ollama case that
+        # motivated this notice). Left unflagged, that silence reads exactly like a passed review.
+        # $script:genAICritiqueFailed is the side channel Get-GenAIFeatureCritique sets to
+        # distinguish the two; this is advisory-only (never blocks/retries/fails the build), so it
+        # is shown here at the call site rather than inside the helper - the helper's job is only
+        # to report what happened, not to decide how /buildfeature's output should look.
+        if ($script:genAICritiqueFailed) {
+            Write-GenAIOutput -Text "• NOTE    : Advisory critique did not run (reviewer model unavailable) - this attempt was not reviewed." -Color Yellow
+        }
         if ($lastCritique.Count -gt 0 -and $critiqueRounds -lt 1) {
             $critiqueRounds++
             $attempt--   # critique revisions do not consume generation attempts

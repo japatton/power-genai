@@ -198,6 +198,58 @@ Describe '/buildfeature end-to-end' {
             @($audit.critiqueIssues).Count | Should -Be 1
         }
     }
+    It 'shows a one-line notice when the critique could not run, and still saves normally' {
+        # Regression test for the ollama case: GENAI_FAST_MODEL unresolved on a non-stark provider
+        # made Get-GenAIFeatureCritique's underlying call throw, its catch returned @(), and
+        # /buildfeature silently reported "0 concerns" - indistinguishable from a clean pass. The
+        # mock below reproduces exactly what the real function does on failure: it sets the
+        # $script:genAICritiqueFailed side channel to $true and still returns an empty array, so
+        # this test exercises the CALLER's handling of that channel, not the helper itself (the
+        # helper's own failure paths are covered in Private.BuildFeatureHelpers.Tests.ps1).
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $f = [string]([char]96) * 3
+            $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Get-GenAIFeatureCritique { $script:genAICritiqueFailed = $true; @() }
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+
+            New-GenAIFeature -Description 'greet'
+
+            ($script:shown -join "`n") | Should -Match 'did not run'
+            # Advisory-only: the build must still complete and save despite the failed critique.
+            Test-Path (Join-Path $Tmp 'Public\Invoke-Greet.ps1') | Should -BeTrue
+            (Get-Content (Join-Path $Tmp 'Logs\buildfeature-audit.jsonl') -Raw | ConvertFrom-Json).decision | Should -Be 'saved'
+        }
+    }
+    It 'shows no critique-unavailable notice when the critique runs clean (no concerns)' {
+        # The other half of the same regression test: a genuinely clean review (real call, 0
+        # concerns) must NOT show the "did not run" notice - otherwise the two states (clean pass
+        # vs. could-not-run) would be indistinguishable again, just with the failure mode flipped.
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $f = [string]([char]96) * 3
+            $good = "COMMAND: greet`nDESCRIPTION: greet`n`n${f}powershell`nWrite-Host 'hi'`n${f}"
+            $script:shown = [System.Collections.Generic.List[string]]::new()
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $good }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+            Mock Get-GenAIFeatureCritique { $script:genAICritiqueFailed = $false; @() }
+            Mock Write-GenAIOutput { $script:shown.Add([string]$Text) }
+
+            New-GenAIFeature -Description 'greet'
+
+            ($script:shown -join "`n") | Should -Not -Match 'did not run'
+            Test-Path (Join-Path $Tmp 'Public\Invoke-Greet.ps1') | Should -BeTrue
+        }
+    }
     It 'injects an --example command source into the system prompt' {
         $tmp = $script:tmp
         InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {

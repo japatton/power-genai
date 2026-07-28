@@ -8,12 +8,26 @@ function Get-GenAIFeatureCritique {
         leniently (first '{' to last '}'); ANY failure - transport, parse, odd shape - returns an
         empty array so the critique can never block or fail a build. Static-only: it reads code,
         it never runs it.
+
+        An empty array is ALSO what a genuinely clean review returns, so the return value alone
+        cannot tell a caller "reviewed, no concerns" apart from "did not review at all" (e.g. the
+        fast model resolves to an id the active provider does not serve - observed for real:
+        GENAI_FAST_MODEL unset under the ollama provider resolved to a STARK-only model id, the
+        call threw, and /buildfeature silently reported 0 concerns). To make that distinction
+        available WITHOUT changing the array-of-strings return contract every caller already
+        depends on, this function sets the side-channel $script:genAICritiqueFailed (mirroring
+        $script:genAIStreamInterrupted / $script:genAILastUsage elsewhere in this module): reset
+        to $true FIRST on every call, flipped to $false only once a verdict object was actually
+        parsed. The caller (New-GenAIFeature) reads it right after calling this function to decide
+        whether to show a one-line "review did not run" notice - never as an exception, so this
+        function still never throws.
     .PARAMETER Code
         The assembled feature file content to review.
     .PARAMETER Model
         Reviewer model; defaults to (Get-GenAIFastModel).
     .EXAMPLE
         $issues = @(Get-GenAIFeatureCritique -Code $fullCode)
+        if ($script:genAICritiqueFailed) { Write-Host 'review did not run' }
     .NOTES
         PowerShell 7.6+. Private (not exported).
         Caller must pass non-empty -Code; an empty string throws at parameter binding, before
@@ -35,6 +49,12 @@ Reply with EXACTLY one JSON object, no other text:
 {"verdict":"ok","issues":[]} or {"verdict":"revise","issues":["<problem 1>","<problem 2>"]}
 '@
 
+    # Pessimistic default, reset on every call (mirrors the $script:genAIStreamInterrupted /
+    # $script:genAILastUsage side-channel idiom): assume the review did not run until a verdict
+    # object is actually parsed below. This must be set BEFORE the try so no early return path
+    # (including ones added later) can accidentally leave a stale $false from a previous call.
+    $script:genAICritiqueFailed = $true
+
     try {
         $critiqueModel = $Model
         if ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli') {
@@ -51,6 +71,11 @@ Reply with EXACTLY one JSON object, no other text:
         $last  = $content.LastIndexOf('}')
         if ($first -lt 0 -or $last -le $first) { return @() }
         $obj = $content.Substring($first, $last - $first + 1) | ConvertFrom-Json
+
+        # A verdict object was successfully parsed - this IS a completed review, whether it found
+        # concerns or not. Everything above (empty content, no braces, and any exception below) is
+        # left $true: the review did not produce a trustworthy verdict.
+        $script:genAICritiqueFailed = $false
 
         if ($obj.verdict -and ([string]$obj.verdict) -ieq 'revise' -and $obj.issues) {
             return @($obj.issues | ForEach-Object { [string]$_ })
