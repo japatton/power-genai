@@ -22,4 +22,15 @@ Describe 'Expand-GenAIGitTree' {
             ($flat | Where-Object Path -eq 'sub/b.txt').Mode | Should -Be '100644'
         }
     }
+    It 'returns zero entries for a genuinely empty tree, without throwing' {
+        InModuleScope PowerGenAI -Parameters @{ TD = $TestDrive } {
+            param($TD)
+            $repo = Join-Path $TD ([System.Guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $repo -Force | Out-Null
+            Initialize-GenAIGitRepo -RepoPath $repo
+            $emptyTreeId = ConvertTo-GenAIGitTree -RepoPath $repo -Entries @()
+            { Expand-GenAIGitTree -RepoPath $repo -TreeId $emptyTreeId } | Should -Not -Throw
+            @(Expand-GenAIGitTree -RepoPath $repo -TreeId $emptyTreeId).Count | Should -Be 0
+        }
+    }
 }

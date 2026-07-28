@@ -195,6 +195,47 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   is never blocked, and bounds the model call at 60s via the opt-in `-TimeoutSec` threaded through
   `Invoke-GenAIBuildCall`/`Invoke-GenAIRestCall` - which default to 0 = unbounded, so no other
   caller's behaviour changed. http only; the claude CLI shell-out has no timeout to give).
+  History (Sub-project D): `Initialize-GenAIMemoryRepo` (idempotent git-init of the memory ROOT - ONE
+  repo covers global/ and workspaces/, because a per-scope repo would fragment an undo that spans a
+  scope move into two separate histories; writes a `.gitignore` for the recall-stats sidecar, which
+  is belt-and-braces for a human running real `git add -A` in the store - the actual exclusion
+  mechanism is `Save-GenAIMemoryHistoryPoint` only ever staging `*.md`) + `Save-GenAIMemoryHistoryPoint`
+  (**the** commit chokepoint every mutation goes through; SYNCS the index to disk - stages every `*.md`
+  that exists, unstages every tracked path that doesn't - rather than staging a caller-supplied path,
+  because the store is hand-editable and an unstaged hand edit would be silently reverted by the next
+  undo; skips the commit entirely when the resulting tree matches HEAD's, so re-saving identical
+  content is a no-op; ~200ms on a 60-fact store; human-initiated paths only, never the per-turn recall
+  path; never throws) + `Get-GenAIMemoryHistory` (thin `Get-GenAIGitLog` wrapper - short sha, date,
+  subject - backing `/memory history`) + `Resolve-GenAIMemoryUndoTarget` (the ONE resolver shared by
+  the `/memory undo` confirm prompt and `Restore-GenAIMemoryPrevious`'s own revert, so the commit named
+  to the user and the commit reverted are provably the same commit; skips its own checkpoint commits,
+  recognized by a machine-readable `[genai-undo-checkpoint]` marker on message line 2, not a fuzzy
+  subject match) + `Restore-GenAIMemoryPrevious` (undo: checkpoint-commits a dirty working tree FIRST
+  so hand edits and hand-created files are never lost, then restores the parent tree, PRUNEs -
+  `Restore-GenAIGitTree` does NOT delete files added since the reverted commit, so without this,
+  undoing a creation would leave the new file on disk and in the listing as if nothing happened -
+  commits the undo, and re-runs `Import-GenAIMemoryStore`. Failure reporting is asymmetric on purpose:
+  once the restore has touched disk, anything wrong afterward (an incomplete prune, a failed undo
+  commit, a failed cache refresh) is success-with-a-warning, never `Undone = $false` - the disk change
+  is already durable, and telling the user nothing happened when their data may have changed is worse
+  than an accurate warning; `Undone = $false` is reserved for paths where nothing on disk changed) +
+  `Remove-GenAIGitFile` (new engine helper alongside `Add-GenAIGitFile` in `GenAIGitAdd.ps1`:
+  `Add-GenAIGitFile` reads the working file's bytes to stage it and so THROWS on a file that no longer
+  exists, which is exactly the case a deletion needs to stage - `Remove-GenAIGitFile` just drops the
+  index entry). `ConvertFrom-GenAIGitTree` was fixed to accept an empty tree: its `-Content` was
+  `Mandatory`, which PowerShell's parameter binder rejects for an explicit zero-length byte array,
+  breaking the all-facts-deleted case.
+  Recall stats: `Get-`/`Update-`/`Save-GenAIMemoryRecallStat` over an UN-VERSIONED
+  `Memory\.recall-stats.json` (the same file `Initialize-GenAIMemoryRepo`'s `.gitignore` covers).
+  **Recall must never write to a memory file** - it runs every turn, and `Save-GenAIMemoryHistoryPoint`
+  commits on every content change, so touching a file on the recall path would mean a commit per turn;
+  `Update-GenAIMemoryRecallStat` therefore does no IO and the flush happens in the TUI loop's `finally`
+  and again just before `/memory list` renders, via `Save-GenAIMemoryRecallStat`. (Contrast C's
+  distillation offer, which had to sit at the `^(exit|quit)$` branch instead because an interactive
+  prompt must not fire while unwinding from an exception; a silent stat write should.)
+  `Format-GenAIMemoryStaleness` (pure; stale = never recalled AND older than 90 days - both, so a
+  rarely-used-but-used fact is never flagged; an unparseable `Updated` yields `'?'` and is never
+  stale, so a hand-edited date can't make a fact look prunable).
 - `Public/` — exported commands; the REPL entry point is `Start-GenAIChat` (static colourized startup
   banner; colorized streaming on by default; Up/Down input history persisted across sessions;
   arrow-key/Home/End editing; opt-in vim keybindings (`/vimode`, `$POWERGENAI_VIMODE`) add
@@ -299,6 +340,14 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   model, only the scorer ignores it. `Switch-GenAISessionTo` clears `GenAIRecalledBlock`/
   `GenAIRecalledNames`/`genAIRecallForced` beside the index re-key (same workspace-scoping reason).
   Spec: `docs/superpowers/specs/2026-07-25-memory-recall-design.md`.
+- Memory history: `/memory history [n]` and `/memory undo` (Set-GenAIMemory) sit atop a git repository
+  at the memory store root, written entirely by PowerGenAI's own in-repo pure-PowerShell git engine -
+  no `git` binary, so it's IL5-safe - yet the result is ordinary git, readable and recoverable with the
+  real `git` binary if one happens to be present. Every write, removal, and scope move commits through
+  one chokepoint; `undo` reverts the most recent commit behind a confirm and is itself committed, so
+  undo-of-undo works. Adds NO execution capability and no new dependency - the engine only reads and
+  writes files. `POWERGENAI_NO_MEMORY_GIT` disables committing (undo then refuses outright).
+  Spec: `docs/superpowers/specs/2026-07-27-memory-history-d-design.md`.
 - Editor affordances in the TUI line: `/` opens the slash-command dropdown and `@` opens a
   filesystem path dropdown (`Get-GenAITuiCompletionState` chooses command vs `Get-GenAITuiPathComplete`;
   accept/navigate handled by the `Autocomplete` state). Ctrl+R is reverse-incremental input-history

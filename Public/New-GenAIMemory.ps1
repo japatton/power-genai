@@ -159,7 +159,8 @@ function New-GenAIMemory {
     if ($null -ne $existing -and -not [string]::IsNullOrWhiteSpace([string]$existing.Created)) {
         $memory.Created = [string]$existing.Created
     }
-    $path = Save-GenAIMemory -Memory $memory -Scope $scope -WorkingDir $wd -Root $Root
+    $path = Save-GenAIMemory -Memory $memory -Scope $scope -WorkingDir $wd -Root $Root `
+        -HistoryNote "remember: $($memory.Name) ($scope, human)"
     Import-GenAIMemoryStore -WorkingDir $wd -Root $Root   # invalidate the per-turn cache
 
     Write-Host "`n• Remembered '$name' ($type, $scope scope)." -ForegroundColor Cyan

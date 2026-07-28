@@ -145,7 +145,18 @@ Undo is human-confirmed (`y/N`), showing the subject of the commit about to be r
 
 ### Staleness
 
-`Memory/.recall-stats.json` maps a fact's `(scope, name)` to `{ LastRecalled; RecallCount }`. Updated
+`Memory/.recall-stats.json` maps a fact's `(scope, workspace, name)` to `{ LastRecalled; RecallCount }`.
+
+> **Amended 2026-07-28, during implementation.** This originally said `(scope, name)`. That is not
+> sufficient: `Scope` is the two-value enum `global|workspace`, so `workspace:<name>` cannot tell
+> `workspaces/A/` from `workspaces/B/` and two workspaces would still share one counter — exactly
+> half of the defect this section exists to prevent. The key is therefore `<scope>:<bucket>:<name>`,
+> with the bucket read off the record's own `Path` rather than re-derived from a working directory,
+> so it tracks the legacy ASCII spelling `Resolve-GenAISafeNamePath` falls back to. A pre-existing
+> name-only sidecar is migrated: the formatter reads through to the bare-name key, and the first
+> scoped recall adopts that counter and retires the legacy key.
+
+Updated
 in memory by `Update-GenAIRecallBlock` as facts are recalled; flushed at session close and before
 `/memory list` renders — never on the per-turn path (Decision 1). The stats are advisory, so losing
 the last few on a crash is acceptable.

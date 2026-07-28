@@ -362,12 +362,17 @@ Describe 'Save-GenAIMemoryHistoryPoint' {
         $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
-            $script:hpFact = @{
+            # Write the file DIRECTLY rather than through Save-GenAIMemory. Task 4 teaches
+            # Save-GenAIMemory to commit, and if these fixtures went through it, every commit-count
+            # assertion in this file would silently go off by one the moment Task 4 landed.
+            $fact = @{
                 Name = 'pester-pin'; Description = 'suite needs 5'; Type = 'project'
                 Triggers = @('pester'); Source = 'human'
                 Created = '2026-01-01T00:00:00'; Updated = '2026-01-01T00:00:00'; Body = 'ORIGINAL-BODY'
             }
-            Save-GenAIMemory -Memory $script:hpFact -Scope workspace -WorkingDir 'wd' -Root $R | Out-Null
+            $p = Resolve-GenAIMemoryFilePath -Name 'pester-pin' -Scope workspace -WorkingDir 'wd' -Root $R
+            New-Item -ItemType Directory -Path (Split-Path $p -Parent) -Force | Out-Null
+            (ConvertTo-GenAIMemoryFile -Memory $fact) | Set-Content -LiteralPath $p -Encoding UTF8
         }
     }
 

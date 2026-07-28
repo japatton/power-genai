@@ -36,10 +36,55 @@ Describe 'Set-GenAIMemory (/memory)' {
             $joined | Should -Match 'ai-fact'
             $joined | Should -Match 'distilled'
             # 'human' must appear as the rendered SOURCE column, not merely as a substring of the
-            # 'human-fact' name - the row's own trailing column is Source, so require it as the
-            # last token on the human-fact row (would fail if the source column were dropped).
+            # 'human-fact' name - the Source column follows Scope ('global' for this record), so
+            # require 'human' as its own token right after 'global' (would fail if the source
+            # column were dropped or reordered). Not anchored to end-of-line: Task 8 added
+            # age/recall-count/stale-marker columns after Source.
             $humanFactRow = $out | Where-Object { $_ -match 'human-fact' } | Select-Object -First 1
-            $humanFactRow | Should -Match '\bhuman\s*$'
+            $humanFactRow | Should -Match '\bglobal\s+human\b'
+        }
+    }
+    It 'renders a real age and recall count for a parseable, recalled fact (locks in the hashtable-conversion fix)' {
+        # Deliberately its OWN root, not the shared BeforeEach fixture: the shared fixture's
+        # Updated = 'u' is already unparseable, so it cannot distinguish a working conversion from
+        # a broken one (both render '?'). Per the coordinator's instruction, add a fact rather than
+        # changing what the other tests in this file depend on.
+        $ownRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        InModuleScope PowerGenAI -Parameters @{ R = $ownRoot } {
+            param($R)
+            $script:genAISessionWorkingDir = 'C:\w'
+            Save-GenAIMemory -Root $R -Scope global -Memory @{
+                Name = 'e2e-fact'; Description = 'recalled and dated'; Type = 'user'
+                Triggers = @('e2e'); Source = 'human'; Created = 'c'
+                Updated = (Get-Date).AddDays(-10).ToString('s'); Body = 'e2e body'
+            } | Out-Null
+            # In-memory only, per Update-GenAIMemoryRecallStat's own contract - simulates this fact
+            # having been recalled once this session, so /memory list's recall column has a real
+            # count to render instead of 'never'. The key comes from the real builder against the
+            # real record (never a hand-spelled literal - that is how a producer and a consumer drift
+            # apart), and -Root scopes it to this test's own store.
+            $rec = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'e2e-fact' })[0]
+            Update-GenAIMemoryRecallStat -Root $R -Key @(Get-GenAIMemoryStatKey -Memory $rec)
+
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Set-GenAIMemory -CommandInput 'list' -Root $R
+            $row = $out | Where-Object { $_ -match 'e2e-fact' } | Select-Object -First 1
+
+            # Both assertions fail identically if Set-GenAIMemory's record-conversion regresses to
+            # the brief's literal `foreach ($p in @($m.PSObject.Properties))` loop: that walks the
+            # CLR Hashtable class's OWN members (Keys/Values/Count/IsReadOnly/...), never the
+            # record's actual Name/Updated fields, so AgeText and RecallText both silently collapse
+            # to '?' and 'never' for every real record - a defect class no other test in this suite
+            # can see (the pure-function tests hand-build their own hashtable directly, bypassing
+            # this conversion entirely; the shared /memory list fixture's Updated = 'u' is already
+            # unparseable either way).
+            $row | Should -Match '\d+d'
+            $row | Should -Match '\bx1\b'
+            # And the count carries HOW RECENTLY, rendered into the same column - the half of the
+            # design's Goals the code used to omit. Asserted on the real rendered row, not just the
+            # pure formatter, so a formatter that computes it and a renderer that drops it is caught.
+            $row | Should -Match '\bx1\s+\d+d'
         }
     }
     It 'shows one memory body by name' {
@@ -287,6 +332,64 @@ Describe 'Set-GenAIMemory rm confirm names its target in the prompt' {
             Mock Read-GenAIPrompt { 'YES' }
             Set-GenAIMemory -CommandInput 'rm doomed' -Root $R
             @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w').Count | Should -Be 0
+        }
+    }
+}
+
+Describe 'Set-GenAIMemory undo confirm states its real scope' {
+    # Final review, IMPORTANT 2. The gate named ONE commit subject while the revert could touch more
+    # than the fact that subject names: every mutation syncs the whole store, so an uncommitted hand
+    # edit is swept into the next 'remember:' commit and reverted along with it. No data is lost
+    # (undo is itself a commit), but a destructive gate must describe what it does.
+    BeforeEach {
+        $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        Remove-Item Env:\POWERGENAI_NO_MEMORY_GIT -ErrorAction SilentlyContinue
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $script:genAISessionWorkingDir = 'C:\w'
+            Save-GenAIMemory -Root $R -Scope global -HistoryNote 'remember: keeper (global, human)' -Memory @{
+                Name = 'keeper'; Description = 'stays'; Type = 'user'
+                Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'ORIGINAL-KEEPER'
+            } | Out-Null
+        }
+    }
+    It 'lists the files a revert would touch, including one the subject does not name' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $keeperPath = (@(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'keeper' }))[0].Path
+            $orig = Get-Content -LiteralPath $keeperPath -Raw
+            Set-Content -LiteralPath $keeperPath -Value ($orig -replace 'ORIGINAL-KEEPER', 'MY-IMPORTANT-HAND-EDIT') -NoNewline -Encoding UTF8
+
+            Save-GenAIMemory -Root $R -Scope global -HistoryNote 'remember: unrelated (global, human)' -Memory @{
+                Name = 'unrelated'; Description = 'new'; Type = 'user'
+                Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW'
+            } | Out-Null
+
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Mock Read-GenAIPrompt { 'n' }
+            Set-GenAIMemory -CommandInput 'undo' -Root $R
+            $joined = $out -join "`n"
+
+            $joined | Should -Match 'About to revert: remember: unrelated'
+            $joined | Should -Match 'Reverts 2 file'
+            $joined | Should -Match 'keeper\.md' -Because 'the user must see the hand edit is in scope before answering'
+            $joined | Should -Match 'unrelated\.md'
+        }
+    }
+    It 'says so plainly when the affected files cannot be determined, instead of implying none' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            Save-GenAIMemory -Root $R -Scope global -HistoryNote 'remember: second (global, human)' -Memory @{
+                Name = 'second'; Description = 'new'; Type = 'user'
+                Triggers = @(); Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW'
+            } | Out-Null
+            Mock Expand-GenAIGitTree { throw 'corrupt tree' }
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Mock Read-GenAIPrompt { 'n' }
+            Set-GenAIMemory -CommandInput 'undo' -Root $R
+            ($out -join "`n") | Should -Match 'could not determine which files'
         }
     }
 }

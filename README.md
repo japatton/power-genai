@@ -120,6 +120,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 | `POWERGENAI_NO_PICKER` | Skip the launch session picker and resume the most-recent session |
 | `POWERGENAI_NO_WELCOME` | Skip the first-run capability overview |
 | `POWERGENAI_NO_DISTILL` | Disable the automatic distillation offers before `/compact` and at exit (`/memory distill` still works) |
+| `POWERGENAI_NO_MEMORY_GIT` | Stop committing memory changes: `/memory undo` refuses (nothing trustworthy to revert to) and `/memory history` stops gaining new entries; reads, `/memory list`, and staleness are unaffected |
 | `POWERGENAI_FORCE_TUI` | Force the full alt-screen TUI (the default resolves to a safe no-alt-screen mode on pwsh 7.6.x) |
 | `POWERGENAI_ENABLE_VERIFY` | Master switch for `/task verify` command execution — **off** by default (kept unset on IL5) |
 | `POWERGENAI_VERIFY_MAX_ROUNDS` | Cap on the `/task verify` auto-iterate loop (default 3) |
@@ -203,7 +204,7 @@ footer collapse back to the classic single-row input.)
 | `/context [text]` | Add a standing note, or with no text show the context-window meter |
 | `/attach [path\|clear]` | Stage a file (≤200KB) to send with your next message |
 | `/remember [--global\|--workspace] [--type <t>] <fact>` | Record a durable fact in the markdown memory store |
-| `/memory [list\|show <name>\|rm <name>\|search <term>\|promote <name>\|demote <name>\|distill]` | List and curate remembered facts |
+| `/memory [list\|show <name>\|rm <name>\|search <term>\|promote <name>\|demote <name>\|history [n]\|undo\|distill]` | List and curate remembered facts, view recent memory-store history, or undo the last change |
 | `/recall [name\|clear]` | Force a remembered fact into your next message in full, whatever it scores (no arg lists the queue; `clear` empties it) |
 
 **Host triage & utilities** *(read-only collection → AI analysis; secrets redacted)*
@@ -335,9 +336,11 @@ human-editable, living beside Sessions under the app-data dir
   **Unicode-aware** — a fact written in Cyrillic, CJK, or accented Latin is named in its own script —
   but a fact whose opening words contain no letters or digits at all (`/remember !!!`) is refused,
   because no name could be derived from it.
-- **`/memory`** lists every fact with its type, scope, and **source** (`human` for anything you
-  wrote, `distilled` for a model-proposed fact you approved). `show`, `search`, `rm` (confirms),
-  and `promote`/`demote` (move between scopes) round it out.
+- **`/memory`** lists every fact with its type, scope, **source** (`human` for anything you wrote,
+  `distilled` for a model-proposed fact you approved), age, how often *and how recently* it's been
+  recalled (`x3 12d`, or `never`), and a `stale` marker (with a prune hint) when anything qualifies —
+  see **Staleness** below. `show`, `search`, `rm` (confirms),
+  and `promote`/`demote` (move between scopes) round it out; `history`/`undo` are covered next.
 - A generated **index** of names and summaries rides into the standing prompt on every turn, capped
   at 8000 characters. `/context` reports what the standing prompt costs, separately from history.
   The index is re-read on every write, on `/session switch` (so it always matches the active
@@ -397,6 +400,35 @@ it.
 Matching is lexical and word-based, so recall is weak for scripts that don't delimit words with
 spaces (Chinese, Japanese, Thai …): such a fact **stores** and lists fine, but the scorer is unlikely
 to fire on it — reach for `/recall <name>`, or give the fact ASCII `triggers:`.
+
+**History and undo.** Every write, removal, and scope move commits the memory store to a git
+repository at the store root — created automatically the first time it's needed, using PowerGenAI's
+own pure-PowerShell git engine, so **no `git` binary is required**. `/memory history [n]` lists the
+`n` most recent commits (default 15), newest first; `/memory undo` shows what it's about to revert —
+the commit's subject *and* the files that revert would change — asks to confirm, then reverts it, and
+that revert is itself committed, so undoing an undo works. The file list matters because each commit
+syncs the whole store: a hand edit made since the last commit rides along in the next `remember:`
+commit, so undoing it reverts that edit too (recoverably — undo an undo to get it back).
+
+Undo is careful about content it never committed: the store is meant to be hand-edited, so before
+reverting, undo first checkpoints any uncommitted `.md` changes it finds (a hand edit, a
+hand-created file) as their own commit, so nothing is lost, and tells you the checkpoint's short sha.
+It refuses outright — asking nothing, reverting nothing — when `POWERGENAI_NO_MEMORY_GIT` disables
+history (there's nothing trustworthy to revert to) or when there isn't yet a prior change to go back
+to.
+
+The repository is ordinary git: if you have the real `git` installed, you can `git log`, `git diff`,
+or `git checkout` inside the store yourself to inspect or recover anything by hand. Set
+`POWERGENAI_NO_MEMORY_GIT` to stop new commits from being made — reads, `/memory list`, and
+staleness keep working exactly as before.
+
+**Staleness.** `/memory list` shows each fact's age plus how many times and how long ago it was
+recalled (`x3 12d` — three recalls, the last 12 days ago), and marks a fact `stale` when it has
+**never** been recalled *and* hasn't been updated in 90 days. Both conditions must hold, so a fact
+you rarely need but do occasionally use is never flagged. Nothing is ever deleted for you — the
+marker is only a prompt to run `/memory rm` yourself if you agree. Recall counts live in an
+un-versioned sidecar beside the store, keyed per scope — the same name in global, in this workspace,
+and in another workspace each keep their own count — and are not part of the git history.
 
 ## Themes
 

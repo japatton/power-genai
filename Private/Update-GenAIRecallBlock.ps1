@@ -27,16 +27,22 @@ function Update-GenAIRecallBlock {
         The user's message for this turn.
     .PARAMETER AssistantText
         The previous assistant reply, scored at half weight.
+    .PARAMETER Root
+        Override for the memory store base dir (tests pass a TestDrive path). Only reaches the
+        recall-statistics loader, which READS the sidecar once per root; production passes nothing.
     .EXAMPLE
         Update-GenAIRecallBlock -UserText $userInput -AssistantText $lastReply
     .NOTES
-        PowerShell 7.6+. Private (not exported). Mutates module state; no I/O.
+        PowerShell 7.6+. Private (not exported). Mutates module state. The only I/O it can cause is
+        the recall-statistics loader's one cached READ of the sidecar - it never writes a memory
+        file and never commits, which is the sub-project's central invariant.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Populates in-memory module state for the current turn; no system state changes.')]
     [CmdletBinding()]
     param(
         [AllowEmptyString()][string]$UserText = '',
-        [AllowEmptyString()][string]$AssistantText = ''
+        [AllowEmptyString()][string]$AssistantText = '',
+        [string]$Root
     )
 
     $forced = @($script:genAIRecallForced)
@@ -57,6 +63,14 @@ function Update-GenAIRecallBlock {
         -UserText $UserText -AssistantText $AssistantText -Force $forced -K $k -CapChars $bodyCap)
 
     $script:GenAIRecalledNames = @($chosen | ForEach-Object { [string]$_.Name })
+    # Statistics are keyed by scope AND name, not name: the same name can live in global, in this
+    # workspace, and in another workspace, and those are different facts whose staleness must be
+    # judged separately. The key comes from Get-GenAIMemoryStatKey - the same function
+    # Format-GenAIMemoryStaleness looks up with - because a producer and a consumer spelling one key
+    # two ways would silently never match. No write happens here: see Update-GenAIMemoryRecallStat.
+    Update-GenAIMemoryRecallStat -Root $Root -Key @($chosen | ForEach-Object {
+            Get-GenAIMemoryStatKey -Memory $_
+        })
     $script:GenAIRecalledBlock = Format-GenAIRecalledMemory -Recalled $chosen `
         -AllMemories @($script:GenAIMemory) -CapChars $capChars
 }

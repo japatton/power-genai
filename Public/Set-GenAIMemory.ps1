@@ -5,8 +5,10 @@ function Set-GenAIMemory {
     .DESCRIPTION
         Subcommands: bare or 'list' (every memory with type, scope, and SOURCE), 'show <name>'
         (full body), 'rm <name>' (typed confirm), 'search <term>' (name/description/triggers/body),
-        'promote <name>' (workspace -> global), 'demote <name>' (global -> workspace), and 'distill'
-        (propose and accept memory candidates from the conversation). The list deliberately surfaces
+        'promote <name>' (workspace -> global), 'demote <name>' (global -> workspace), 'history
+        [n]' (recent memory-store commits, newest first), 'undo' (revert the most recent memory-store
+        change, with a y/N confirm), and 'distill' (propose and accept memory candidates from the
+        conversation). The list deliberately surfaces
         'source' so a model-distilled fact is visibly distinct from one you wrote - memories are
         injected into every subsequent prompt, so provenance must be legible at read time, not just
         recorded at write time. No AI call anywhere in this command except 'distill'.
@@ -50,12 +52,39 @@ function Set-GenAIMemory {
                 Write-Host "`n• No memories yet. Add one with /remember <fact>.`n" -ForegroundColor Yellow
                 return
             }
+            Save-GenAIMemoryRecallStat -Root $Root
+            $stats = Get-GenAIMemoryRecallStat -Root $Root
+            $staleCount = 0
             Write-Host "`nMemories ($($all.Count))" -ForegroundColor Cyan
             foreach ($m in $all) {
-                Write-Host ("  {0,-28} {1,-10} {2,-10} {3}" -f $m.Name, $m.Type, $m.Scope, $m.Source) -ForegroundColor Gray
+                # Get-GenAIMemoryList's records are already [hashtable] (Import-GenAIMemory /
+                # ConvertFrom-GenAIMemoryFile build them that way) - passed straight through.
+                # A raw Hashtable's .PSObject.Properties enumerates the CLR Hashtable class's OWN
+                # members (Keys/Values/Count/IsReadOnly/...), not the dictionary's key-value pairs,
+                # so copying via that enumeration silently drops every real field (Updated included)
+                # and Format-GenAIMemoryStaleness would see an empty record. Only a non-hashtable
+                # record (a future PSCustomObject shape) needs the property-walk conversion.
+                $h = if ($m -is [hashtable]) { $m } else {
+                    $t = @{}
+                    foreach ($p in @($m.PSObject.Properties)) { $t[$p.Name] = $p.Value }
+                    $t
+                }
+                $s = Format-GenAIMemoryStaleness -Memory $h -Stats $stats
+                if ($s.IsStale) { $staleCount++ }
+                $mark = if ($s.IsStale) { ' stale' } else { '' }
+                # Count AND how long ago in one column ("x3 12d" / "never"): the design promises
+                # /memory list says when a fact was last recalled, and a separate timestamp column
+                # would not fit beside name/type/scope/source/age on an 80-column console.
+                $recall = if ([string]::IsNullOrEmpty([string]$s.LastRecalledText)) { [string]$s.RecallText }
+                          else { "$($s.RecallText) $($s.LastRecalledText)" }
+                Write-Host ("  {0,-28} {1,-10} {2,-10} {3,-10} {4,5} {5,-10}{6}" -f `
+                    $m.Name, $m.Type, $m.Scope, $m.Source, $s.AgeText, $recall, $mark) -ForegroundColor Gray
                 if (-not [string]::IsNullOrWhiteSpace([string]$m.Description)) {
                     Write-Host ("      " + [string]$m.Description) -ForegroundColor DarkGray
                 }
+            }
+            if ($staleCount -gt 0) {
+                Write-Host "`n  $staleCount never recalled and over 90 days old - review with /memory show <name>, remove with /memory rm <name>." -ForegroundColor DarkGray
             }
             Write-Host ''
             return
@@ -90,6 +119,7 @@ function Set-GenAIMemory {
             # other scope's copy and delete something the user was not shown.
             if (Test-Path -LiteralPath ([string]$m.Path) -PathType Leaf) {
                 Remove-Item -LiteralPath ([string]$m.Path) -Force
+                Save-GenAIMemoryHistoryPoint -Message "rm: $($m.Name) ($($m.Scope), $($m.Source))" -Root $Root | Out-Null
                 Import-GenAIMemoryStore -WorkingDir $wd -Root $Root
                 Write-Host "`n• Removed '$($m.Name)'.`n" -ForegroundColor Cyan
             } else {
@@ -128,18 +158,86 @@ function Set-GenAIMemory {
                 Name = $m.Name; Description = $m.Description; Type = $m.Type; Triggers = @($m.Triggers)
                 Source = $m.Source; Created = $m.Created; Updated = (Get-Date).ToString('s'); Body = $m.Body
             }
-            $newPath = Save-GenAIMemory -Memory $copy -Scope $target -WorkingDir $wd -Root $Root
+            $newPath = Save-GenAIMemory -Memory $copy -Scope $target -WorkingDir $wd -Root $Root -NoHistory
             Remove-Item -LiteralPath $origPath -Force -ErrorAction SilentlyContinue
             Import-GenAIMemoryStore -WorkingDir $wd -Root $Root
             if (Test-Path -LiteralPath $origPath -PathType Leaf) {
                 # The write succeeded but the delete didn't - do NOT claim success, and do NOT try to
                 # undo the copy we just wrote (a clever rollback could itself fail and lose data).
                 # Leave both copies in place with an explicit warning naming both paths so the user
-                # can resolve it by hand.
+                # can resolve it by hand. No history point here either: the move did not actually
+                # happen, so committing it would record something false.
                 Write-Host "`n• Warning: '$($m.Name)' was copied to the $target scope, but the original could not be removed - a copy now exists in BOTH scopes. Resolve manually.`n  new ($target): $newPath`n  original ($($m.Scope), still present): $origPath`n" -ForegroundColor Red
                 return
             }
+            # ONE history point covering both the copy and the delete, so a scope move is a single
+            # revertable commit rather than two. The subject is built from $verb rather than a
+            # hardcoded 'promote:', so a demote logs as 'demote:'; the message format is greppable
+            # and it is what the /memory undo confirm gate reads back to the user, so a demote
+            # labelled 'promote:' would misdescribe the change in both places.
+            Save-GenAIMemoryHistoryPoint -Message "$($verb): $($m.Name) ($($m.Scope) -> $target)" -Root $Root | Out-Null
             Write-Host "`n• Moved '$($m.Name)' to the $target scope.`n" -ForegroundColor Cyan
+            return
+        }
+        'history' {
+            $n = 0
+            if (-not [string]::IsNullOrWhiteSpace($arg)) { [void][int]::TryParse($arg, [ref]$n) }
+            if ($n -le 0) { $n = 15 }
+            $entries = @(Get-GenAIMemoryHistory -Max $n -Root $Root)
+            if ($entries.Count -eq 0) {
+                Write-Host "`n• No memory history yet.`n" -ForegroundColor Yellow
+                return
+            }
+            Write-Host "`nMemory history ($($entries.Count))" -ForegroundColor Cyan
+            foreach ($e in $entries) {
+                Write-Host ("  {0}  {1:yyyy-MM-dd HH:mm}  {2}" -f $e.Short, $e.Date, $e.Subject) -ForegroundColor Gray
+            }
+            Write-Host "`n  Undo the most recent change with /memory undo.`n" -ForegroundColor DarkGray
+            return
+        }
+        'undo' {
+            # The SAME resolver Restore-GenAIMemoryPrevious itself uses to pick what to revert - so
+            # the commit named here is provably the commit that gets reverted below. A raw peek at
+            # HEAD (e.g. via Get-GenAIMemoryHistory) would name a stale checkpoint commit whenever one
+            # sits at HEAD, since only the resolver knows to skip past it.
+            $peek = Resolve-GenAIMemoryUndoTarget -Root $Root
+            if (-not $peek.Ok) { Write-Host "`n• Nothing to undo: $($peek.Reason)`n" -ForegroundColor Yellow; return }
+            Write-Host "`nAbout to revert: $($peek.Subject)" -ForegroundColor Cyan
+            # The subject names ONE fact; the commit can legitimately carry more. Every mutation syncs
+            # the whole store (so a hand edit is never left uncommitted and reverted later by
+            # surprise), which means an edit made since the last commit rides along in the next
+            # 'remember:' commit - and undoing that commit reverts it too. Nothing is lost, but a
+            # destructive gate has to state its real scope, so list the files.
+            $files = @($peek.Files)
+            if ($files.Count -gt 0) {
+                $shown = @($files | Select-Object -First 4)
+                $more = if ($files.Count -gt $shown.Count) { ", +$($files.Count - $shown.Count) more" } else { '' }
+                Write-Host ("  Reverts $($files.Count) file(s): " + ($shown -join ', ') + $more) -ForegroundColor Yellow
+            } else {
+                # Empty means the comparison failed, never "changed nothing" - the no-op guard makes
+                # empty commits impossible. Say so rather than imply a zero-file revert.
+                Write-Host '  (could not determine which files this affects)' -ForegroundColor Yellow
+            }
+            $ans = Read-GenAIPrompt -Prompt 'Undo this memory change? (y/N)'
+            if ([string]$ans -notmatch '^(y|yes)$') { Write-Host "`n• Kept.`n" -ForegroundColor Cyan; return }
+            $r = Restore-GenAIMemoryPrevious -Root $Root
+            # Surfaced BEFORE the Undone branch, and unconditionally: a checkpoint that was actually
+            # taken must never go unreported just because what happened next failed - otherwise a
+            # failed attempt takes a checkpoint commit silently.
+            if (-not [string]::IsNullOrWhiteSpace([string]$r.Checkpoint)) {
+                Write-Host "`n• Checkpointed your uncommitted changes as $($r.Checkpoint) before reverting.`n" -ForegroundColor DarkGray
+            }
+            if ($r.Undone) {
+                Write-Host "`n• Reverted '$($r.Subject)'.`n" -ForegroundColor Green
+                # Undone can still be $true with a Reason: the disk change already succeeded (e.g.
+                # the revert committed) but something downstream (the prune, the commit, or the cache
+                # refresh) needs attention.
+                if (-not [string]::IsNullOrWhiteSpace([string]$r.Reason)) {
+                    Write-Host "  Note: $($r.Reason)`n" -ForegroundColor Yellow
+                }
+            } else {
+                Write-Host "`n• Nothing undone: $($r.Reason)`n" -ForegroundColor Yellow
+            }
             return
         }
         'distill' {
@@ -148,13 +246,13 @@ function Set-GenAIMemory {
             return
         }
         default {
-            Write-Host "`n• Usage: /memory [list|show <name>|rm <name>|search <term>|promote <name>|demote <name>|distill]`n" -ForegroundColor Yellow
+            Write-Host "`n• Usage: /memory [list|show <name>|rm <name>|search <term>|promote <name>|demote <name>|history [n]|undo|distill]`n" -ForegroundColor Yellow
             return
         }
     }
 }
 
-Register-GenAISlashCommand -Name "memory" -Description "List/curate remembered facts (/memory [list|show|rm|search|promote|demote|distill])" -Type "Action" -Action {
+Register-GenAISlashCommand -Name "memory" -Description "List/curate remembered facts (/memory [list|show|rm|search|promote|demote|history|undo|distill])" -Type "Action" -Action {
     param($CommandInput)
     Set-GenAIMemory -CommandInput $CommandInput
 }
