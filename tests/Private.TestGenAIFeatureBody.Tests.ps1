@@ -434,6 +434,27 @@ Write-Host "hi $CommandInput"
         }
     }
 
+    # Fix round 1 (post-review): the embedded-metadata check above must be CASE-SENSITIVE, per
+    # its own comment - the contract mandates upper-case COMMAND:/DESCRIPTION:/etc, and real leaks
+    # reproduce that case verbatim. `-match` is case-INSENSITIVE by default in PowerShell, so the
+    # original `-match` (despite the comment) also fired on ordinary lower/mixed-case English text
+    # - e.g. a feature that prints `Write-Host "Command: $c"` (an entirely ordinary status line)
+    # was wrongly given a hard ISSUE and burned all three retry attempts without ever saving. This
+    # asserts the lower-case form is accepted; `-cmatch` is what makes it pass.
+    It 'does not flag an ordinary lower-case "Command:"/"Description:" label as a metadata leak' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+$c = "git status"
+Write-Host "Command: $c"
+Write-Host "Description: shows the working tree status"
+'@
+            $ai = "COMMAND: gitinfo`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Show-GitInfo' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+        }
+    }
+
     # --- Fix 5 (buildfeature-guardrails, batch 2): usage-text / registered-name cross-check ---
     #
     # F06-R2 is a real, otherwise-clean battery generation (0 issues under the existing suite):

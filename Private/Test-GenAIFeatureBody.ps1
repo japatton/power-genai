@@ -159,7 +159,7 @@
     # Case-SENSITIVE on purpose: the contract instructs the model to emit these fields in exact
     # upper case, and real leaks reproduce that case verbatim, so matching only the exact tokens
     # keeps this from firing on ordinary text that happens to contain the word "command".
-    if ($rawBody -match '(?<![A-Za-z])(COMMANDTYPE|COMMAND|DESCRIPTION|TESTHINT)\s*:') {
+    if ($rawBody -cmatch '(?<![A-Za-z])(COMMANDTYPE|COMMAND|DESCRIPTION|TESTHINT)\s*:') {
         $issues += "The body still echoes contract metadata (COMMAND:/DESCRIPTION:/COMMANDTYPE:/TESTHINT:) as output instead of doing real work. Remove the echoed field(s) and write the feature's actual behavior."
     }
 
