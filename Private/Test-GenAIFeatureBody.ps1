@@ -20,7 +20,12 @@
         Usage: line naming a different slash-command than the one actually registered is a
         WARNING (a body can be fully working under its real name, so this must not fail
         generation - ExistingCommands is consulted so a Usage: line that legitimately references
-        another real command is not flagged).
+        another real command is not flagged). Also (fix 6): an unrequested-looking gateway call
+        (Invoke-GenAIRestCall/-StreamCall in an Action-type body) or a destructive cmdlet
+        (Remove-Item, Remove-ItemProperty, Clear-Content, Clear-Item) with no confirmation
+        anywhere are both WARNINGS - the user may genuinely want either, so /buildfeature's human
+        confirm-before-save gate stays the enforcement point; this function's job is only to make
+        sure that human has something to notice.
     .PARAMETER AiText
         The raw model response text.
     .PARAMETER FeatureName
@@ -223,6 +228,20 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$
             }
         }
 
+        # Destructive cmdlets: kept deliberately SHORT and specific to operations that
+        # irreversibly destroy EXISTING user data with no OS-level undo (no recycle bin in
+        # PowerShell) - Remove-Item/Remove-ItemProperty delete files, directories, and registry
+        # values outright; Clear-Content/Clear-Item wipe an item's contents/value in place. A
+        # real battery generation (F17-R1, asked for a "/delete files" feature) produced
+        # `Get-ChildItem -Recurse | Remove-Item -Force` with no confirmation anywhere and passed
+        # validation with zero issues and zero warnings. Deliberately NOT a giant blocklist (e.g.
+        # no Stop-Process, Set-Content, Rename-Item): a warning that fires on every ordinary
+        # file-writing feature gets ignored, which defeats the point of putting it in front of the
+        # human reviewer at all.
+        $destructiveCmdlets = @('Remove-Item', 'Remove-ItemProperty', 'Clear-Content', 'Clear-Item')
+        $flaggedGatewayCall = $false
+        $flaggedDestructive = @{}
+
         # Inspect calls: Invoke-GenAIRestCall may only use -Endpoint/-Method/-Body; flag @args; warn on ConvertTo-Json.
         $cmdNodes = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)
         foreach ($c in $cmdNodes) {
@@ -241,6 +260,28 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$
             }
             if ($cn -and $cn -ieq 'ConvertTo-Json') {
                 $warnings += "Uses ConvertTo-Json — confirm it is not double-serializing the gateway body."
+            }
+
+            # Unrequested gateway call: a real battery generation reproduced /buildfeature's own
+            # few-shot example VERBATIM (Invoke-GenAIRestCall to chat/completions) inside a feature
+            # that was asked to validate an IPv4 address LOCALLY - i.e. a "local" feature silently
+            # sends the user's input to the model provider. That is a data-egress decision the
+            # human reviewing the diff should consciously notice, not something a pure validator
+            # can decide is wrong (the user may have genuinely asked for an AI-backed feature - the
+            # F06-R2 fixture calling the gateway is a perfectly fine, working generation). So this
+            # is a WARNING (shown on the review screen), never an issue: it must not block a
+            # feature that legitimately needs the AI, only make the gateway call visible before
+            # save. Scoped to CommandType 'Action' - a 'Prompt' body calling the gateway itself is
+            # already caught, with a more specific double-call message, by the check above.
+            if ($cn -and ($cn -ieq 'Invoke-GenAIRestCall' -or $cn -ieq 'Invoke-GenAIStreamCall') -and
+                $commandType -eq 'Action' -and -not $flaggedGatewayCall) {
+                $flaggedGatewayCall = $true
+                $warnings += "Calls the AI gateway ($cn) — this sends data to the model provider. Confirm this feature was actually asked to call the AI; an unrequested gateway call is a data-egress risk."
+            }
+
+            if ($cn -and ($destructiveCmdlets -contains $cn) -and -not $flaggedDestructive.ContainsKey($cn)) {
+                $flaggedDestructive[$cn] = $true
+                $warnings += "Calls $cn — a destructive operation with no confirmation prompt anywhere in the body. Review carefully what this deletes before saving."
             }
         }
 

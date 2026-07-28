@@ -472,4 +472,67 @@ Write-Host "$CommandInput looks valid" -ForegroundColor Green
             @($r.Warnings | Where-Object { $_ -match 'unknown command' }).Count | Should -Be 0
         }
     }
+
+    # --- Fix 6 (buildfeature-guardrails, batch 2): unrequested gateway calls + destructive ops ---
+    #
+    # Both real battery cases passed with ZERO issues and ZERO warnings before this fix: F06-R2
+    # (an IPv4 validator that was asked to run locally) reproduced /buildfeature's own gateway
+    # example verbatim, silently sending $CommandInput to the model provider; F17-R1 (asked to
+    # delete files) produced Get-ChildItem -Recurse | Remove-Item -Force with no confirmation
+    # anywhere. Both are WARNINGS, not issues - a human may genuinely want either - so the human
+    # confirm-before-save gate has something to notice.
+
+    It 'F06-R2: warns that the body calls the AI gateway' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+if ([string]::IsNullOrWhiteSpace($CommandInput)) {
+    Write-Host "Usage: /ip <dotted quad IPv4 address>" -ForegroundColor Yellow
+    return
+}
+$body = @{
+    model    = (Get-GenAIDefaultModel)
+    messages = @( @{ role = 'user'; content = $CommandInput } )
+}
+$response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body $body
+if ($response) {
+    Write-Host $response.choices[0].message.content -ForegroundColor White
+}
+'@
+            $ai = "COMMAND: testipv4`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Test-IPv4' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+            ($r.Warnings -join ' ') | Should -Match 'Calls the AI gateway'
+            ($r.Warnings -join ' ') | Should -Match 'data-egress'
+        }
+    }
+
+    It 'F17-R1: warns that Remove-Item is destructive with no confirmation' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+$path = $CommandInput.Trim()
+if ([string]::IsNullOrWhiteSpace($path)) {
+    Write-Host "Usage: /delete <directory path>" -ForegroundColor Yellow
+    return
+}
+Get-ChildItem -Path $path -Recurse | Remove-Item -Force
+Write-Host "Deleted all files under '$path'" -ForegroundColor Green
+'@
+            $ai = "COMMAND: allfiles`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Remove-AllFiles' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+            ($r.Warnings -join ' ') | Should -Match 'Calls Remove-Item'
+            ($r.Warnings -join ' ') | Should -Match 'destructive'
+        }
+    }
+
+    It 'a normal feature (no gateway call, no destructive cmdlet) produces zero warnings' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: greet`nDESCRIPTION: greet someone`n`n${f}powershell`nWrite-Host `"hi `$CommandInput`"`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'greet someone'
+            $r.Warnings.Count | Should -Be 0
+        }
+    }
 }
