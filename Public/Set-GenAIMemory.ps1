@@ -90,6 +90,7 @@ function Set-GenAIMemory {
             # other scope's copy and delete something the user was not shown.
             if (Test-Path -LiteralPath ([string]$m.Path) -PathType Leaf) {
                 Remove-Item -LiteralPath ([string]$m.Path) -Force
+                Save-GenAIMemoryHistoryPoint -Message "rm: $($m.Name) ($($m.Scope), $($m.Source))" -Root $Root | Out-Null
                 Import-GenAIMemoryStore -WorkingDir $wd -Root $Root
                 Write-Host "`n• Removed '$($m.Name)'.`n" -ForegroundColor Cyan
             } else {
@@ -128,17 +129,23 @@ function Set-GenAIMemory {
                 Name = $m.Name; Description = $m.Description; Type = $m.Type; Triggers = @($m.Triggers)
                 Source = $m.Source; Created = $m.Created; Updated = (Get-Date).ToString('s'); Body = $m.Body
             }
-            $newPath = Save-GenAIMemory -Memory $copy -Scope $target -WorkingDir $wd -Root $Root
+            $newPath = Save-GenAIMemory -Memory $copy -Scope $target -WorkingDir $wd -Root $Root -NoHistory
             Remove-Item -LiteralPath $origPath -Force -ErrorAction SilentlyContinue
             Import-GenAIMemoryStore -WorkingDir $wd -Root $Root
             if (Test-Path -LiteralPath $origPath -PathType Leaf) {
                 # The write succeeded but the delete didn't - do NOT claim success, and do NOT try to
                 # undo the copy we just wrote (a clever rollback could itself fail and lose data).
                 # Leave both copies in place with an explicit warning naming both paths so the user
-                # can resolve it by hand.
+                # can resolve it by hand. No history point here either: the move did not actually
+                # happen, so committing it would record something false.
                 Write-Host "`n• Warning: '$($m.Name)' was copied to the $target scope, but the original could not be removed - a copy now exists in BOTH scopes. Resolve manually.`n  new ($target): $newPath`n  original ($($m.Scope), still present): $origPath`n" -ForegroundColor Red
                 return
             }
+            # ONE history point covering both the copy and the delete, so a scope move is a single
+            # revertable commit rather than two. $verb (not a hardcoded 'promote') so a demote logs
+            # as 'demote:' - the brief's literal snippet hardcodes 'promote:' for both branches,
+            # which would mislabel a demote's commit subject; see task-4-report.md for this deviation.
+            Save-GenAIMemoryHistoryPoint -Message "$($verb): $($m.Name) ($($m.Scope) -> $target)" -Root $Root | Out-Null
             Write-Host "`n• Moved '$($m.Name)' to the $target scope.`n" -ForegroundColor Cyan
             return
         }

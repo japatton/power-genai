@@ -211,7 +211,8 @@ function Invoke-GenAIMemoryDistill {
                 Created = $created; Updated = $now; Body = [string]$c.Body
             }
             try {
-                Save-GenAIMemory -Memory $memory -Scope $rec.Scope -WorkingDir $wd -Root $Root | Out-Null
+                Save-GenAIMemory -Memory $memory -Scope $rec.Scope -WorkingDir $wd -Root $Root `
+                    -HistoryNote "$(if ($o.Disposition -eq 'update') { 'distill-update' } else { 'distill' }): $($memory.Name) ($($rec.Scope), distilled)" | Out-Null
                 $written++
                 if ($o.Disposition -eq 'update') { $updated++ }
                 & $audit 'accepted' $rec $o.Disposition '' $Trigger $AuditPath
