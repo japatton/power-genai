@@ -57,6 +57,8 @@ function Update-GenAIRecallBlock {
         -UserText $UserText -AssistantText $AssistantText -Force $forced -K $k -CapChars $bodyCap)
 
     $script:GenAIRecalledNames = @($chosen | ForEach-Object { [string]$_.Name })
+    # In-memory only - see Update-GenAIMemoryRecallStat. Recall must not write to a memory file.
+    Update-GenAIMemoryRecallStat -Name @($script:GenAIRecalledNames)
     $script:GenAIRecalledBlock = Format-GenAIRecalledMemory -Recalled $chosen `
         -AllMemories @($script:GenAIMemory) -CapChars $capChars
 }

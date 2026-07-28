@@ -338,6 +338,7 @@
         }
     } finally {
         $script:genAITuiState = $null
+        Save-GenAIMemoryRecallStat
         Exit-GenAITui
     }
 }
