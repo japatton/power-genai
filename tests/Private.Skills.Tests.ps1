@@ -112,7 +112,28 @@ Describe 'Built-in skills' {
             $script:GenAISkills.Keys | Should -Contain 'code-review'
             $script:GenAISkills.Keys | Should -Contain 'commit-msg'
             $script:GenAISkills.Keys | Should -Contain 'readme'
+            $script:GenAISkills.Keys | Should -Contain 'oneshot-script'
             $script:GenAISlashCommands.ContainsKey('commit-msg') | Should -BeTrue
+        }
+    }
+
+    # Nothing previously asserted that the SHIPPED SKILL.md files parse. A malformed frontmatter
+    # block or an unknown 'context' value would have reached an IL5 box as a silently missing
+    # slash command, since Import-GenAISkill skips what it cannot parse.
+    It 'parses every shipped SKILL.md and uses only allowlisted context' {
+        $files = @(Get-ChildItem -Path (Join-Path $PSScriptRoot '..\Skills') -Filter 'SKILL.md' -Recurse -File)
+        $files.Count | Should -BeGreaterThan 0
+        InModuleScope PowerGenAI -Parameters @{ Files = $files } {
+            param($Files)
+            foreach ($f in $Files) {
+                $skill = ConvertFrom-GenAISkillFile -Content (Get-Content -LiteralPath $f.FullName -Raw)
+                $skill.IsValid | Should -BeTrue -Because "$($f.FullName) must parse: $($skill.Error)"
+                $skill.Name    | Should -Not -BeNullOrEmpty
+                $skill.Context | Should -BeIn @('none','git-diff-staged','git-diff','git-status','repo-tree')
+                # The directory name is what Import-GenAISkill globs; a mismatch with the declared
+                # name registers a command the docs do not describe.
+                $skill.Name | Should -Be $f.Directory.Name
+            }
         }
     }
 }
