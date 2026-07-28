@@ -236,6 +236,67 @@ Describe '/buildfeature end-to-end' {
             Should -Invoke Invoke-GenAIRestCall -Times 0 -Exactly
         }
     }
+    It 'carries the users original request into the generated help and a non-empty registered description when the model omits its own DESCRIPTION header' {
+        # Regression test for a case-insensitive variable collision: New-GenAIFeature used to
+        # declare a local $description (any case collides with the -Description PARAMETER in
+        # PowerShell), which blanked the user's request before Test-GenAIFeatureBody ever saw
+        # it. The model response below deliberately has NO "DESCRIPTION:" header, so the ONLY
+        # source of a description is Test-GenAIFeatureBody's fallback to the original request.
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $f = [string]([char]96) * 3
+            $noHeader = "${f}powershell`nWrite-Host 'hi'`n${f}"
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Get-GenAIFeatureCritique { @() }
+            Mock Invoke-GenAIRestCall { New-GatewayResponse -Content $noHeader }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+
+            New-GenAIFeature -Description 'greet a visitor by name over the gateway'
+
+            $content = Get-Content (Join-Path $Tmp 'Public\Invoke-Greet.ps1') -Raw
+            $content | Should -Match 'Original request: greet a visitor by name over the gateway'
+            $content | Should -Match "-Description 'greet a visitor by name over the gateway'"
+
+            $audit = Get-Content (Join-Path $Tmp 'Logs\buildfeature-audit.jsonl') -Raw | ConvertFrom-Json
+            $audit.request | Should -Be 'greet a visitor by name over the gateway'
+            $audit.description | Should -Not -BeNullOrEmpty
+        }
+    }
+    It 'keeps the users original request as the original request across a retry (no cross-attempt substitution)' {
+        # Regression test for the SECOND consequence of the same collision: on a retry, the
+        # loop used to assign the model's extracted description back into the shared
+        # $description/$Description slot, so attempt 2's "original request" became attempt 1's
+        # model-authored description instead of what the user actually typed. Neither model
+        # reply here includes a DESCRIPTION: header, so if the collision were still present the
+        # first (invalid, retried) attempt's fallback-to-blank would poison the second attempt.
+        $tmp = $script:tmp
+        InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {
+            param($Tmp)
+            $f = [string]([char]96) * 3
+            $bad  = "${f}powershell`nfunction Foo { 'x' }`n${f}"
+            $good = "${f}powershell`nWrite-Host 'hi'`n${f}"
+            $script:calls = 0
+            Mock Get-Module { [pscustomobject]@{ ModuleBase = $Tmp } } -ParameterFilter { $Name -eq 'PowerGenAI' }
+            Mock Test-GenAIJsonModeSupport { $false }
+            Mock Get-GenAIFeatureCritique { @() }
+            Mock Invoke-GenAIRestCall {
+                $script:calls++
+                if ($script:calls -eq 1) { New-GatewayResponse -Content $bad } else { New-GatewayResponse -Content $good }
+            }
+            Mock Read-GenAIPrompt { if ($Prompt -match 'function name') { 'Invoke-Greet' } else { 'y' } }
+
+            New-GenAIFeature -Description 'the users real original request text'
+
+            $script:calls | Should -BeGreaterOrEqual 2
+            $content = Get-Content (Join-Path $Tmp 'Public\Invoke-Greet.ps1') -Raw
+            $content | Should -Match 'Original request: the users real original request text'
+
+            $audit = Get-Content (Join-Path $Tmp 'Logs\buildfeature-audit.jsonl') -Raw | ConvertFrom-Json
+            $audit.request | Should -Be 'the users real original request text'
+        }
+    }
     It 'shows a diff preview when overwriting an existing feature file' {
         $tmp = $script:tmp
         InModuleScope PowerGenAI -Parameters @{ Tmp = $tmp } {

@@ -210,8 +210,16 @@ if ($response) {
     $done           = $false
 
     # Audit fields are seeded here so the record is always complete, even on early failure.
+    # NOTE: this must NOT be named $description (any case) - PowerShell variable names are
+    # case-insensitive, so a local $description silently collides with, and blanks, the
+    # -Description PARAMETER above ($Description). That collision once shipped for real: it
+    # blanked the user's original request before the generation loop even started, so every
+    # generated file's "Original request:" line and the registered command's -Description came
+    # out empty. $parsedDescription holds the MODEL's extracted/fallback description (for the
+    # audit log's `description` field); the user's original request stays in $Description,
+    # untouched, for the whole function.
     $command      = ''
-    $description  = ''
+    $parsedDescription = ''
     $fullCode     = ''
     $issues       = @()
     $warnings     = @()
@@ -288,7 +296,7 @@ if ($response) {
         $v = Test-GenAIFeatureBody -AiText $aiText -FeatureName $FeatureName -Description $Description -ExistingCommands $existing
 
         $command       = $v.Command
-        $description   = $v.Description
+        $parsedDescription = $v.Description
         $fullCode      = $v.FullCode
         $issues        = @($v.Issues)
         $warnings      = @($v.Warnings)
@@ -394,7 +402,7 @@ containing ONLY the function body. Do not include a function declaration, param(
             user         = $env:USERNAME
             featureName  = $FeatureName
             command      = $command
-            description  = $description
+            description  = $parsedDescription
             request      = $Description
             model        = $Model
             provider     = $(if ($script:genAIProvider) { $script:genAIProvider.Name } else { 'stark' })
