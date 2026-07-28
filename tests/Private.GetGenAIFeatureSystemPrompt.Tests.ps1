@@ -119,4 +119,70 @@ Describe 'Get-GenAIFeatureSystemPrompt' {
             }
         }
     }
+
+    Context 'battery-derived guidance bullets (contractCore), each fixing one observed defect - shared by both modes' {
+        BeforeAll {
+            InModuleScope PowerGenAI {
+                $script:fence = Get-GenAIFeatureSystemPrompt
+                $script:json  = Get-GenAIFeatureSystemPrompt -JsonMode
+            }
+        }
+        It 'warns against assigning to a PowerShell automatic variable ($host, $args, ...)' {
+            InModuleScope PowerGenAI {
+                foreach ($p in @($script:fence, $script:json)) {
+                    $p | Should -Match '(?i)automatic variable'
+                    $p | Should -Match '\$host'
+                    $p | Should -Match '\$args'
+                }
+            }
+        }
+        It 'directs UTC timestamps to [datetime]::UtcNow, warning Get-Date -UFormat is local time' {
+            InModuleScope PowerGenAI {
+                foreach ($p in @($script:fence, $script:json)) {
+                    $p | Should -Match '\[datetime\]::UtcNow'
+                    $p | Should -Match '(?i)Get-Date -UFormat'
+                    $p | Should -Match '(?i)local time'
+                }
+            }
+        }
+        It 'directs byte-size formatting to divide by 1024 in a loop, not multiply by the unit index' {
+            InModuleScope PowerGenAI {
+                foreach ($p in @($script:fence, $script:json)) {
+                    $p | Should -Match '(?i)divide repeatedly by 1024 in a loop'
+                    $p | Should -Match '1024 \* \$i'
+                }
+            }
+        }
+        It 'directs structured-input validation (e.g. IPv4) to parse, not cast, citing the [IPAddress]"999" escape' {
+            InModuleScope PowerGenAI {
+                foreach ($p in @($script:fence, $script:json)) {
+                    $p | Should -Match '(?i)parsing its parts, not by casting'
+                    $p | Should -Match '\[IPAddress\]"999"'
+                }
+            }
+        }
+        It 'directs one-element-per-line output for collections, warning Write-Host space-joins them' {
+            InModuleScope PowerGenAI {
+                foreach ($p in @($script:fence, $script:json)) {
+                    $p | Should -Match '(?i)one element per line'
+                    $p | Should -Match 'ForEach-Object'
+                }
+            }
+        }
+        It 'directs -File on Get-ChildItem when directories should not be counted or listed' {
+            InModuleScope PowerGenAI {
+                foreach ($p in @($script:fence, $script:json)) {
+                    $p | Should -Match '(?i)use -File on Get-ChildItem'
+                }
+            }
+        }
+        It 'requires the Usage: text to name the same command that gets registered' {
+            InModuleScope PowerGenAI {
+                foreach ($p in @($script:fence, $script:json)) {
+                    $p | Should -Match '(?i)Usage: text you print must name the SAME command'
+                    $p | Should -Match '(?i)unknown command'
+                }
+            }
+        }
+    }
 }

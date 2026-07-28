@@ -71,6 +71,27 @@ Contract:
 - Use ONLY commands that exist in PowerShell 7 (pwsh) on Windows (or this CLI's documented
   gateway helper). Double-check parameter names - invalid parameters fail validation.
 - Do NOT write comment-based help (a <# ... #> block) or function header comments; the CLI adds help.
+
+Avoid these specific mistakes (each one broke a real generation in testing):
+- Never assign to a PowerShell automatic variable ($host, $input, $args, $error, $matches, $this,
+  $psitem). `$host = $CommandInput.Trim()` throws "Cannot overwrite variable Host because it is
+  read-only or constant" - dead on the first statement.
+- For UTC timestamps use [datetime]::UtcNow. `Get-Date -UFormat` returns LOCAL time, not UTC, and
+  does not accept .NET format strings, so `-UFormat 'yyyy-MM-dd'` prints the literal format string
+  instead of a date.
+- For byte-size formatting (KB/MB/GB/...), divide repeatedly by 1024 in a loop, advancing the unit
+  each pass. Do not compute `1024 * $i` for the i-th unit - that is not 1024^i, so e.g. 5,000,000
+  bytes renders as "4882.81 KB" and the ladder never advances past KB.
+- Validate structured input (IPv4 addresses, etc.) by parsing its parts, not by casting.
+  `[IPAddress]"999"` SUCCEEDS (it yields 0.0.3.231), so a cast-based "validator" silently accepts
+  bare integers and hex.
+- When printing a collection, emit one element per line (pipe to ForEach-Object). `Write-Host
+  $collection` joins every element onto one space-separated line instead of one per line.
+- When counting or listing files, use -File on Get-ChildItem if directories should not be counted
+  or listed.
+- The Usage: text you print must name the SAME command you return as the command name. A Usage:
+  line naming a different command than the one that actually gets registered leaves a user who
+  types exactly what you told them with "unknown command".
 '@
 
     $starkCard = @'
