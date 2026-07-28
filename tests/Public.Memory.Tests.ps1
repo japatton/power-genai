@@ -44,6 +44,42 @@ Describe 'Set-GenAIMemory (/memory)' {
             $humanFactRow | Should -Match '\bglobal\s+human\b'
         }
     }
+    It 'renders a real age and recall count for a parseable, recalled fact (locks in the hashtable-conversion fix)' {
+        # Deliberately its OWN root, not the shared BeforeEach fixture: the shared fixture's
+        # Updated = 'u' is already unparseable, so it cannot distinguish a working conversion from
+        # a broken one (both render '?'). Per the coordinator's instruction, add a fact rather than
+        # changing what the other tests in this file depend on.
+        $ownRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        InModuleScope PowerGenAI -Parameters @{ R = $ownRoot } {
+            param($R)
+            $script:genAISessionWorkingDir = 'C:\w'
+            Save-GenAIMemory -Root $R -Scope global -Memory @{
+                Name = 'e2e-fact'; Description = 'recalled and dated'; Type = 'user'
+                Triggers = @('e2e'); Source = 'human'; Created = 'c'
+                Updated = (Get-Date).AddDays(-10).ToString('s'); Body = 'e2e body'
+            } | Out-Null
+            # In-memory only, per Update-GenAIMemoryRecallStat's own contract - simulates this fact
+            # having been recalled once this session, so /memory list's recall column has a real
+            # count to render instead of 'never'.
+            Update-GenAIMemoryRecallStat -Name @('e2e-fact')
+
+            $out = [System.Collections.Generic.List[string]]::new()
+            Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
+            Set-GenAIMemory -CommandInput 'list' -Root $R
+            $row = $out | Where-Object { $_ -match 'e2e-fact' } | Select-Object -First 1
+
+            # Both assertions fail identically if Set-GenAIMemory's record-conversion regresses to
+            # the brief's literal `foreach ($p in @($m.PSObject.Properties))` loop: that walks the
+            # CLR Hashtable class's OWN members (Keys/Values/Count/IsReadOnly/...), never the
+            # record's actual Name/Updated fields, so AgeText and RecallText both silently collapse
+            # to '?' and 'never' for every real record - a defect class no other test in this suite
+            # can see (the pure-function tests hand-build their own hashtable directly, bypassing
+            # this conversion entirely; the shared /memory list fixture's Updated = 'u' is already
+            # unparseable either way).
+            $row | Should -Match '\d+d'
+            $row | Should -Match '\bx1\b'
+        }
+    }
     It 'shows one memory body by name' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
