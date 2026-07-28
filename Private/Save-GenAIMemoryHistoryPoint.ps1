@@ -58,8 +58,10 @@ function Save-GenAIMemoryHistoryPoint {
         if (-not (Initialize-GenAIMemoryRepo -Root $Root)) { return '' }
 
         $repo = Get-GenAIMemoryPath -Scope root -Root $Root
-        $onDisk = @(Get-ChildItem -LiteralPath $repo -Filter '*.md' -File -Recurse -ErrorAction SilentlyContinue |
-            ForEach-Object { $_.FullName.Substring($repo.Length).TrimStart('\', '/') -replace '\\', '/' })
+        # Get-GenAIMemoryStoreFile is the ONE definition of "what the store owns" - shared with
+        # Restore-GenAIMemoryPrevious's dirty check and prune, so the stager and the pruner can
+        # never drift apart. It is also what keeps the recall-stats sidecar out of history.
+        $onDisk = @(Get-GenAIMemoryStoreFile -RepoPath $repo | ForEach-Object { $_.Path })
 
         if ($onDisk.Count -gt 0) { Add-GenAIGitFile -RepoPath $repo -Path $onDisk }
 

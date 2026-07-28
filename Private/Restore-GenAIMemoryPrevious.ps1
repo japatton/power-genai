@@ -16,8 +16,10 @@ function Restore-GenAIMemoryPrevious {
 
         The store is explicitly hand-editable (CLAUDE.md), so a revert must never destroy content
         that was never committed. Before touching anything, the working tree is checked for
-        uncommitted changes - scoped to *.md content only (the same scope Save-GenAIMemoryHistoryPoint
-        commits), by comparing on-disk *.md blob hashes to HEAD's tree directly, NOT via
+        uncommitted changes - scoped to store-owned content only (Get-GenAIMemoryStoreFile, the same
+        one definition of that set Save-GenAIMemoryHistoryPoint stages and the prune below walks, so
+        the stager and the pruner can never drift apart), by comparing on-disk blob hashes to HEAD's
+        tree directly, NOT via
         Get-GenAIGitStatus/Get-GenAIGitWorkingFile: those report on every non-ignored file in the
         repo, and the store's OWN untracked-by-design files (.gitignore itself, a hand-dropped
         notes.txt) would then look "dirty" on every single call, checkpoint-committing a spurious
@@ -98,9 +100,8 @@ function Restore-GenAIMemoryPrevious {
             }
         }
         $onDiskMd = @{}
-        foreach ($f in @(Get-ChildItem -LiteralPath $RepoPath -Filter '*.md' -File -Recurse -ErrorAction SilentlyContinue)) {
-            $rel = $f.FullName.Substring($RepoPath.Length).TrimStart('\', '/') -replace '\\', '/'
-            $onDiskMd[$rel] = Get-GenAIGitObjectId -Type 'blob' -Content ([System.IO.File]::ReadAllBytes($f.FullName))
+        foreach ($f in @(Get-GenAIMemoryStoreFile -RepoPath $RepoPath)) {
+            $onDiskMd[$f.Path] = Get-GenAIGitObjectId -Type 'blob' -Content ([System.IO.File]::ReadAllBytes($f.FullName))
         }
         if ($onDiskMd.Count -ne $headMd.Count) { return $true }
         foreach ($k in $onDiskMd.Keys) {
@@ -155,18 +156,14 @@ function Restore-GenAIMemoryPrevious {
             # restored index does not know about was added after the commit we are reverting.
             $keep = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
             foreach ($e in @(Read-GenAIGitIndex -RepoPath $repo)) { [void]$keep.Add([string]$e.Path) }
-            foreach ($f in @(Get-ChildItem -LiteralPath $repo -Filter '*.md' -File -Recurse -ErrorAction SilentlyContinue)) {
-                $rel = $f.FullName.Substring($repo.Length).TrimStart('\', '/') -replace '\\', '/'
-                if (-not $keep.Contains($rel)) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
+            foreach ($f in @(Get-GenAIMemoryStoreFile -RepoPath $repo)) {
+                if (-not $keep.Contains($f.Path)) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
             }
 
             # Verify the prune actually took. Remove-Item's -ErrorAction SilentlyContinue above
             # swallows a failure (a file locked by an editor or AV is the realistic IL5/Windows
             # trigger).
-            $leftover = @(Get-ChildItem -LiteralPath $repo -Filter '*.md' -File -Recurse -ErrorAction SilentlyContinue | Where-Object {
-                    $rel = $_.FullName.Substring($repo.Length).TrimStart('\', '/') -replace '\\', '/'
-                    -not $keep.Contains($rel)
-                })
+            $leftover = @(Get-GenAIMemoryStoreFile -RepoPath $repo | Where-Object { -not $keep.Contains($_.Path) })
             if ($leftover.Count -gt 0) {
                 $warnings.Add("prune incomplete: could not remove $($leftover.Count) file(s), e.g. '$($leftover[0].Name)'")
             }
