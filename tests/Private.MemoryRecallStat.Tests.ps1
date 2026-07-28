@@ -240,16 +240,26 @@ Describe 'recall statistics' {
     }
 
     # --- Final review, MINOR 5: keys are (scope, name), and a legacy sidecar migrates ------------
-    It 'keeps separate counters for the same name in two scopes' {
+    It 'keeps separate counters for the same name in two scopes and in two workspaces' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
-            # The design keys on (scope, name). Sharing one counter let a recall of the workspace
-            # copy suppress the global copy's legitimate 'stale' flag.
-            Update-GenAIMemoryRecallStat -Root $R -Key @('workspace:pester-pin')
-            Update-GenAIMemoryRecallStat -Root $R -Key @('workspace:pester-pin')
+            # The design keys on scope, not name. Sharing one counter let a recall of one copy
+            # suppress another copy's legitimate 'stale' flag. Keys come from the real key builder,
+            # so this test cannot drift from what the recall path actually records.
+            $inGlobal = @{ Name = 'pester-pin'; Scope = 'global'; Path = '/m/global/pester-pin.md' }
+            $inA = @{ Name = 'pester-pin'; Scope = 'workspace'; Path = '/m/workspaces/proj-a/pester-pin.md' }
+            $inB = @{ Name = 'pester-pin'; Scope = 'workspace'; Path = '/m/workspaces/proj-b/pester-pin.md' }
+            $kG = Get-GenAIMemoryStatKey -Memory $inGlobal
+            $kA = Get-GenAIMemoryStatKey -Memory $inA
+            $kB = Get-GenAIMemoryStatKey -Memory $inB
+            @($kG, $kA, $kB) | Select-Object -Unique | Should -HaveCount 3
+
+            Update-GenAIMemoryRecallStat -Root $R -Key @($kA)
+            Update-GenAIMemoryRecallStat -Root $R -Key @($kA)
             $stats = Get-GenAIMemoryRecallStat -Root $R
-            $stats['workspace:pester-pin'].RecallCount | Should -Be 2
-            $stats.ContainsKey('global:pester-pin') | Should -BeFalse
+            $stats[$kA].RecallCount | Should -Be 2
+            $stats.ContainsKey($kG) | Should -BeFalse
+            $stats.ContainsKey($kB) | Should -BeFalse
         }
     }
     It 'migrates a pre-(scope,name) sidecar entry onto the scoped key, without losing or double-counting it' {
@@ -265,8 +275,10 @@ Describe 'recall statistics' {
             $stats['pester-pin'].RecallCount | Should -Be 7
 
             # The first scoped recall adopts that history and retires the legacy key.
-            Update-GenAIMemoryRecallStat -Root $R -Key @('workspace:pester-pin')
-            $stats['workspace:pester-pin'].RecallCount | Should -Be 8
+            $key = Get-GenAIMemoryStatKey -Memory @{ Name = 'pester-pin'; Scope = 'workspace'
+                                                     Path = '/m/workspaces/wd/pester-pin.md' }
+            Update-GenAIMemoryRecallStat -Root $R -Key @($key)
+            $stats[$key].RecallCount | Should -Be 8
             $stats.ContainsKey('pester-pin') | Should -BeFalse -Because 'keeping both would double-count the same fact'
         }
     }
@@ -321,8 +333,13 @@ Describe 'THE INVARIANT: recall never writes to a memory file and never commits'
             1..3 | ForEach-Object {
                 Update-GenAIRecallBlock -UserText 'what about pester and the suite?' -AssistantText '' -Root $R
             }
+            # The key is asserted through the same builder the formatter looks up with, and against
+            # the REAL record the recall path used - so producer and consumer are pinned together.
+            $rec = @($script:GenAIMemory | Where-Object { $_.Name -eq 'pester-pin' })[0]
+            $expected = Get-GenAIMemoryStatKey -Memory $rec
+            $expected | Should -Match '^workspace:.+:pester-pin$'
             $stats = Get-GenAIMemoryRecallStat -Root $R
-            $stats['workspace:pester-pin'].RecallCount | Should -Be 3
+            $stats[$expected].RecallCount | Should -Be 3
             $stats.ContainsKey('pester-pin') | Should -BeFalse -Because 'the wiring must emit the scope-qualified key, not the bare name'
         }
     }

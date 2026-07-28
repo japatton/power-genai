@@ -63,11 +63,13 @@ function Update-GenAIRecallBlock {
         -UserText $UserText -AssistantText $AssistantText -Force $forced -K $k -CapChars $bodyCap)
 
     $script:GenAIRecalledNames = @($chosen | ForEach-Object { [string]$_.Name })
-    # Statistics are keyed by (scope, name), not name: the same name can live in global AND in a
-    # workspace, and those are different facts whose staleness must be judged separately. No write
-    # happens here - see Update-GenAIMemoryRecallStat. Recall must not write to a memory file.
+    # Statistics are keyed by scope AND name, not name: the same name can live in global, in this
+    # workspace, and in another workspace, and those are different facts whose staleness must be
+    # judged separately. The key comes from Get-GenAIMemoryStatKey - the same function
+    # Format-GenAIMemoryStaleness looks up with - because a producer and a consumer spelling one key
+    # two ways would silently never match. No write happens here: see Update-GenAIMemoryRecallStat.
     Update-GenAIMemoryRecallStat -Root $Root -Key @($chosen | ForEach-Object {
-            Get-GenAIMemoryStatKey -Scope ([string]$_.Scope) -Name ([string]$_.Name)
+            Get-GenAIMemoryStatKey -Memory $_
         })
     $script:GenAIRecalledBlock = Format-GenAIRecalledMemory -Recalled $chosen `
         -AllMemories @($script:GenAIMemory) -CapChars $capChars

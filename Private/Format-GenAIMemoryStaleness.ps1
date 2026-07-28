@@ -9,8 +9,9 @@ function Format-GenAIMemoryStaleness {
         earning its place, and flagging it would train the user to ignore the marker. -Now is injected
         so the tests are not time-dependent.
 
-        Statistics are looked up by the fact's (scope, name) key (Get-GenAIMemoryStatKey), because
-        the same name can exist in the global scope and in a workspace and those are different facts.
+        Statistics are looked up by the fact's scope-qualified key (Get-GenAIMemoryStatKey - the same
+        function the recording side spells its key with), because the same name can exist in global,
+        in this workspace, and in another workspace, and those are different facts.
         A sidecar written before that change is keyed on name alone, so an exact-key miss falls back
         to the bare name: during the migration window an old counter still suppresses a false 'stale'
         flag, and Update-GenAIMemoryRecallStat converts the entry the next time the fact is recalled.
@@ -18,7 +19,7 @@ function Format-GenAIMemoryStaleness {
         An unparseable Updated yields '?' and is never stale - a hand-edited date must not make a
         fact look prunable. An unparseable LastRecalled likewise degrades to '' rather than throwing.
     .PARAMETER Memory
-        A memory record (needs Name and Updated; Scope selects the statistics key).
+        A memory record (needs Name and Updated; Scope and Path select the statistics key).
     .PARAMETER Stats
         The recall-statistics table from Get-GenAIMemoryRecallStat.
     .PARAMETER Now
@@ -43,7 +44,7 @@ function Format-GenAIMemoryStaleness {
     $ageText = if ($parsed) { "{0}d" -f [int]($Now - $updated).TotalDays } else { '?' }
 
     $name = [string]$Memory.Name
-    $key = Get-GenAIMemoryStatKey -Scope ([string]$Memory.Scope) -Name $name
+    $key = Get-GenAIMemoryStatKey -Memory $Memory
     $stat = if ($Stats.ContainsKey($key)) { $Stats[$key] }
             elseif ($Stats.ContainsKey($name)) { $Stats[$name] }   # pre-(scope,name) sidecar
             else { $null }

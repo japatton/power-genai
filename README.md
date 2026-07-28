@@ -427,8 +427,8 @@ recalled (`x3 12d` — three recalls, the last 12 days ago), and marks a fact `s
 **never** been recalled *and* hasn't been updated in 90 days. Both conditions must hold, so a fact
 you rarely need but do occasionally use is never flagged. Nothing is ever deleted for you — the
 marker is only a prompt to run `/memory rm` yourself if you agree. Recall counts live in an
-un-versioned sidecar beside the store, keyed per scope (so the same name in a workspace and in
-global keeps separate counts) and not part of the git history.
+un-versioned sidecar beside the store, keyed per scope — the same name in global, in this workspace,
+and in another workspace each keep their own count — and are not part of the git history.
 
 ## Themes
 

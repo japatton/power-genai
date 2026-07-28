@@ -60,9 +60,11 @@ Describe 'Set-GenAIMemory (/memory)' {
             } | Out-Null
             # In-memory only, per Update-GenAIMemoryRecallStat's own contract - simulates this fact
             # having been recalled once this session, so /memory list's recall column has a real
-            # count to render instead of 'never'. Keyed (scope, name), and scoped to this test's own
-            # root so nothing reads or writes the developer's real store.
-            Update-GenAIMemoryRecallStat -Root $R -Key @('global:e2e-fact')
+            # count to render instead of 'never'. The key comes from the real builder against the
+            # real record (never a hand-spelled literal - that is how a producer and a consumer drift
+            # apart), and -Root scopes it to this test's own store.
+            $rec = @(Get-GenAIMemoryList -Root $R -WorkingDir 'C:\w' | Where-Object { $_.Name -eq 'e2e-fact' })[0]
+            Update-GenAIMemoryRecallStat -Root $R -Key @(Get-GenAIMemoryStatKey -Memory $rec)
 
             $out = [System.Collections.Generic.List[string]]::new()
             Mock Write-Host { $out.Add([string]$Object) } -ParameterFilter { $null -ne $Object }
@@ -79,6 +81,10 @@ Describe 'Set-GenAIMemory (/memory)' {
             # unparseable either way).
             $row | Should -Match '\d+d'
             $row | Should -Match '\bx1\b'
+            # And the count carries HOW RECENTLY, rendered into the same column - the half of the
+            # design's Goals the code used to omit. Asserted on the real rendered row, not just the
+            # pure formatter, so a formatter that computes it and a renderer that drops it is caught.
+            $row | Should -Match '\bx1\s+\d+d'
         }
     }
     It 'shows one memory body by name' {

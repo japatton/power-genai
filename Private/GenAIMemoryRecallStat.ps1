@@ -1,38 +1,60 @@
 function Get-GenAIMemoryStatKey {
     <#
     .SYNOPSIS
-        The recall-statistics key for one fact: (scope, name), not name alone.
+        The recall-statistics key for one fact: its scope AND name, never the name alone.
     .DESCRIPTION
         The design keys the sidecar on a fact's (scope, name) pair, and it has to: the SAME name can
-        exist in the global scope and in a workspace, or in two different workspaces, and those are
-        different facts. Keying on name alone made them share one counter, so recalling the
-        workspace copy silently suppressed the global copy's legitimate 'stale' flag - the marker
+        exist in the global scope and in a workspace, AND in two different workspaces, and every one
+        of those is a different fact. Keying on name alone made them share one counter, so recalling
+        one copy silently vouched for the others - suppressing a legitimate 'stale' flag, the marker
         whose entire purpose is to point the user at /memory rm.
 
-        Format is "<scope>:<name>". Scope is a fixed two-value enum ('global' | 'workspace'), never
-        user text, so splitting on the FIRST colon is unambiguous even when a fact name contains one.
+        Format is "<scope>:<bucket>:<name>", where bucket is the workspace's own store directory
+        (empty for global). Two workspaces are therefore distinct: a literal 'workspace:<name>' key
+        would still have merged them, since Scope is only ever the two-value enum and says nothing
+        about WHICH workspace. The bucket is read off the fact's store path rather than re-derived
+        from a working directory, so it automatically matches whatever spelling is actually on disk -
+        including the pre-Unicode ASCII directory name Resolve-GenAISafeNamePath falls back to.
 
-        An empty scope yields the bare name - which is exactly the pre-(scope,name) key spelling, so
-        this doubles as the legacy form that Format-GenAIMemoryStaleness falls back to and
+        Takes the whole memory record, not loose fields, on purpose: the producer
+        (Update-GenAIRecallBlock, recording a recall) and the consumer
+        (Format-GenAIMemoryStaleness, rendering /memory list) must spell a key IDENTICALLY or the
+        statistics silently never match the facts. One function over one input is what guarantees it.
+
+        A record with no scope yields the bare name - exactly the pre-(scope,name) key spelling - so
+        this doubles as the legacy form Format-GenAIMemoryStaleness falls back to and
         Update-GenAIMemoryRecallStat migrates from.
-    .PARAMETER Scope
-        'global' or 'workspace' (empty yields the legacy name-only key).
-    .PARAMETER Name
-        The fact's name.
+    .PARAMETER Memory
+        A memory record (Name, Scope, and - for workspace scope - Path).
     .EXAMPLE
-        Get-GenAIMemoryStatKey -Scope 'workspace' -Name 'pester-pin'   # workspace:pester-pin
+        Get-GenAIMemoryStatKey -Memory $m        # workspace:C--dev-power-genai:pester-pin
     .NOTES
-        PowerShell 7.6+. Private (not exported). Pure: same input -> same result.
+        PowerShell 7.6+. Private (not exported). Pure: same input -> same result. Path handling is
+        string work only (Split-Path); nothing is read from disk.
     #>
     [CmdletBinding()]
     [OutputType([string])]
     param(
-        [AllowEmptyString()][string]$Scope = '',
-        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Name
+        [Parameter(Mandatory = $true)]$Memory
     )
 
-    if ([string]::IsNullOrWhiteSpace($Scope)) { return [string]$Name }
-    return ('{0}:{1}' -f $Scope.ToLowerInvariant(), $Name)
+    $name = [string]$Memory.Name
+    $scope = ([string]$Memory.Scope).ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($scope)) { return $name }
+
+    # A record with no Path (a hand-built one, or a future record shape) degrades to a bucket-less
+    # key rather than throwing: this runs on the per-turn recall path, where an advisory statistic
+    # must never be able to break the turn. Split-Path REJECTS an empty string outright, so the
+    # emptiness checks are load-bearing, not defensive noise.
+    $bucket = ''
+    if ($scope -eq 'workspace') {
+        $path = [string]$Memory.Path
+        if (-not [string]::IsNullOrWhiteSpace($path)) {
+            $dir = Split-Path -Path $path -Parent
+            if (-not [string]::IsNullOrWhiteSpace($dir)) { $bucket = Split-Path -Path $dir -Leaf }
+        }
+    }
+    return ('{0}:{1}:{2}' -f $scope, $bucket, $name)
 }
 
 function Get-GenAIMemoryRecallStat {
@@ -40,7 +62,7 @@ function Get-GenAIMemoryRecallStat {
     .SYNOPSIS
         Loads (once per root) the un-versioned recall statistics for the memory store.
     .DESCRIPTION
-        Maps a fact's (scope, name) key - see Get-GenAIMemoryStatKey - to
+        Maps a fact's scope-qualified key - see Get-GenAIMemoryStatKey - to
         @{ LastRecalled; RecallCount }, cached in $script:GenAIRecallStats and keyed by the -Root it
         was loaded from ($script:GenAIRecallStatsRoot): a call with a different root re-reads that
         root's own file rather than silently returning a stale root's cache. Harmless in production
@@ -153,8 +175,8 @@ function Update-GenAIMemoryRecallStat {
         existed, and only the rarer one was ever exercised. The load is cached per root, so this costs
         one file read per session, not one per turn.
 
-        Keys are (scope, name) - see Get-GenAIMemoryStatKey. A sidecar written before that change is
-        keyed on name alone; rather than discard those counters (the user's real usage history) or
+        Keys are scope-qualified - see Get-GenAIMemoryStatKey. A sidecar written before that change
+        is keyed on name alone; rather than discard those counters (the user's real usage history) or
         double-count them, the first scoped update for a given name ADOPTS the legacy entry's count
         and last-recalled time and removes the legacy key. The sidecar therefore migrates itself,
         one fact at a time, as facts are used - and Format-GenAIMemoryStaleness reads through to the
@@ -162,12 +184,13 @@ function Update-GenAIMemoryRecallStat {
         in two scopes, whichever is recalled first inherits the shared history; that is the best any
         migration can do with a key that never recorded which scope it meant.
     .PARAMETER Key
-        Scope-qualified keys of the facts recalled this turn (Get-GenAIMemoryStatKey).
+        Scope-qualified keys of the facts recalled this turn - always built by
+        Get-GenAIMemoryStatKey, never hand-spelled.
     .PARAMETER Root
         Override for the memory store base dir (tests pass a TestDrive path). Production passes
         nothing and gets the one real root.
     .EXAMPLE
-        Update-GenAIMemoryRecallStat -Key @('workspace:pester-pin')
+        Update-GenAIMemoryRecallStat -Key @(Get-GenAIMemoryStatKey -Memory $m)
     .NOTES
         PowerShell 7.6+. Private (not exported). Reads the sidecar once per root; never writes it.
     #>
@@ -190,7 +213,9 @@ function Update-GenAIMemoryRecallStat {
             # One-time migration from a pre-(scope,name) sidecar: adopt the name-only entry rather
             # than starting this fact's history over at zero, and drop the legacy key so the count
             # is never counted twice.
-            $sep = $k.IndexOf(':')
+            # LAST separator: the key is "<scope>:<bucket>:<name>", and only the trailing segment is
+            # the bare name a legacy entry would have been filed under.
+            $sep = $k.LastIndexOf(':')
             if ($sep -ge 0) {
                 $legacy = $k.Substring($sep + 1)
                 if (-not [string]::IsNullOrEmpty($legacy) -and $stats.ContainsKey($legacy)) {
