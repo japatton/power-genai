@@ -33,7 +33,12 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 - **Personas & context** — `/role` presets, `POWERGENAI.md` standing instructions (global +
   per-directory), `/context` for ad-hoc memory, `/attach` for one-shot file context.
 - **Markdown memory** — `/remember` a fact and it persists as an editable markdown file (global or
-  per-workspace); an index of what you've told it rides into every prompt, and `/memory` curates it.
+  per-workspace). An index of what you've told it rides into every prompt, and each turn the facts
+  **relevant to what you just typed** are injected in full (`/recall <name>` forces one the scorer
+  missed). `/memory` curates them; **`/memory distill`** has a fast model propose facts from the
+  conversation — every one gated by your `y`, and never overwriting a fact you wrote yourself; and
+  every change commits to a git repo in the store, so **`/memory history`** and **`/memory undo`**
+  work without a `git` binary installed.
 - **Sessions / workspaces** — persistence is built on switchable **sessions**: each binds a
   conversation plus its settings to a working directory. A launch **picker** resumes or starts
   one, a TUI **sidebar** (Ctrl+S) shows them at a glance, and old `/save` conversations are
