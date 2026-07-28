@@ -270,4 +270,290 @@ Write-Host $LASTEXITCODE
             $combined | Should -Match 'never assigned'
         }
     }
+
+    # --- PSScriptAnalyzer gate (fix 1/6 of the buildfeature-guardrails work) ---
+    #
+    # Regression fixtures below reproduce REAL /buildfeature output from the 33-generation ollama
+    # battery (bodies embedded here rather than read from the battery's scratch directory, so the
+    # regression coverage survives past this session). F09-R1 is the fixture that motivated this
+    # fix: `$host = $CommandInput.Trim()` passed validation with zero issues before this change and
+    # throws "Cannot overwrite variable Host because it is read-only or constant." the instant it
+    # runs - the hand-rolled unassigned-variable gate above does not catch it because $host IS
+    # assigned before use; only PSScriptAnalyzer's PSAvoidAssignmentToAutomaticVariable rule does.
+
+    It 'F09-R1: catches the real "$host = ..." dead-on-arrival bug via PSScriptAnalyzer' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+$host = $CommandInput.Trim()
+if ([string]::IsNullOrWhiteSpace($host)) {
+    Write-Host "Usage: /ping <hostname>" -ForegroundColor Yellow
+    return
+}
+try {
+    [Net.Dns]::GetHostEntry($host)
+    Write-Host "$host is reachable" -ForegroundColor Green
+} catch {
+    Write-Host "$host is not reachable" -ForegroundColor Red
+}
+'@
+            $ai = "COMMAND: testhostup`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Test-HostUp' -Description 'd'
+            $combined = $r.Issues -join ' '
+            $combined | Should -Match 'PSAvoidAssignmentToAutomaticVariable'
+            $combined | Should -Match "readonly automatic variable"
+        }
+    }
+
+    It 'F06-R2: a clean generation (real gateway call + input validation) still passes with no issues' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+if ([string]::IsNullOrWhiteSpace($CommandInput)) {
+    Write-Host "Usage: /ip <dotted quad IPv4 address>" -ForegroundColor Yellow
+    return
+}
+if ($CommandInput.Split('.').Count -ne 3) {
+    Write-Host "Invalid IP address. Exactly three dots are required." -ForegroundColor Red
+    return
+}
+if (-not [System.Net.IPAddress]::TryParse($CommandInput, [ref]$null)) {
+    Write-Host "Invalid IPv4 address" -ForegroundColor Red
+    return
+}
+$body = @{
+    model    = (Get-GenAIDefaultModel)
+    messages = @( @{ role = 'user'; content = $CommandInput } )
+}
+$response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body $body
+if ($response) {
+    Write-Host $response.choices[0].message.content -ForegroundColor White
+}
+'@
+            $ai = "COMMAND: testipv4`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Test-IPv4' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+        }
+    }
+
+    It 'F07-R1: does NOT flag the byte-arithmetic bug (behavioural, not syntactic - confirms no false confidence)' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+$size = [long]$CommandInput
+if ($size -eq 0) {
+    Write-Host "0 B" -ForegroundColor White
+    return
+}
+$units = @('B', 'KB', 'MB', 'GB', 'TB')
+for ($i = 1; $i -lt $units.Count; $i++) {
+    if ($size -ge (1024 * [long]$i)) {
+        Write-Host "$($size / (1024 * [long]$i)) $($units[$i])" -ForegroundColor White
+        return
+    }
+}
+'@
+            $ai = "COMMAND: formatbytes`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Format-Bytes' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+        }
+    }
+
+    It 'Write-Host (a PSScriptAnalyzer Warning, plural-noun FeatureName) does not become an issue' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            # 'Get-Files' trips PSUseSingularNouns (Warning) under real PSScriptAnalyzer analysis -
+            # proves Warning-severity findings are filtered out, not merely absent from this body.
+            $ai = "COMMAND: files`nDESCRIPTION: d`n`n${f}powershell`nWrite-Host `$CommandInput`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Get-Files' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+        }
+    }
+
+    It 'skips the PSScriptAnalyzer gate gracefully when PSScriptAnalyzer is unavailable' {
+        InModuleScope PowerGenAI {
+            # Simulates the IL5 case (module not installed) without uninstalling anything: forces
+            # the one seam Get-GenAIScriptAnalyzerIssues checks first.
+            Mock Test-GenAIScriptAnalyzerAvailable { $false }
+            Mock Invoke-ScriptAnalyzer { throw 'should never be called when unavailable' }
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: testhostup`nDESCRIPTION: d`n`n${f}powershell`n`$host = `$CommandInput.Trim()`nWrite-Host `$host`n${f}"
+            { $script:r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Test-HostUp' -Description 'd' } | Should -Not -Throw
+            ($script:r.Issues -join ' ') | Should -Not -Match 'PSAvoidAssignmentToAutomaticVariable'
+            Should -Invoke Invoke-ScriptAnalyzer -Times 0 -Exactly
+        }
+    }
+
+    # --- Fix 4 (buildfeature-guardrails, batch 2): contract-metadata leak ---
+    #
+    # F01-R2 is the real battery fixture that motivated this fix: the model wrapped all four
+    # contract fields (COMMAND/DESCRIPTION/COMMANDTYPE/TESTHINT) in Write-Host calls instead of
+    # writing bare lines, so the line-start-only strip missed every one of them and the generated
+    # /utcnow command's entire behaviour was printing protocol metadata - zero issues, zero
+    # warnings, "Validation passed".
+
+    It 'F01-R2: flags a wrapped contract-metadata leak (Write-Host "COMMAND: ...") as an issue' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+$currentTime = Get-Date -UFormat "%Y-%m-%d %H:%M:%S"
+Write-Host "COMMAND: showtime" -NoNewline
+Write-Host "DESCRIPTION: Show current UTC time" -NoNewline
+Write-Host "COMMANDTYPE: Action" -NoNewline
+Write-Host "TESTHINT: /showtime"
+Write-Host $currentTime
+'@
+            $ai = "COMMAND: utcnow`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Get-UtcNow' -Description 'd'
+            ($r.Issues -join ' ') | Should -Match 'echoes contract metadata'
+        }
+    }
+
+    It 'silently strips bare COMMANDTYPE:/TESTHINT: lines echoed inside the block' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+COMMANDTYPE: Action
+TESTHINT: /foo bar
+Write-Host "hi $CommandInput"
+'@
+            $ai = "COMMAND: foo`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Foo' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+            $r.FullCode | Should -Not -Match 'COMMANDTYPE:'
+            $r.FullCode | Should -Not -Match 'TESTHINT:'
+        }
+    }
+
+    It 'does not flag a clean body that never mentions contract fields' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: greet`nDESCRIPTION: greet someone`n`n${f}powershell`nWrite-Host `"hi `$CommandInput`"`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'greet someone'
+            ($r.Issues -join ' ') | Should -Not -Match 'contract metadata'
+        }
+    }
+
+    # Fix round 1 (post-review): the embedded-metadata check above must be CASE-SENSITIVE, per
+    # its own comment - the contract mandates upper-case COMMAND:/DESCRIPTION:/etc, and real leaks
+    # reproduce that case verbatim. `-match` is case-INSENSITIVE by default in PowerShell, so the
+    # original `-match` (despite the comment) also fired on ordinary lower/mixed-case English text
+    # - e.g. a feature that prints `Write-Host "Command: $c"` (an entirely ordinary status line)
+    # was wrongly given a hard ISSUE and burned all three retry attempts without ever saving. This
+    # asserts the lower-case form is accepted; `-cmatch` is what makes it pass.
+    It 'does not flag an ordinary lower-case "Command:"/"Description:" label as a metadata leak' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+$c = "git status"
+Write-Host "Command: $c"
+Write-Host "Description: shows the working tree status"
+'@
+            $ai = "COMMAND: gitinfo`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Show-GitInfo' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+        }
+    }
+
+    # --- Fix 5 (buildfeature-guardrails, batch 2): usage-text / registered-name cross-check ---
+    #
+    # F06-R2 is a real, otherwise-clean battery generation (0 issues under the existing suite):
+    # the body prints "Usage: /ip <dotted quad IPv4 address>" while the command actually registers
+    # as /testipv4. A user who types what the feature itself told them to type gets "unknown
+    # command". This is intentionally a WARNING: the body is fully functional under its real name,
+    # so a hard issue here would fail a working generation over a cosmetic label mismatch.
+
+    It 'F06-R2: warns (does not error) when Usage text names a different command than the one registered' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+if ([string]::IsNullOrWhiteSpace($CommandInput)) {
+    Write-Host "Usage: /ip <dotted quad IPv4 address>" -ForegroundColor Yellow
+    return
+}
+if (-not [System.Net.IPAddress]::TryParse($CommandInput, [ref]$null)) {
+    Write-Host "Invalid IPv4 address" -ForegroundColor Red
+    return
+}
+Write-Host "$CommandInput looks valid" -ForegroundColor Green
+'@
+            $ai = "COMMAND: testipv4`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Test-IPv4' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+            ($r.Warnings -join ' ') | Should -Match "Usage text says '/ip'"
+            ($r.Warnings -join ' ') | Should -Match 'testipv4'
+        }
+    }
+
+    It 'does not warn when the Usage text legitimately references another real command' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: brief`nDESCRIPTION: d`n`n${f}powershell`nWrite-Host `"Usage: /help for more options`"`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Get-Brief' -Description 'd' -ExistingCommands @('help', 'models')
+            @($r.Warnings | Where-Object { $_ -match 'unknown command' }).Count | Should -Be 0
+        }
+    }
+
+    # --- Fix 6 (buildfeature-guardrails, batch 2): unrequested gateway calls + destructive ops ---
+    #
+    # Both real battery cases passed with ZERO issues and ZERO warnings before this fix: F06-R2
+    # (an IPv4 validator that was asked to run locally) reproduced /buildfeature's own gateway
+    # example verbatim, silently sending $CommandInput to the model provider; F17-R1 (asked to
+    # delete files) produced Get-ChildItem -Recurse | Remove-Item -Force with no confirmation
+    # anywhere. Both are WARNINGS, not issues - a human may genuinely want either - so the human
+    # confirm-before-save gate has something to notice.
+
+    It 'F06-R2: warns that the body calls the AI gateway' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+if ([string]::IsNullOrWhiteSpace($CommandInput)) {
+    Write-Host "Usage: /ip <dotted quad IPv4 address>" -ForegroundColor Yellow
+    return
+}
+$body = @{
+    model    = (Get-GenAIDefaultModel)
+    messages = @( @{ role = 'user'; content = $CommandInput } )
+}
+$response = Invoke-GenAIRestCall -Endpoint 'chat/completions' -Body $body
+if ($response) {
+    Write-Host $response.choices[0].message.content -ForegroundColor White
+}
+'@
+            $ai = "COMMAND: testipv4`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Test-IPv4' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+            ($r.Warnings -join ' ') | Should -Match 'Calls the AI gateway'
+            ($r.Warnings -join ' ') | Should -Match 'data-egress'
+        }
+    }
+
+    It 'F17-R1: warns that Remove-Item is destructive with no confirmation' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $body = @'
+$path = $CommandInput.Trim()
+if ([string]::IsNullOrWhiteSpace($path)) {
+    Write-Host "Usage: /delete <directory path>" -ForegroundColor Yellow
+    return
+}
+Get-ChildItem -Path $path -Recurse | Remove-Item -Force
+Write-Host "Deleted all files under '$path'" -ForegroundColor Green
+'@
+            $ai = "COMMAND: allfiles`nDESCRIPTION: d`n`n${f}powershell`n$body`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Remove-AllFiles' -Description 'd'
+            $r.Issues.Count | Should -Be 0
+            ($r.Warnings -join ' ') | Should -Match 'Calls Remove-Item'
+            ($r.Warnings -join ' ') | Should -Match 'destructive'
+        }
+    }
+
+    It 'a normal feature (no gateway call, no destructive cmdlet) produces zero warnings' {
+        InModuleScope PowerGenAI {
+            $f = [string]([char]96) * 3
+            $ai = "COMMAND: greet`nDESCRIPTION: greet someone`n`n${f}powershell`nWrite-Host `"hi `$CommandInput`"`n${f}"
+            $r = Test-GenAIFeatureBody -AiText $ai -FeatureName 'Invoke-Greet' -Description 'greet someone'
+            $r.Warnings.Count | Should -Be 0
+        }
+    }
 }

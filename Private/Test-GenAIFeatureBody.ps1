@@ -6,8 +6,26 @@
         Pure helper for New-GenAIFeature. Extracts the COMMAND/DESCRIPTION and the longest fenced
         code block from the model's text, assembles the global: function + Register call exactly as
         it will be written to disk, and validates it with the PowerShell AST (no external URLs,
-        correct Invoke-GenAIRestCall params, no @args, no re-declared scaffold), returning issues
-        (hard, trigger a retry) and warnings (soft, shown as NOTE). No I/O, no gateway calls.
+        correct Invoke-GenAIRestCall params, no @args, no re-declared scaffold), plus a
+        PSScriptAnalyzer pass over the assembled file that turns Error-severity findings (e.g.
+        PSAvoidAssignmentToAutomaticVariable - `$host = ...`) into issues too - see
+        Get-GenAIScriptAnalyzerIssues for why that check is Error-only and always optional -
+        returning issues (hard, trigger a retry) and warnings (soft, shown as NOTE). No I/O, no
+        gateway calls, and no code execution (PSScriptAnalyzer parses; it never runs anything).
+        Also (fix 4 of the buildfeature-guardrails work, from a 33-generation ollama battery): a
+        contract-metadata leak (COMMAND:/DESCRIPTION:/COMMANDTYPE:/TESTHINT: echoed back as the
+        feature's own output) is a hard ISSUE when wrapped in a statement (e.g. Write-Host "COMMAND:
+        ...") since silently deleting it could leave nonsensical code, but silently STRIPPED when
+        it is a bare drifted line (harmless, and stripping is the correct repair). Also (fix 5): a
+        Usage: line naming a different slash-command than the one actually registered is a
+        WARNING (a body can be fully working under its real name, so this must not fail
+        generation - ExistingCommands is consulted so a Usage: line that legitimately references
+        another real command is not flagged). Also (fix 6): an unrequested-looking gateway call
+        (Invoke-GenAIRestCall/-StreamCall in an Action-type body) or a destructive cmdlet
+        (Remove-Item, Remove-ItemProperty, Clear-Content, Clear-Item) with no confirmation
+        anywhere are both WARNINGS - the user may genuinely want either, so /buildfeature's human
+        confirm-before-save gate stays the enforcement point; this function's job is only to make
+        sure that human has something to notice.
     .PARAMETER AiText
         The raw model response text.
     .PARAMETER FeatureName
@@ -15,7 +33,9 @@
     .PARAMETER Description
         The original feature request (used as a description/help fallback).
     .PARAMETER ExistingCommands
-        The currently-registered slash-command names, used to compute WillOverwrite.
+        The currently-registered slash-command names, used to compute WillOverwrite and (as a
+        legitimate-mention escape hatch) to avoid flagging a Usage: line that names another real
+        command on purpose.
     .OUTPUTS
         [pscustomobject] with Command, Description, DescEscaped, CommandType, TestHint, FullCode,
         Issues, Warnings, WillOverwrite.
@@ -111,14 +131,36 @@
         }
     }
     $rawBody = ($rawBody -replace "`r`n", "`n").Trim()
-    # If the model echoed the COMMAND/DESCRIPTION lines inside the block, drop them.
-    $rawBody = ($rawBody -replace '(?im)^\s*(COMMAND|DESCRIPTION)\s*:.*\n?', '').Trim()
+    # If the model echoed a BARE COMMAND:/DESCRIPTION:/COMMANDTYPE:/TESTHINT: line inside the
+    # block, drop it silently: a bare header line is pure drift (a duplicated label that adds
+    # nothing), and stripping it is exactly the right repair - the rest of the block is still a
+    # real body. This must cover all four contract fields, not just the two original ones: a
+    # generation that echoed only COMMANDTYPE:/TESTHINT: would otherwise sail through untouched.
+    $rawBody = ($rawBody -replace '(?im)^\s*(COMMAND|DESCRIPTION|COMMANDTYPE|TESTHINT)\s*:.*\n?', '').Trim()
 
     $issues   = @()
     $warnings = @()
 
     if ([string]::IsNullOrWhiteSpace($rawBody)) {
         $issues += "No code body found. Return the body inside a single ```powershell block (or the 'body' field of the JSON envelope)."
+    }
+
+    # Contract metadata that survives the bare-line strip above is a different, worse failure:
+    # the model WRAPPED the field in a statement instead of writing it bare - e.g.
+    #   Write-Host "COMMAND: showtime" -NoNewline
+    # (verbatim from the F01-R2 battery fixture, all four fields, one per Write-Host line). That
+    # line doesn't start with "COMMAND:" so the line-start strip above never touches it, and the
+    # generated /utcnow command's entire runtime behaviour was printing protocol metadata at the
+    # user - zero issues, validation passed. Silently deleting the string here would be WRONG in
+    # the other direction: the surrounding Write-Host call (or whatever statement wraps it) is the
+    # model's actual attempt at the feature, and removing just the literal could leave dead code,
+    # a syntax error, or a call with no purpose left. So this is a hard ISSUE instead of a strip -
+    # it sends the generation back through the retry loop so the model writes real behaviour.
+    # Case-SENSITIVE on purpose: the contract instructs the model to emit these fields in exact
+    # upper case, and real leaks reproduce that case verbatim, so matching only the exact tokens
+    # keeps this from firing on ordinary text that happens to contain the word "command".
+    if ($rawBody -cmatch '(?<![A-Za-z])(COMMANDTYPE|COMMAND|DESCRIPTION|TESTHINT)\s*:') {
+        $issues += "The body still echoes contract metadata (COMMAND:/DESCRIPTION:/COMMANDTYPE:/TESTHINT:) as output instead of doing real work. Remove the echoed field(s) and write the feature's actual behavior."
     }
 
     # Anti-drift: the model must NOT re-emit the scaffold the tool already owns.
@@ -186,6 +228,20 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$
             }
         }
 
+        # Destructive cmdlets: kept deliberately SHORT and specific to operations that
+        # irreversibly destroy EXISTING user data with no OS-level undo (no recycle bin in
+        # PowerShell) - Remove-Item/Remove-ItemProperty delete files, directories, and registry
+        # values outright; Clear-Content/Clear-Item wipe an item's contents/value in place. A
+        # real battery generation (F17-R1, asked for a "/delete files" feature) produced
+        # `Get-ChildItem -Recurse | Remove-Item -Force` with no confirmation anywhere and passed
+        # validation with zero issues and zero warnings. Deliberately NOT a giant blocklist (e.g.
+        # no Stop-Process, Set-Content, Rename-Item): a warning that fires on every ordinary
+        # file-writing feature gets ignored, which defeats the point of putting it in front of the
+        # human reviewer at all.
+        $destructiveCmdlets = @('Remove-Item', 'Remove-ItemProperty', 'Clear-Content', 'Clear-Item')
+        $flaggedGatewayCall = $false
+        $flaggedDestructive = @{}
+
         # Inspect calls: Invoke-GenAIRestCall may only use -Endpoint/-Method/-Body; flag @args; warn on ConvertTo-Json.
         $cmdNodes = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)
         foreach ($c in $cmdNodes) {
@@ -204,6 +260,28 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$
             }
             if ($cn -and $cn -ieq 'ConvertTo-Json') {
                 $warnings += "Uses ConvertTo-Json — confirm it is not double-serializing the gateway body."
+            }
+
+            # Unrequested gateway call: a real battery generation reproduced /buildfeature's own
+            # few-shot example VERBATIM (Invoke-GenAIRestCall to chat/completions) inside a feature
+            # that was asked to validate an IPv4 address LOCALLY - i.e. a "local" feature silently
+            # sends the user's input to the model provider. That is a data-egress decision the
+            # human reviewing the diff should consciously notice, not something a pure validator
+            # can decide is wrong (the user may have genuinely asked for an AI-backed feature - the
+            # F06-R2 fixture calling the gateway is a perfectly fine, working generation). So this
+            # is a WARNING (shown on the review screen), never an issue: it must not block a
+            # feature that legitimately needs the AI, only make the gateway call visible before
+            # save. Scoped to CommandType 'Action' - a 'Prompt' body calling the gateway itself is
+            # already caught, with a more specific double-call message, by the check above.
+            if ($cn -and ($cn -ieq 'Invoke-GenAIRestCall' -or $cn -ieq 'Invoke-GenAIStreamCall') -and
+                $commandType -eq 'Action' -and -not $flaggedGatewayCall) {
+                $flaggedGatewayCall = $true
+                $warnings += "Calls the AI gateway ($cn) — this sends data to the model provider. Confirm this feature was actually asked to call the AI; an unrequested gateway call is a data-egress risk."
+            }
+
+            if ($cn -and ($destructiveCmdlets -contains $cn) -and -not $flaggedDestructive.ContainsKey($cn)) {
+                $flaggedDestructive[$cn] = $true
+                $warnings += "Calls $cn — a destructive operation with no confirmation prompt anywhere in the body. Review carefully what this deletes before saving."
             }
         }
 
@@ -326,10 +404,48 @@ Register-GenAISlashCommand -Name '$command' -Description '$descEscaped' -Type '$
         }
     }
 
+    # PSScriptAnalyzer gate (Error severity only): catches "dead on arrival" bugs the hand-rolled
+    # AST checks above cannot see - e.g. `$host = $CommandInput.Trim()`, which IS assigned before
+    # use (so the unassigned-variable gate above lets it through) but throws at runtime because
+    # $host is a read-only automatic variable. Only run when the code actually parsed (a syntax
+    # error is already reported above and takes priority); see Get-GenAIScriptAnalyzerIssues for
+    # why this is Error-only and why it can never throw or become a hard dependency.
+    if (-not ($parseErrors -and $parseErrors.Count -gt 0)) {
+        try {
+            $issues += @(Get-GenAIScriptAnalyzerIssues -Code $fullCode)
+        } catch {
+            Write-Verbose "PSScriptAnalyzer check failed unexpectedly; skipping. $_"
+        }
+    }
+
     # --- Text-level scans (run even when parsing failed) ---
     if (-not [string]::IsNullOrWhiteSpace($rawBody)) {
         if ($commandType -eq 'Prompt' -and $rawBody -match '(?i)Invoke-GenAI(Rest|Stream)Call') {
             $warnings += 'Prompt-type body calls the gateway itself; the dispatcher already sends the returned prompt to the AI (double call).'
+        }
+
+        # Usage-text / registered-name cross-check: 9 of 20 battery generations wrote a working
+        # "Usage: /xxx ..." hint whose slash-command name did NOT match the name this feature
+        # actually registers under (e.g. body says "Usage: /ip <address>" while the command
+        # registers as /testipv4, from the real F06-R2 fixture). A user who types exactly what the
+        # feature itself told them to type gets "unknown command". This is a WARNING, not a hard
+        # issue: F06-R2 is otherwise a clean, working generation (0 issues) - the code runs
+        # correctly under its real name - so failing it outright would punish a cosmetic label
+        # mismatch as hard as a broken feature. The review screen already shows the assembled
+        # diff (including the true /command name), so surfacing a NOTE lets the human judge
+        # whether it matters, and the model can trivially fix it on request if it does. Scoped to
+        # "Usage:" text specifically (not any "/word" in the body) so a feature that legitimately
+        # references another real command in passing - "see /help for options" - is not flagged;
+        # -ExistingCommands is still consulted as a second escape hatch for a Usage: line that
+        # intentionally points at another genuine command.
+        $flaggedUsageMismatch = @{}
+        foreach ($um in [regex]::Matches($rawBody, '(?i)Usage:\s*/(\w+)')) {
+            $usageCmd = ($um.Groups[1].Value -replace '[^a-zA-Z0-9]', '').ToLower()
+            if (-not $usageCmd -or $usageCmd -eq $command) { continue }
+            if ($ExistingCommands -contains $usageCmd) { continue }
+            if ($flaggedUsageMismatch.ContainsKey($usageCmd)) { continue }
+            $flaggedUsageMismatch[$usageCmd] = $true
+            $warnings += ("Usage text says '/" + $um.Groups[1].Value + "' but this feature registers as '/" + $command + "'. A user who types what the usage line says will get 'unknown command'.")
         }
     }
 

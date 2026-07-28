@@ -210,8 +210,16 @@ if ($response) {
     $done           = $false
 
     # Audit fields are seeded here so the record is always complete, even on early failure.
+    # NOTE: this must NOT be named $description (any case) - PowerShell variable names are
+    # case-insensitive, so a local $description silently collides with, and blanks, the
+    # -Description PARAMETER above ($Description). That collision once shipped for real: it
+    # blanked the user's original request before the generation loop even started, so every
+    # generated file's "Original request:" line and the registered command's -Description came
+    # out empty. $parsedDescription holds the MODEL's extracted/fallback description (for the
+    # audit log's `description` field); the user's original request stays in $Description,
+    # untouched, for the whole function.
     $command      = ''
-    $description  = ''
+    $parsedDescription = ''
     $fullCode     = ''
     $issues       = @()
     $warnings     = @()
@@ -288,7 +296,7 @@ if ($response) {
         $v = Test-GenAIFeatureBody -AiText $aiText -FeatureName $FeatureName -Description $Description -ExistingCommands $existing
 
         $command       = $v.Command
-        $description   = $v.Description
+        $parsedDescription = $v.Description
         $fullCode      = $v.FullCode
         $issues        = @($v.Issues)
         $warnings      = @($v.Warnings)
@@ -326,6 +334,16 @@ containing ONLY the function body. Do not include a function declaration, param(
 
         # --- Advisory critique on the fast model (static review; never blocks) ---
         $lastCritique = @(Get-GenAIFeatureCritique -Code $fullCode)
+        # The critique is silent (0 concerns) both when it ran clean AND when it could not run at
+        # all (e.g. GENAI_FAST_MODEL unresolved on the active provider - the ollama case that
+        # motivated this notice). Left unflagged, that silence reads exactly like a passed review.
+        # $script:genAICritiqueFailed is the side channel Get-GenAIFeatureCritique sets to
+        # distinguish the two; this is advisory-only (never blocks/retries/fails the build), so it
+        # is shown here at the call site rather than inside the helper - the helper's job is only
+        # to report what happened, not to decide how /buildfeature's output should look.
+        if ($script:genAICritiqueFailed) {
+            Write-GenAIOutput -Text "• NOTE    : Advisory critique did not run (reviewer model unavailable) - this attempt was not reviewed." -Color Yellow
+        }
         if ($lastCritique.Count -gt 0 -and $critiqueRounds -lt 1) {
             $critiqueRounds++
             $attempt--   # critique revisions do not consume generation attempts
@@ -394,7 +412,7 @@ containing ONLY the function body. Do not include a function declaration, param(
             user         = $env:USERNAME
             featureName  = $FeatureName
             command      = $command
-            description  = $description
+            description  = $parsedDescription
             request      = $Description
             model        = $Model
             provider     = $(if ($script:genAIProvider) { $script:genAIProvider.Name } else { 'stark' })
