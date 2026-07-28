@@ -136,7 +136,7 @@ Describe 'Restore-GenAIMemoryPrevious' {
             # the log even though the undo itself reverted past them on disk.
             $repo = Get-GenAIMemoryPath -Scope root -Root $R
             $log = @(Get-GenAIGitLog -RepoPath $repo)
-            $cp = $log | Where-Object { $_.Message -match '^checkpoint:' } | Select-Object -First 1
+            $cp = $log | Where-Object { $_.Message -match 'genai-undo-checkpoint' } | Select-Object -First 1
             $cp | Should -Not -BeNullOrEmpty
 
             Restore-GenAIGitTree -RepoPath $repo -Id $cp.Id | Out-Null
@@ -176,18 +176,67 @@ Describe 'Restore-GenAIMemoryPrevious' {
         }
     }
 
-    It 'reports failure (not success) when the prune cannot remove a leftover file' {
+    It 'keeps the undo subject bounded across repeated toggles instead of nesting unboundedly' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)' | Out-Null
+            1..6 | ForEach-Object {
+                $res = Restore-GenAIMemoryPrevious -Root $R
+                $res.Undone | Should -BeTrue
+                $res.Subject.Length | Should -BeLessOrEqual 100
+            }
+        }
+    }
+
+    # --- Fix round 2: post-restore branches are success-with-warning, empty-tree boundary, and
+    #     checkpoint-at-HEAD -------------------------------------------------------------------
+
+    It 'reports success with a warning (not failure) when the prune cannot remove a leftover file, and the cache still matches disk' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            # Reviewer's exact repro: a SINGLE commit that both edits the existing fact
+            # (ORIGINAL -> CHANGED) and adds a new one.
+            $mChanged = @{ Name = 'first'; Description = 'CHANGED-DESC'; Type = 'project'; Triggers = @()
+                           Source = 'human'; Created = 'c'; Updated = 'u2'; Body = 'CHANGED' }
+            Save-GenAIMemory -Memory $mChanged -Scope workspace -WorkingDir 'wd' -Root $R -NoHistory | Out-Null
+            $mBeta = @{ Name = 'beta'; Description = 'd'; Type = 'project'; Triggers = @()
+                        Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'BETA' }
+            $pBeta = Save-GenAIMemory -Memory $mBeta -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'edit first + add beta (workspace, human)'
+
+            $p1 = Resolve-GenAIMemoryFilePath -Name 'first' -Scope workspace -WorkingDir 'wd' -Root $R
+            (Get-Content -LiteralPath $p1 -Raw) | Should -Match 'CHANGED'
+            Import-GenAIMemoryStore -WorkingDir 'wd' -Root $R
+            $script:GenAIMemoryIndex | Should -Match 'CHANGED-DESC'
+
+            # Simulate a locked/AV-held file: the prune's Remove-Item silently no-ops.
+            Mock Remove-Item { }
+            $res = Restore-GenAIMemoryPrevious -Root $R
+
+            # The revert already touched disk (first.md is back to ORIGINAL) even though the prune
+            # could not remove beta.md - this must be reported as success-with-a-warning, never a
+            # false failure, and the cache must be refreshed to match.
+            $res.Undone | Should -BeTrue
+            $res.Reason | Should -Match 'prune incomplete'
+            (Get-Content -LiteralPath $p1 -Raw) | Should -Match 'ORIGINAL'
+            Test-Path -LiteralPath $pBeta | Should -BeTrue
+            $script:GenAIMemoryIndex | Should -Not -Match 'CHANGED-DESC'
+        }
+    }
+
+    It 'reports success with a warning (not failure) when the undo commit itself fails to land' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
             $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
                      Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
             $p2 = Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)'
-            # Simulate a locked/AV-held file: the prune's Remove-Item silently no-ops.
-            Mock Remove-Item { }
+            Mock Save-GenAIMemoryHistoryPoint -ParameterFilter { $Message -like 'undo:*' } -MockWith { '' }
             $res = Restore-GenAIMemoryPrevious -Root $R
-            $res.Undone | Should -BeFalse
-            $res.Reason | Should -Match 'prune incomplete'
-            Test-Path -LiteralPath $p2 | Should -BeTrue
+            $res.Undone | Should -BeTrue
+            $res.Reason | Should -Match 'could not be committed'
+            # The restore + prune already happened, whether or not the commit landed.
+            Test-Path -LiteralPath $p2 | Should -BeFalse
         }
     }
 
@@ -206,17 +255,54 @@ Describe 'Restore-GenAIMemoryPrevious' {
         }
     }
 
-    It 'keeps the undo subject bounded across repeated toggles instead of nesting unboundedly' {
+    It 'undoes past a delete-everything (empty tree) boundary without the engine binder crash' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            # Reviewer's exact repro: commit a single fact (done in BeforeEach); hand-delete it and
+            # commit (producing a genuinely empty tree); commit a new fact; then undo.
+            $p1 = Resolve-GenAIMemoryFilePath -Name 'first' -Scope workspace -WorkingDir 'wd' -Root $R
+            Remove-Item -LiteralPath $p1 -Force
+            Save-GenAIMemoryHistoryPoint -Message 'rm: first (workspace, human)' -Root $R | Out-Null
+
+            $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
+                     Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
+            $p2 = Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)'
+
+            $res = Restore-GenAIMemoryPrevious -Root $R
+            $res.Undone | Should -BeTrue
+            $res.Reason | Should -BeNullOrEmpty
+            Test-Path -LiteralPath $p2 | Should -BeFalse
+            Test-Path -LiteralPath $p1 | Should -BeFalse
+        }
+    }
+
+    It 'does not target a stale checkpoint left at HEAD by a previous failed attempt' {
         InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
             param($R)
             $m2 = @{ Name = 'second'; Description = 'd'; Type = 'project'; Triggers = @()
                      Source = 'human'; Created = 'c'; Updated = 'u'; Body = 'NEW' }
-            Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)' | Out-Null
-            1..6 | ForEach-Object {
-                $res = Restore-GenAIMemoryPrevious -Root $R
-                $res.Undone | Should -BeTrue
-                $res.Subject.Length | Should -BeLessOrEqual 100
-            }
+            $p2 = Save-GenAIMemory -Memory $m2 -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote 'remember: second (workspace, human)'
+
+            # Uncommitted hand edit, so the first undo attempt must take a checkpoint.
+            $p1 = Resolve-GenAIMemoryFilePath -Name 'first' -Scope workspace -WorkingDir 'wd' -Root $R
+            Set-Content -LiteralPath $p1 -Value 'hand-edited-content' -NoNewline -Encoding UTF8
+
+            # Force the undo's OWN commit (not the checkpoint) to fail, leaving HEAD at the checkpoint.
+            Mock Save-GenAIMemoryHistoryPoint -ParameterFilter { $Message -like 'undo:*' } -MockWith { '' }
+            $first = Restore-GenAIMemoryPrevious -Root $R
+            $first.Undone | Should -BeTrue
+            [string]$first.Checkpoint | Should -Not -BeNullOrEmpty
+            $first.Reason | Should -Match 'could not be committed'
+
+            $repo = Get-GenAIMemoryPath -Scope root -Root $R
+            (Get-GenAIGitLog -RepoPath $repo)[0].Message | Should -Match 'genai-undo-checkpoint'
+
+            # A real second attempt (no mock) must skip that stale checkpoint and target the user's
+            # actual last change, not the checkpoint itself.
+            $second = Restore-GenAIMemoryPrevious -Root $R
+            $second.Undone | Should -BeTrue
+            $second.Subject | Should -Match '^remember: second'
+            Test-Path -LiteralPath $p2 | Should -BeFalse
         }
     }
 }

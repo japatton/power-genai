@@ -35,9 +35,15 @@ function ConvertFrom-GenAIGitFramed {
 }
 
 function ConvertFrom-GenAIGitTree {
-    <# .SYNOPSIS Parse a tree object's bytes into ordered @{ Mode; Name; Id } entries. #>
+    <# .SYNOPSIS Parse a tree object's bytes into ordered @{ Mode; Name; Id } entries.
+       An empty tree (zero entries) is a legitimate git object - e.g. a commit recording that the
+       store had every fact deleted. -Content is intentionally NOT Mandatory: PowerShell's parameter
+       binder rejects an explicit zero-length array argument for a Mandatory array-typed parameter
+       ("Cannot bind argument to parameter 'Content' because it is an empty array"), which is a
+       binder quirk unrelated to this function's own logic - the while loop below already handles a
+       0-length array correctly and simply returns zero entries. #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][byte[]]$Content)
+    param([byte[]]$Content = @())
     $entries = [System.Collections.Generic.List[object]]::new()
     $i = 0
     while ($i -lt $Content.Length) {

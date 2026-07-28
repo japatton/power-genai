@@ -46,6 +46,16 @@ Describe 'ConvertFrom-GenAIGitTree' {
             $entries[0].Id   | Should -Be $sha
         }
     }
+    It 'returns zero entries for an empty tree object, without throwing' {
+        # A genuinely empty tree (e.g. a commit recording that a store had every fact deleted) has
+        # zero-length Content. -Content used to be Mandatory, and PowerShell's parameter binder
+        # rejects an explicit zero-length array argument for a Mandatory array parameter - this is
+        # the exact crash that permanently blocked /memory undo at a delete-everything boundary.
+        InModuleScope PowerGenAI {
+            { ConvertFrom-GenAIGitTree -Content ([byte[]]@()) } | Should -Not -Throw
+            @(ConvertFrom-GenAIGitTree -Content ([byte[]]@())).Count | Should -Be 0
+        }
+    }
 }
 
 Describe 'ConvertFrom-GenAIGitCommit / Identity' {
