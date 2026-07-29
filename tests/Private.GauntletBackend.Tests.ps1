@@ -1,0 +1,258 @@
+#requires -Version 7.0
+Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force
+Import-PowerGenAIForTest
+
+Describe 'Test-GenAIGauntletBackend — gates 1 and 2' {
+
+    BeforeEach {
+        # Snapshot and clear every variable the gates read, so one test cannot leak into another.
+        $script:saved = @{}
+        foreach ($n in 'POWERGENAI_ENABLE_GAUNTLET','POWERGENAI_GAUNTLET_BACKEND',
+                       'POWERGENAI_GAUNTLET_DEV_UNSANDBOXED','POWERGENAI_GAUNTLET_SECRET',
+                       'POWERGENAI_GAUNTLET_VAULT') {
+            $script:saved[$n] = [Environment]::GetEnvironmentVariable($n)
+            [Environment]::SetEnvironmentVariable($n, $null)
+        }
+    }
+    AfterEach {
+        foreach ($n in $script:saved.Keys) { [Environment]::SetEnvironmentVariable($n, $script:saved[$n]) }
+    }
+
+    It 'gate 1: refuses when POWERGENAI_ENABLE_GAUNTLET is unset' {
+        InModuleScope PowerGenAI {
+            $b = Test-GenAIGauntletBackend
+            $b.Qualified | Should -BeFalse
+            $b.Reason | Should -Match 'POWERGENAI_ENABLE_GAUNTLET is not set'
+        }
+    }
+
+    It 'gate 1 fires even when a backend IS named — both gates are required' {
+        $env:POWERGENAI_GAUNTLET_BACKEND = 'dev-unsandboxed'
+        InModuleScope PowerGenAI {
+            (Test-GenAIGauntletBackend).Reason | Should -Match 'POWERGENAI_ENABLE_GAUNTLET'
+        }
+    }
+
+    It 'gate 2: refuses when no backend is named, and does NOT pick a default' {
+        $env:POWERGENAI_ENABLE_GAUNTLET = '1'
+        InModuleScope PowerGenAI {
+            $b = Test-GenAIGauntletBackend
+            $b.Qualified | Should -BeFalse
+            $b.Reason | Should -Match 'names the required isolation and is not set'
+            $b.Reason | Should -Match 'will not choose an isolation level on your behalf'
+        }
+    }
+
+    It 'refuses an unknown backend name rather than falling back' {
+        $env:POWERGENAI_ENABLE_GAUNTLET = '1'
+        InModuleScope PowerGenAI {
+            $b = Test-GenAIGauntletBackend -Backend 'something-else'
+            $b.Qualified | Should -BeFalse
+            $b.Reason | Should -Match "Unknown backend"
+        }
+    }
+
+    It 'refuses the reserved appcontainer backend as not-implemented, not as something weaker' {
+        $env:POWERGENAI_ENABLE_GAUNTLET = '1'
+        InModuleScope PowerGenAI {
+            $b = Test-GenAIGauntletBackend -Backend 'appcontainer'
+            $b.Qualified | Should -BeFalse
+            $b.Reason | Should -Match 'reserved but not implemented'
+        }
+    }
+
+    It 'account backend refuses without an account name' {
+        $env:POWERGENAI_ENABLE_GAUNTLET = '1'
+        InModuleScope PowerGenAI {
+            $b = Test-GenAIGauntletBackend -Backend 'account:'
+            $b.Qualified | Should -BeFalse
+        }
+    }
+
+    Context 'dev-unsandboxed' {
+
+        It 'demands its own second opt-in' -Skip:($IsWindows) {
+            $env:POWERGENAI_ENABLE_GAUNTLET = '1'
+            InModuleScope PowerGenAI {
+                $b = Test-GenAIGauntletBackend -Backend 'dev-unsandboxed'
+                $b.Qualified | Should -BeFalse
+                $b.Reason | Should -Match 'POWERGENAI_GAUNTLET_DEV_UNSANDBOXED=1'
+            }
+        }
+
+        It 'qualifies with both opt-ins, and says plainly that there is no isolation' -Skip:($IsWindows) {
+            $env:POWERGENAI_ENABLE_GAUNTLET = '1'
+            $env:POWERGENAI_GAUNTLET_DEV_UNSANDBOXED = '1'
+            InModuleScope PowerGenAI {
+                $b = Test-GenAIGauntletBackend -Backend 'dev-unsandboxed'
+                $b.Qualified | Should -BeTrue
+                $b.Reason | Should -Match 'NO ISOLATION'
+            }
+        }
+
+        It 'refuses on Windows regardless of opt-ins' -Skip:(-not $IsWindows) {
+            $env:POWERGENAI_ENABLE_GAUNTLET = '1'
+            $env:POWERGENAI_GAUNTLET_DEV_UNSANDBOXED = '1'
+            InModuleScope PowerGenAI {
+                $b = Test-GenAIGauntletBackend -Backend 'dev-unsandboxed'
+                $b.Qualified | Should -BeFalse
+                $b.Reason | Should -Match 'refuses on Windows'
+            }
+        }
+    }
+
+    Context 'credential retrieval fails closed' {
+
+        It 'never returns a credential when the vault module is absent' {
+            InModuleScope PowerGenAI {
+                Mock Get-Module { $null } -ParameterFilter { $ListAvailable -and $Name -eq 'Microsoft.PowerShell.SecretManagement' }
+                $c = Get-GenAIGauntletCredential -AccountName 'x'
+                $c.Credential | Should -BeNullOrEmpty
+                $c.Reason | Should -Match 'not installed'
+            }
+        }
+
+        It 'refuses a plaintext String secret instead of converting it' {
+            InModuleScope PowerGenAI {
+                Mock Get-Module { [pscustomobject]@{ Name = 'Microsoft.PowerShell.SecretManagement' } } -ParameterFilter { $ListAvailable }
+                Mock Get-Secret { 'hunter2' }
+                $c = Get-GenAIGauntletCredential -AccountName 'x'
+                $c.Credential | Should -BeNullOrEmpty
+                $c.Reason | Should -Match 'expected a PSCredential or SecureString'
+            }
+        }
+
+        It 'surfaces a vault failure as a refusal, never a prompt' {
+            InModuleScope PowerGenAI {
+                Mock Get-Module { [pscustomobject]@{ Name = 'Microsoft.PowerShell.SecretManagement' } } -ParameterFilter { $ListAvailable }
+                Mock Get-Secret { throw 'vault sealed' }
+                Mock Read-Host { throw 'PROMPTED - this must never happen' }
+                $c = Get-GenAIGauntletCredential -AccountName 'x'
+                $c.Credential | Should -BeNullOrEmpty
+                $c.Reason | Should -Match 'vault sealed'
+                Should -Invoke Read-Host -Times 0 -Exactly
+            }
+        }
+
+        It 'accepts a SecureString secret and wraps it for the account' {
+            InModuleScope PowerGenAI {
+                Mock Get-Module { [pscustomobject]@{ Name = 'Microsoft.PowerShell.SecretManagement' } } -ParameterFilter { $ListAvailable }
+                Mock Get-Secret { ConvertTo-SecureString 'pw' -AsPlainText -Force }
+                $c = Get-GenAIGauntletCredential -AccountName 'sandbox'
+                $c.Credential | Should -Not -BeNullOrEmpty
+                $c.Credential.UserName | Should -Be 'sandbox'
+            }
+        }
+    }
+}
+
+Describe 'Invoke-GenAIGauntletSandbox — the last gate before execution' {
+
+    It 'refuses an unqualified backend outright' {
+        InModuleScope PowerGenAI {
+            $r = Invoke-GenAIGauntletSandbox -ScriptText 'exit 0' -WorkDir $TestDrive `
+                    -Backend ([pscustomobject]@{ Qualified = $false; Reason = 'gate 2 failed'; Kind = 'account' })
+            $r.Ran | Should -BeFalse
+            $r.Refused | Should -Be 'backend-not-qualified'
+            $r.Detail | Should -Match 'gate 2 failed'
+        }
+    }
+
+    It 'refuses a backend kind with no executor rather than running unprotected' {
+        InModuleScope PowerGenAI {
+            $r = Invoke-GenAIGauntletSandbox -ScriptText 'exit 0' -WorkDir $TestDrive `
+                    -Backend ([pscustomobject]@{ Qualified = $true; Kind = 'appcontainer'; Reason = ''; AccountName = ''; Credential = $null })
+            $r.Ran | Should -BeFalse
+            $r.Refused | Should -Be 'backend-not-implemented'
+        }
+    }
+
+    It 'reports a missing fixture directory instead of creating one' {
+        InModuleScope PowerGenAI {
+            $missing = Join-Path $TestDrive 'does-not-exist'
+            $r = Invoke-GenAIGauntletSandbox -ScriptText 'exit 0' -WorkDir $missing `
+                    -Backend ([pscustomobject]@{ Qualified = $true; Kind = 'dev-unsandboxed'; Reason = ''; AccountName = ''; Credential = $null })
+            $r.Ran | Should -BeFalse
+            $r.Refused | Should -Be 'no-workdir'
+            Test-Path -LiteralPath $missing | Should -BeFalse
+        }
+    }
+
+    It 'never throws — every failure comes back as a record' {
+        InModuleScope PowerGenAI {
+            { Invoke-GenAIGauntletSandbox -ScriptText '' -WorkDir 'Z:\nope' -Backend ([pscustomobject]@{ Qualified = $true; Kind = 'nonsense' }) } |
+                Should -Not -Throw
+        }
+    }
+}
+
+Describe 'Test-GenAIGauntletScript — static pre-flight' {
+
+    It 'allows an ordinary script' {
+        InModuleScope PowerGenAI {
+            $r = Test-GenAIGauntletScript -Source "[CmdletBinding()]`nparam([string]`$Path)`nGet-ChildItem -LiteralPath `$Path | Select-Object Name"
+            $r.Refused | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'refuses a script that does not parse, naming the line' {
+        InModuleScope PowerGenAI {
+            $r = Test-GenAIGauntletScript -Source "foreach (`$i in 1,2) { `$i } | Sort-Object"
+            $r.Refused | Should -Be 'parse-error'
+            $r.Detail | Should -Match 'line \d+'
+        }
+    }
+
+    It 'refuses an empty script' {
+        InModuleScope PowerGenAI {
+            (Test-GenAIGauntletScript -Source '').Refused | Should -Be 'empty-script'
+        }
+    }
+
+    It 'refuses each forbidden category' {
+        InModuleScope PowerGenAI {
+            (Test-GenAIGauntletScript -Source 'Remove-Item -LiteralPath x').Refused         | Should -Be 'destructive-cmdlet'
+            (Test-GenAIGauntletScript -Source 'Invoke-WebRequest -Uri http://x').Refused    | Should -Be 'network-process-or-codegen'
+            (Test-GenAIGauntletScript -Source 'Invoke-Expression $x').Refused               | Should -Be 'network-process-or-codegen'
+            (Test-GenAIGauntletScript -Source 'Start-Process cmd.exe').Refused              | Should -Be 'network-process-or-codegen'
+            (Test-GenAIGauntletScript -Source 'New-Object -ComObject Excel.Application').Refused | Should -Be 'com-or-network-object'
+        }
+    }
+
+    It 'warns without refusing on constructs whose output the sandbox cannot capture' {
+        InModuleScope PowerGenAI {
+            $r = Test-GenAIGauntletScript -Source '[Console]::Error.WriteLine("x")'
+            $r.Refused | Should -BeNullOrEmpty -Because 'this is a fidelity problem, not a safety one'
+            ($r.Warnings -join ' ') | Should -Match 'cannot capture'
+
+            $w = Test-GenAIGauntletScript -Source 'Write-Host "hello"'
+            $w.Refused | Should -BeNullOrEmpty
+            ($w.Warnings -join ' ') | Should -Match 'information stream'
+        }
+    }
+}
+
+Describe 'New-GenAIGauntletFixture' {
+
+    It 'materialises files, creates parent directories, and expands {fx}' {
+        InModuleScope PowerGenAI {
+            $case = @{
+                name = 'demo'
+                fixture = @{ 'in\a.csv' = "id`n1"; 'top.txt' = 'x' }
+                parameters = @{ Path = '{fx}\in'; Depth = 3 }
+            }
+            $fx = New-GenAIGauntletFixture -Case $case -Root $TestDrive
+            Test-Path -LiteralPath (Join-Path $fx.Path 'in\a.csv') | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path $fx.Path 'top.txt')  | Should -BeTrue
+            $fx.Parameters['Path'] | Should -Be (Join-Path $fx.Path 'in')
+            $fx.Parameters['Depth'] | Should -Be 3 -Because 'non-string values pass through untouched'
+        }
+    }
+
+    It 'throws rather than writing outside the fixture' {
+        InModuleScope PowerGenAI {
+            $bad = @{ name = 'esc'; fixture = @{ '..\escape.txt' = 'x' }; parameters = @{} }
+            { New-GenAIGauntletFixture -Case $bad -Root $TestDrive } | Should -Throw -ExpectedMessage '*not confined*'
+        }
+    }
+}

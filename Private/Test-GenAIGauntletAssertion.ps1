@@ -74,7 +74,11 @@ function Test-GenAIGauntletAssertion {
         param([string]$Relative)
         if ([string]::IsNullOrWhiteSpace($Relative)) { return $null }
         if ([IO.Path]::IsPathRooted($Relative)) { return $null }   # packs are relative-only, by design
-        Join-Path $WorkDir $Relative
+        # Packs use '\' separators for the Windows target; normalise so the same pack also resolves
+        # on the macOS/Linux dev backend.
+        $s = [string][IO.Path]::DirectorySeparatorChar
+        $norm = $Relative.Replace('\', $s).Replace('/', $s)
+        Join-Path $WorkDir $norm
     }
 
     function Get-Excerpt {
