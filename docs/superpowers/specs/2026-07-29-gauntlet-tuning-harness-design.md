@@ -129,9 +129,8 @@ is Deferred.
 
 ### Gates
 
-All three must pass. Gate 2 changed from v1: with AppContainer there is no account to name, but
-the explicit-opt-in property is kept — an admin must *name* the isolation; the tool never picks
-one silently.
+All three must pass. Gate 2 keeps the explicit-opt-in property — an admin must *name* the
+isolation; the tool never picks one silently.
 
 1. **`$POWERGENAI_ENABLE_GAUNTLET`** — unset in the shipped configuration; absent it, `/gauntlet`
    prints what it would need and exits.
