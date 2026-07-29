@@ -1,6 +1,7 @@
 # Prompt-tuning gauntlet (`/gauntlet`) — Design v2
 
-> **Status: DRAFT — requires ISSO review before any IL5 deployment.** This is the first component
+> **Status: PROTOTYPE — dispositioned 2026-07-29 (see [Disposition](#disposition-2026-07-29)).
+> Approved as a prototype on an air-gapped network, not as a production-hardened capability.** This is the first component
 > of PowerGenAI that would **execute code written by the model**. Every other executing capability
 > (`/run`, `!`, `/task verify`) runs human-authored input only, and
 > `Invoke-GenAIVerifyCommand.ps1:11` says so in as many words — so `/task verify` is not the
@@ -117,9 +118,10 @@ any reflection. It must never be described to a reviewer as a sandbox.
 | **L3 — wall-clock timeout only** | The launcher stops the task and unregisters it at the deadline. **No memory or CPU cap** | Timeout reaping is proven (13s for a 12s cap). A runaway allocator is bounded by time, not by memory |
 | **L4 — audit** | Own append-only `Logs\gauntlet-audit.jsonl`, plus the host's mandated PowerShell script-block logging (Event 4104), which transcribes the generated source verbatim under existing policy | Silent use is impossible; the executed source is captured by controls the ISSO already owns |
 
-**Credential handling.** The account's credential is prompted per invocation as a `SecureString` at
-the typed-confirm gate, held only for the launch, never persisted, and never written to the audit
-log. A LAPS-managed password satisfies this design; nothing in the harness stores or rotates it.
+**Credential handling.** The account's credential is retrieved from the site's key vault at
+invocation (Disposition 4), held as a `SecureString` only for the launch, never persisted, and
+never written to any log. Nothing in the harness stores or rotates it. If the vault lookup fails,
+the backend qualification probe **refuses** — it does not fall back to prompting.
 
 **Decision 4 (maintainer, 2026-07-29): ship V1 with L2/L3 static-only.** The spike established that
 a nested job object does not bind under Task Scheduler, and the three alternatives each cost more
@@ -318,21 +320,48 @@ Adds `Gauntlet\` (packs are data) to the IL5 subset alongside `Skills\` and `Rol
 environment gates unset — the shipped state — no new code executes and `/gauntlet` is inert.
 README gains the command and the two env vars in the same change as implementation, per repo rule.
 
-## Open questions for the ISSO
+## Disposition (2026-07-29)
 
-1. Is executing model-authored code under a dedicated locked-down account — no network via an
-   account-scoped firewall rule, scratch-only writes with explicit deny ACEs on operator data, and
-   a wall-clock timeout — acceptable on any IL5 host class, and if so which: production or
-   staging-only? **Note explicitly that V1 does NOT block child-process creation at the OS level
-   and applies no memory cap** (Decision 4); a spawned child does inherit the same restricted
-   token, so it inherits the same filesystem and network limits.
-2. Does this require a separate control assessment, or is it covered under the existing
-   `/task verify` execution finding (noting the human-authored/model-authored distinction)?
-3. Retention and review expectations for `gauntlet-audit.jsonl`, given Event 4104 already captures
-   the executed source under existing policy.
-4. Account lifecycle under the STIG: who provisions it, how is its password managed (LAPS?), and
-   does the account-scoped firewall rule fall under change control? The provisioning script from
-   the spike is offered as the reviewable artifact.
+All four questions answered by the maintainer. Recorded verbatim in effect, with the design
+consequences that follow.
+
+**1. Acceptable? — Yes, as a PROTOTYPE.** The environment is an isolated network with no internet
+connectivity, reaching models that are likewise not internet-connected.
+
+This materially changes one branch of the threat model and leaves the rest intact, so both halves
+are stated:
+
+- **Exfiltration to the internet is structurally absent**, not merely blocked. No control in this
+  design is what prevents it; the network is.
+- **Lateral movement inside the enclave is not.** The account-scoped outbound firewall rule blocks
+  *all* egress, LAN included, so it continues to do real work — against reachable internal hosts
+  rather than against the internet. It stays.
+- **The filesystem controls are unaffected by the air gap.** Scratch-only writes and the deny ACEs
+  on the operator profile and app-data root are what stop a generated script touching your
+  sessions, memory store, or credentials. Those remain the load-bearing layer.
+
+*Prototype* is recorded as a status, not a formality: this spec must not later be cited as
+production approval. **Revisit trigger — if this moves to a production host, or to any network with
+egress, re-open question 1, question 4, and Decision 4 (L2/L3), in that order.**
+
+**2. Control assessment? — Covered by the existing `/task verify` execution finding.** The
+maintainer's call. The human-authored/model-authored distinction was put to them explicitly and
+judged not to require a separate assessment at prototype scope. Noted here so the reasoning is
+visible rather than assumed, and so the revisit trigger above reaches it.
+
+**3. Audit retention? — None required.** PowerShell script-block logging is enforced by GPO, which
+already captures the executed source. `gauntlet-audit.jsonl` is therefore a **convenience for the
+operator, not a compliance artifact**: it stays because `/gauntlet report` and `/gauntlet compare`
+read from it, but it carries no retention policy, needs no rotation design, and must not be
+described to anyone as the record of what ran. The GPO log is that record.
+
+**4. Password lifecycle? — Managed by a key vault system.** The harness therefore never stores,
+caches, or rotates the credential. `Provision-GauntletAccount.ps1` already takes a `SecureString`
+and keeps it only for the call; the launcher holds the plaintext only for the duration of
+`Register-ScheduledTask` and clears it in a `finally`. The one implementation requirement this adds:
+**the backend qualification probe must fail closed when the vault lookup fails** — a missing
+credential is a refusal, never a prompt fallback that would leave a human typing a password into a
+terminal the design says never handles one.
 
 ## Deferred
 
