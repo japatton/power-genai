@@ -113,8 +113,8 @@ any reflection. It must never be described to a reviewer as a sandbox.
 | Layer | Mechanism | What it enforces |
 |---|---|---|
 | **L1 — locked-down account** | `pwsh` launched as a dedicated non-admin local account: no group memberships beyond Users, deny-interactive and deny-remote logon rights, no write ACLs anywhere except the per-run scratch grant, plus explicit deny ACEs on the PowerGenAI app-data root and the operator's profile; outbound traffic blocked by a Windows Firewall rule scoped to the account (`New-NetFirewallRule -LocalUser` SDDL) | Writes land only in scratch; reads of operator data are denied, not merely unrequested; no network egress |
-| **L2 — single-process job** | Job object with `ActiveProcessLimit = 1`, the `pwsh` child being that one process | The prompt's "no external executables" rule becomes OS-enforced: any attempt to spawn a child fails. Chosen over the `PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY` mitigation because the attribute list requires a `CreateProcessAsUser` launch path, while the process limit works however the account launch is performed |
-| **L3 — resource caps** | The same job object: memory cap, CPU-time cap, kill-on-job-close | Runaway or hung generations die as a tree, backstopping the wall-clock timeout |
+| **L2 — child-process block** | **UNRESOLVED — see the spike findings.** A nested job object with `ActiveProcessLimit = 1` reports success but does **not** bind, because Task Scheduler has already placed the task in its own job. Four candidate mechanisms are listed in the spike doc; one must be chosen before implementation | Intended: the prompt's "no external executables" rule becomes OS-enforced. Not currently proven |
+| **L3 — resource caps** | **UNRESOLVED — same cause.** The memory cap rides the same job object. The wall-clock timeout *is* proven (13s for a 12s cap) and stands on its own | Timeout reaping: proven. Memory/CPU caps: not yet |
 | **L4 — audit** | Own append-only `Logs\gauntlet-audit.jsonl`, plus the host's mandated PowerShell script-block logging (Event 4104), which transcribes the generated source verbatim under existing policy | Silent use is impossible; the executed source is captured by controls the ISSO already owns |
 
 **Credential handling.** The account's credential is prompted per invocation as a `SecureString` at
@@ -240,7 +240,9 @@ candidate host; the spike executes only our own canary scripts, never model outp
 sign-off). Success criteria, each verified by a failing counter-case:
 
 1. Provision the account per L1 (script the provisioning so it is reviewable and repeatable);
-   launch `pwsh -NoProfile -NonInteractive -File` as that account with a prompted credential.
+   launch `pwsh -NoProfile -NonInteractive -File` as that account. **Use a scheduled task with a
+   Password logon type (batch logon), not `Start-Process -Credential`** — the latter performs an
+   interactive-type logon that L1's own `SeDenyInteractiveLogonRight` refuses.
 2. Canary writes inside the granted scratch directory succeed; writes anywhere else — including
    the PowerGenAI app-data root and the operator's profile — fail.
 3. Outbound TCP from the child fails with the account-scoped firewall rule present, and succeeds
@@ -251,6 +253,25 @@ sign-off). Success criteria, each verified by a failing counter-case:
 
 If a criterion is unachievable, record why in this spec before proceeding — and if the account
 route fails outright, the AppContainer research (preserved above) is the documented alternative.
+
+## Spike outcome (2026-07-29)
+
+Run on WIN-CI; full write-up in
+`docs/superpowers/spikes/2026-07-29-gauntlet-account-backend-findings.md`, with the provisioning
+script and the three probes beside it. **8 of 11 checks passed, including every security-critical
+one** — identity, scratch-only writes, operator-profile deny on both read and write, account-scoped
+network block (proven by a counter-case showing the operator keeps network), exit-code fidelity,
+and timeout reaping.
+
+Three things the spike changed in this spec:
+
+- The launcher is a **scheduled task (batch logon)**, ~1s per launch. `Start-Process -Credential`
+  is unusable here: it performs an interactive logon that L1's own deny refuses.
+- **L2/L3 are unresolved** and now say so. Nested job limits do not bind under Task Scheduler.
+- Stream capture is **PowerShell streams only**: `Write-Output`/`Write-Error`/`Write-Warning`/
+  `Write-Information` all survive redirection; raw `[Console]::Error` writes do not. The assertion
+  schema must therefore target `Write-Error`, and the static pre-flight should warn on
+  `[Console]::Error` in generated code, or a script's diagnostics would silently vanish.
 
 ## Testing
 
