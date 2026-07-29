@@ -56,6 +56,25 @@ the same files over and over.
    just stops eventually, after the same files have been counted many times over - a tree with four
    files reports thirty, and the loop count reads zero.
 
+## Resolving nested references (${...} placeholders, macros, includes-by-value)
+
+Do **not** write `while ($text -still-matches-the-pattern) { substitute one }`. That shape cannot
+terminate when a reference is part of a cycle: the best any substitution can do is put the same
+placeholder back, the loop re-scans the same text, and the script hangs with no output and no
+error. Adding a "already seen this reference" guard does not save it if the guard is released after
+each recursive call - the outer pass then sees a clean guard and starts over.
+
+Use a **single pass** with an evaluator instead:
+
+1. Walk the placeholders once with `[regex]::Replace($text, $pattern, $evaluator)`.
+2. Inside the evaluator, resolve that one reference by recursing, passing down a set of references
+   already on the current chain.
+3. If the reference is on that chain, it is a cycle: record it and return the placeholder text
+   **unchanged**, so the caller keeps the literal `${...}` the request asked for.
+4. If the reference does not exist, record it and return the placeholder unchanged too.
+
+One pass cannot spin, and the chain set is only ever added to on the way down.
+
 ## PowerShell rules that decide whether this actually runs
 
 These are the failures that show up most often. Each one has bitten real generated code.
@@ -77,7 +96,8 @@ These are the failures that show up most often. Each one has bitten real generat
   matches several. Write `[datetime]$d = [datetime]::MinValue` first. The two-argument
   `[double]::TryParse($s,[ref]$x)` survives an uninitialised variable, so initialise always rather
   than remembering which forms are safe.
-- **Set `$ErrorActionPreference = 'Stop'` near the top, then emit your own diagnostics with
+- **`$ErrorActionPreference = 'Stop'` near the top - it is a plain variable assignment, and
+  there is no `Set-ErrorActionPreference` cmdlet. Then emit your own diagnostics with
   `Write-Error <msg> -ErrorAction Continue` immediately before `exit <n>`.** Both halves matter.
   Without `Stop`, a runtime error is non-terminating: the script carries on past the failure,
   produces nothing, and still exits 0 - reporting success for a run that did no work. But *with*
@@ -133,6 +153,42 @@ These are the failures that show up most often. Each one has bitten real generat
 - **Use the request's own numbering for levels and indexes.** If it says a file directly inside the
   root is depth 1, then a cap of 1 admits exactly those files and nothing from a subdirectory.
   Count where the request counts, not where your recursion happens to increment.
+- **`0..-1` is not an empty range - it counts down.** The usual "drop the last element" idiom
+  `$a = $a[0..($a.Length - 2)]` is correct for two or more elements and **wrong for one**: the
+  range becomes `0..-1`, which yields indexes 0 and -1, and on a one-element array both are the
+  same element - so the array comes back with *two* copies and a stack you meant to pop grows
+  instead. A recursion guard built on that stack then never unwinds and the script hangs with no
+  error at all. For a stack or queue use `[System.Collections.Generic.List[T]]` with
+  `.RemoveAt($list.Count - 1)`, or guard the count before slicing.
+- **Variable names are case-insensitive, so a loop variable silently overwrites a parameter of
+  the same name.** A script with a `[string]$Section` parameter that later runs
+  `foreach ($section in $names) { ... }` finishes the loop with `$Section` holding the **last name
+  iterated** - the caller's value is gone. A later `if (-not $Section)` then takes the wrong branch
+  and entire blocks of output vanish, with no error and exit code 0. If the loop ran over an
+  unordered collection, the script even behaves differently from run to run on identical input.
+  Name loop variables and locals so they differ from every parameter by more than case:
+  `$sectionName`, `$currentSection`.
+- **A "substitute until there is nothing left to substitute" loop must stop when it stops making
+  progress.** `while ($text -match '\$\{[^}]+\}') { ... }` never terminates if a pass leaves the
+  text unchanged - which is exactly what a reference cycle does, since the best the substitution can
+  do is put the same placeholder back. The script then hangs forever with no output and no error,
+  which is worse than any wrong answer. Capture the text before each pass and `break` when the pass
+  did not change it, and bound the number of passes as well. The same applies to any
+  repeat-until-converged loop.
+- **`( )` holds a pipeline; `$( )` holds statements.** `exit (if ($bad) { 5 } else { 0 })` fails
+  at run time with *"The term 'if' is not recognized as a name of a cmdlet"*, because inside plain
+  parentheses PowerShell reads `if` as a command name. The error is non-terminating, `exit` receives
+  nothing, and the process quietly returns **0** - the exact opposite of the exit code you meant to
+  set. Write `exit $(if ($bad) { 5 } else { 0 })`, or compute the code into a variable and
+  `exit $code`. The same applies to `foreach`, `switch`, `while` and `try` inside `( )`.
+- **`Split-Path -LiteralPath` cannot be combined with `-Leaf`, `-Parent` or `-Extension`.** They
+  are different parameter sets, and the call fails at run time with *"Parameter set cannot be
+  resolved using the specified named parameters"*. Use `Split-Path -Path $p -Leaf`. Reach for
+  `-LiteralPath` only on the parameter sets that offer it, and check before pairing a path
+  parameter with a mode switch.
+- **Preference settings are variables, not cmdlets.** `$ErrorActionPreference`,
+  `$InformationPreference`, `$ProgressPreference`, `$VerbosePreference` are all assigned to. A
+  `Set-<Something>Preference` command does not exist for any of them.
 - **State your tie-breaks.** When ranking, decide what happens on a tie and implement it explicitly.
 
 ## Portability and dependencies
