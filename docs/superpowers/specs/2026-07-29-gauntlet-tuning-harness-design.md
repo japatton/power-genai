@@ -113,13 +113,36 @@ any reflection. It must never be described to a reviewer as a sandbox.
 | Layer | Mechanism | What it enforces |
 |---|---|---|
 | **L1 — locked-down account** | `pwsh` launched as a dedicated non-admin local account: no group memberships beyond Users, deny-interactive and deny-remote logon rights, no write ACLs anywhere except the per-run scratch grant, plus explicit deny ACEs on the PowerGenAI app-data root and the operator's profile; outbound traffic blocked by a Windows Firewall rule scoped to the account (`New-NetFirewallRule -LocalUser` SDDL) | Writes land only in scratch; reads of operator data are denied, not merely unrequested; no network egress |
-| **L2 — child-process block** | **UNRESOLVED — see the spike findings.** A nested job object with `ActiveProcessLimit = 1` reports success but does **not** bind, because Task Scheduler has already placed the task in its own job. Four candidate mechanisms are listed in the spike doc; one must be chosen before implementation | Intended: the prompt's "no external executables" rule becomes OS-enforced. Not currently proven |
-| **L3 — resource caps** | **UNRESOLVED — same cause.** The memory cap rides the same job object. The wall-clock timeout *is* proven (13s for a 12s cap) and stands on its own | Timeout reaping: proven. Memory/CPU caps: not yet |
+| **L2 — child processes: NOT ENFORCED** | Static pre-flight refusal only (`Start-Process`, `&` to a binary, `Invoke-Expression`, network cmdlets, COM — by name, in the AST) | **Nothing at the OS level.** A generated script that reaches a shell by any name the pre-flight does not list will spawn it. See the decision note below |
+| **L3 — wall-clock timeout only** | The launcher stops the task and unregisters it at the deadline. **No memory or CPU cap** | Timeout reaping is proven (13s for a 12s cap). A runaway allocator is bounded by time, not by memory |
 | **L4 — audit** | Own append-only `Logs\gauntlet-audit.jsonl`, plus the host's mandated PowerShell script-block logging (Event 4104), which transcribes the generated source verbatim under existing policy | Silent use is impossible; the executed source is captured by controls the ISSO already owns |
 
 **Credential handling.** The account's credential is prompted per invocation as a `SecureString` at
 the typed-confirm gate, held only for the launch, never persisted, and never written to the audit
 log. A LAPS-managed password satisfies this design; nothing in the harness stores or rotates it.
+
+**Decision 4 (maintainer, 2026-07-29): ship V1 with L2/L3 static-only.** The spike established that
+a nested job object does not bind under Task Scheduler, and the three alternatives each cost more
+than they are worth right now: deny-execute ACLs are a blocklist, `LogonUser(BATCH)` +
+`CreateProcessAsUser` reintroduces the interop budget AppContainer was deferred to avoid, and
+further investigation may only confirm the limitation.
+
+The consequence has to be stated without softening, because this spec has already said that static
+analysis is not containment — and that judgement does not change just because static analysis is
+now the only thing standing here:
+
+- **"No external executables" is a prompt rule and a static check, not an enforced boundary.** A
+  generated script that spawns a process the pre-flight's name list does not cover will succeed.
+- **There is no memory or CPU cap.** A runaway generation is bounded only by the wall-clock
+  timeout, which does work.
+- What still holds, and is proven by counter-case, is the part that matters most: the sandbox runs
+  as a non-administrative account that **cannot write outside its scratch directory, cannot read
+  the operator's profile, and has no network egress**. A spawned child inherits that same token,
+  so it inherits those same limits — which is why static-only is defensible here even though it
+  would not be on its own.
+
+This is a V1 scope decision, not a finding that the risk is absent. The ISSO questions below carry
+it explicitly, and L2/L3 remain the first thing to revisit if the AppContainer research lands.
 
 Dev-side (macOS/Linux, where the harness prototype ran as scratch tooling): the backend
 abstraction offers an explicit `dev-unsandboxed` backend that requires
@@ -298,9 +321,11 @@ README gains the command and the two env vars in the same change as implementati
 ## Open questions for the ISSO
 
 1. Is executing model-authored code under a dedicated locked-down account — no network via an
-   account-scoped firewall rule, scratch-only writes with explicit deny ACEs on operator data, a
-   single-process job, memory/time capped — acceptable on any IL5 host class, and if so which:
-   production or staging-only?
+   account-scoped firewall rule, scratch-only writes with explicit deny ACEs on operator data, and
+   a wall-clock timeout — acceptable on any IL5 host class, and if so which: production or
+   staging-only? **Note explicitly that V1 does NOT block child-process creation at the OS level
+   and applies no memory cap** (Decision 4); a spawned child does inherit the same restricted
+   token, so it inherits the same filesystem and network limits.
 2. Does this require a separate control assessment, or is it covered under the existing
    `/task verify` execution finding (noting the human-authored/model-authored distinction)?
 3. Retention and review expectations for `gauntlet-audit.jsonl`, given Event 4104 already captures
