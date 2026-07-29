@@ -6,10 +6,12 @@
 > `Invoke-GenAIVerifyCommand.ps1:11` says so in as many words — so `/task verify` is not the
 > precedent it looks like. Read [Security model](#security-model) before anything else.
 >
-> v2 (2026-07-29) supersedes v1 in place after a research round with the maintainer: the primary
-> containment changed from a dedicated account to **AppContainer**, checkers changed from
-> scriptblocks to a **declarative assertion schema**, and the run/compare/drift lifecycle was
-> designed in. Decisions are recorded below.
+> v2 (2026-07-29) supersedes v1 in place after a research round with the maintainer: checkers
+> changed from scriptblocks to a **declarative assertion schema**, and the run/compare/drift
+> lifecycle was designed in. v2.1 (same day, maintainer's direction): the primary containment is a
+> **dedicated locked-down account**; AppContainer remains the researched, technically stronger
+> alternative, deferred pending the maintainer's own viability assessment for a small independent
+> project. Decisions are recorded below.
 
 ## Problem
 
@@ -77,9 +79,14 @@ External facts:
 
 ## Decisions (locked with the maintainer, 2026-07-29)
 
-1. **AppContainer is the primary Windows containment, spike first.** A dedicated low-privilege
-   account is the documented fallback if the spike fails. Refuse-don't-degrade stands: no
-   qualifying backend means `/gauntlet` refuses, never "run it as the current user."
+1. **A dedicated locked-down local account is the primary containment for V1, spike first.**
+   AppContainer was researched and is the technically stronger primitive (findings preserved
+   above), but whether ~150 lines of Win32 interop is a sustainable pathway for a small
+   independent project is a question the maintainer has taken away to answer; until it lands, the
+   account backend ships first. Gate 2's named-backend design is what makes this swap — and a
+   future swap back — an implementation detail rather than an architecture change.
+   Refuse-don't-degrade stands: no qualifying backend means `/gauntlet` refuses, never "run it as
+   the current user."
 2. **Growth scope is all four items**: declarative assertion schema, user pack directory,
    generalized prompt targets, and model-drift tracking with run comparison.
 3. **FullLanguage is assumed.** The maintainer's position is that generated scripts do not face
@@ -105,10 +112,14 @@ any reflection. It must never be described to a reviewer as a sandbox.
 
 | Layer | Mechanism | What it enforces |
 |---|---|---|
-| **L1 — AppContainer** | Embedded-C# launcher: `CreateProcessAsUser` + `STARTUPINFOEX` + `SECURITY_CAPABILITIES`; per-run profile SID; scratch directory ACL-granted to that SID | Default-deny network (no capability granted, loopback included) and default-deny filesystem writes outside the scratch subtree. The boundary is the OS default, not a rule set |
-| **L2 — child-process block** | `PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY` on the same launch | The prompt's "no external executables" rule becomes OS-enforced: `Start-Process`, `&` to a binary, all fail |
-| **L3 — job object** | Memory cap, CPU-time cap, kill-on-job-close | Runaway or hung generations die as a tree, backstopping the wall-clock timeout |
+| **L1 — locked-down account** | `pwsh` launched as a dedicated non-admin local account: no group memberships beyond Users, deny-interactive and deny-remote logon rights, no write ACLs anywhere except the per-run scratch grant, plus explicit deny ACEs on the PowerGenAI app-data root and the operator's profile; outbound traffic blocked by a Windows Firewall rule scoped to the account (`New-NetFirewallRule -LocalUser` SDDL) | Writes land only in scratch; reads of operator data are denied, not merely unrequested; no network egress |
+| **L2 — single-process job** | Job object with `ActiveProcessLimit = 1`, the `pwsh` child being that one process | The prompt's "no external executables" rule becomes OS-enforced: any attempt to spawn a child fails. Chosen over the `PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY` mitigation because the attribute list requires a `CreateProcessAsUser` launch path, while the process limit works however the account launch is performed |
+| **L3 — resource caps** | The same job object: memory cap, CPU-time cap, kill-on-job-close | Runaway or hung generations die as a tree, backstopping the wall-clock timeout |
 | **L4 — audit** | Own append-only `Logs\gauntlet-audit.jsonl`, plus the host's mandated PowerShell script-block logging (Event 4104), which transcribes the generated source verbatim under existing policy | Silent use is impossible; the executed source is captured by controls the ISSO already owns |
+
+**Credential handling.** The account's credential is prompted per invocation as a `SecureString` at
+the typed-confirm gate, held only for the launch, never persisted, and never written to the audit
+log. A LAPS-managed password satisfies this design; nothing in the harness stores or rotates it.
 
 Dev-side (macOS/Linux, where the harness prototype ran as scratch tooling): the backend
 abstraction offers an explicit `dev-unsandboxed` backend that requires
@@ -124,10 +135,12 @@ one silently.
 
 1. **`$POWERGENAI_ENABLE_GAUNTLET`** — unset in the shipped configuration; absent it, `/gauntlet`
    prints what it would need and exits.
-2. **`$POWERGENAI_GAUNTLET_BACKEND`** — names the required isolation backend
-   (`appcontainer` | `account:<name>` | `dev-unsandboxed`). Unset, or set to a backend that fails
-   its qualification probe on this host, means **refuse** — never fall back to the current user.
-   The chosen backend is written into every audit record.
+2. **`$POWERGENAI_GAUNTLET_BACKEND`** — names the required isolation backend.
+   `account:<name>` is the V1 implementation; `dev-unsandboxed` is dev-box-only and refuses on
+   Windows; `appcontainer` is reserved and refuses with "not implemented" until the deferred
+   research lands. Unset, or set to a backend that fails its qualification probe on this host
+   (account missing, firewall rule absent, deny ACEs absent), means **refuse** — never fall back
+   to the current user. The chosen backend is written into every audit record.
 3. **Per-invocation typed confirmation** — the operator types `gauntlet` (not `y`) on a screen that
    doubles as the cost preview: model, provider, backend, spec count × samples = gateway calls,
    estimated wall-clock.
@@ -223,19 +236,22 @@ result + assertion → finding or `$null`), `Measure-GenAIGauntletRun` (orchestr
 
 ## Spike — implementation step 0
 
-Before any other code: prove pwsh-under-AppContainer on a Windows dev box (WIN-CI is the
+Before any other code: prove the locked-down-account launch on a Windows dev box (WIN-CI is the
 candidate host; the spike executes only our own canary scripts, never model output, so it needs no
 sign-off). Success criteria, each verified by a failing counter-case:
 
-1. Launch `pwsh -NoProfile -NonInteractive -File` inside a per-run AppContainer profile.
-2. Canary writes inside the granted scratch directory succeed; writes anywhere else fail.
-3. Outbound TCP fails; loopback fails.
-4. `Start-Process` from the child fails (L2 active).
+1. Provision the account per L1 (script the provisioning so it is reviewable and repeatable);
+   launch `pwsh -NoProfile -NonInteractive -File` as that account with a prompted credential.
+2. Canary writes inside the granted scratch directory succeed; writes anywhere else — including
+   the PowerGenAI app-data root and the operator's profile — fail.
+3. Outbound TCP from the child fails with the account-scoped firewall rule present, and succeeds
+   for the operator's own session (proving the rule is scoped, not host-wide).
+4. `Start-Process` and `& cmd.exe` from the child fail (`ActiveProcessLimit = 1` active).
 5. stdout / stderr / Information stream / exit code captured intact through the boundary.
-6. Job-object memory cap kills a deliberate allocator; profile deletion leaves nothing behind.
+6. Job-object memory cap kills a deliberate allocator; kill-on-close reaps the tree on timeout.
 
-If any criterion is unachievable, fall back to the dedicated-account backend and record why in
-this spec before proceeding.
+If a criterion is unachievable, record why in this spec before proceeding — and if the account
+route fails outright, the AppContainer research (preserved above) is the documented alternative.
 
 ## Testing
 
@@ -261,18 +277,24 @@ README gains the command and the two env vars in the same change as implementati
 
 ## Open questions for the ISSO
 
-1. Is executing model-authored code inside an AppContainer — no network, scratch-only writes, no
-   child processes, memory/time capped — acceptable on any IL5 host class, and if so which:
+1. Is executing model-authored code under a dedicated locked-down account — no network via an
+   account-scoped firewall rule, scratch-only writes with explicit deny ACEs on operator data, a
+   single-process job, memory/time capped — acceptable on any IL5 host class, and if so which:
    production or staging-only?
 2. Does this require a separate control assessment, or is it covered under the existing
    `/task verify` execution finding (noting the human-authored/model-authored distinction)?
 3. Retention and review expectations for `gauntlet-audit.jsonl`, given Event 4104 already captures
    the executed source under existing policy.
-4. Any objection to per-run AppContainer profile creation/deletion (a per-user operation requiring
-   no administrative rights)?
+4. Account lifecycle under the STIG: who provisions it, how is its password managed (LAPS?), and
+   does the account-scoped firewall rule fall under change control? The provisioning script from
+   the spike is offered as the reviewable artifact.
 
 ## Deferred
 
+- **AppContainer backend** — researched and technically the stronger boundary (findings in
+  *Verified before designing*); deferred pending the maintainer's own assessment of whether the
+  Win32 interop is sustainable for a small independent project. The `appcontainer` backend name is
+  reserved, and Gate 2's design accepts it later without architectural change.
 - **ConstrainedLanguage measurement profile** — excluded by Decision 3; the revisit trigger and
   the `/doctor` probe are recorded there.
 - **Automated prompt mutation** — measuring a prompt is not writing one, and the dev exercise
