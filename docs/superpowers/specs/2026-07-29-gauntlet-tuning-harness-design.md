@@ -1,9 +1,15 @@
-# Prompt-tuning gauntlet (`/gauntlet`) — Design
+# Prompt-tuning gauntlet (`/gauntlet`) — Design v2
 
 > **Status: DRAFT — requires ISSO review before any IL5 deployment.** This is the first component
 > of PowerGenAI that would **execute code written by the model**. Every other executing capability
-> (`/run`, `!`, `/task verify`) runs human-authored input only. That distinction is the whole
-> subject of this document; read [Security model](#security-model) before anything else.
+> (`/run`, `!`, `/task verify`) runs human-authored input only, and
+> `Invoke-GenAIVerifyCommand.ps1:11` says so in as many words — so `/task verify` is not the
+> precedent it looks like. Read [Security model](#security-model) before anything else.
+>
+> v2 (2026-07-29) supersedes v1 in place after a research round with the maintainer: the primary
+> containment changed from a dedicated account to **AppContainer**, checkers changed from
+> scriptblocks to a **declarative assertion schema**, and the run/compare/drift lifecycle was
+> designed in. Decisions are recorded below.
 
 ## Problem
 
@@ -11,8 +17,8 @@ The `/oneshot-script` skill's system prompt is tuned against Claude Haiku 4.5, o
 The IL5 deployment talks to whatever model the STARK gateway serves, and that model has different
 failure modes. Measured on the development model, a ramp of six spec-driven script-generation tasks
 scored: four features ~83% per run, one ~25%, one 0% across ten attempts. Those numbers are a
-property of the *model*, not of the prompt, and there is currently no way to obtain them for STARK
-— the gateway is reachable only from inside IL5, and the harness that produces them is dev-only.
+property of the *model*, not the prompt, and there is no way to obtain them for STARK — the gateway
+is reachable only from inside IL5, and the harness that produces them is dev-only.
 
 Without on-box measurement, prompt changes for IL5 are guesses. Worse, a prompt tuned to one model
 can actively harm another: during development, two rules provably *induced* failures (a `HashSet`
@@ -23,160 +29,256 @@ predecessor across three samples.
 ## Goals
 
 - Measure a generation prompt's real pass rate against the model STARK actually serves.
-- Make prompt changes on IL5 evidence-based rather than speculative.
-- Do so without weakening any existing governance guarantee, and without the *default* IL5
-  posture changing at all.
+- Make prompt changes on IL5 evidence-based: named runs, honest comparison, drift detection.
+- Grow without widening the trust surface: new benchmark content is **data**, never code.
+- Do all of it without the *default* IL5 posture changing at all.
 
 ## Non-goals
 
-- **Not** a general script runner. It executes only scripts it generated itself, from bundled
-  specs, in a scratch directory.
-- **Not** part of `/buildfeature`, `/apply` or `/task`. Those remain statically validated and
-  never execute generated code. This capability must not be reachable from them.
-- Not a way to run user-supplied scripts. There is no parameter that accepts a path to code.
+- **Not** a general script runner. It executes only scripts it generated itself, from bundled or
+  data-only pack specs, in a scratch directory. No parameter accepts a path to caller code.
+- **Not** part of `/buildfeature`, `/apply` or `/task`, and not reachable from them. Those remain
+  statically validated and never execute generated code.
+- **Not** a ConstrainedLanguage measurement profile (Decision 3 below).
+- **Not** automated prompt mutation (Deferred).
+
+## Verified before designing (research round, 2026-07-29)
+
+Local facts, checked in-repo:
+
+- Four `Private\` files already embed compiled C# via `Add-Type` (`Initialize-GenAITuiInput`,
+  `Get-GenAIBatteryStatus`, `Save-GenAIScreenBitmap`, `Copy-GenAIScreenToClipboard`) — an
+  AppContainer launcher follows an established pattern, not a new dependency class.
+- `Invoke-GenAIBuildCall` routes per provider (cli vs http) through the registry, so the harness is
+  provider-agnostic for free: on a dev box the same ramp runs against ollama/openwebui/claude.
+- `Import-GenAISkill.ps1:39` establishes the built-in + `%APPDATA%` content pattern the pack
+  system mirrors.
+
+External facts:
+
+- Microsoft's own [LaunchAppContainer reference tool](https://github.com/microsoft/SandboxSecurityTools/tree/main/LaunchAppContainer)
+  demonstrates the exact launch pattern (`CreateProcessAsUser` + `STARTUPINFOEX` +
+  `SECURITY_CAPABILITIES`), and documents the default posture: *no filesystem access outside the
+  granted subtree, no network, no capabilities* — the boundary is the default, not something built
+  from rules. An LPAC (less-privileged) variant exists.
+- Under a WDAC/App Control policy with script enforcement,
+  [PowerShell automatically runs untrusted (e.g. unsigned) scripts in ConstrainedLanguage](https://learn.microsoft.com/en-us/powershell/scripting/learn/application-control?view=powershell-7.3),
+  full-language only for policy-trusted scripts.
+- A live probe (pwsh 7, session lowered to ConstrainedLanguage) showed CLM blocks 8 of 13
+  constructs the current prompt teaches or the passing scripts use — `List[T]`/`HashSet[T]`/
+  `Dictionary`+`StringComparer`, `[datetime]::TryParseExact` as written, `[decimal]::TryParse` as
+  written, `[Math]::Abs`, `[pscustomobject]@{}`, `[IO.File]::*`, `Add-Type` — while the cmdlet
+  pipeline, `[ordered]@{}`, and (in pwsh 7) the `[regex]::Replace` scriptblock evaluator survive.
+  Recorded because it makes Decision 3 load-bearing.
+- Sampling variance, measured: the same prompt scored 5/5 then 3/5 on consecutive runs; two prompt
+  versions six rules apart scored 10/15 and 9/15 — indistinguishable. Several dev-side prompt
+  decisions were later found to be noise reported as signal. Sampling is therefore a design
+  requirement here, not polish.
+
+## Decisions (locked with the maintainer, 2026-07-29)
+
+1. **AppContainer is the primary Windows containment, spike first.** A dedicated low-privilege
+   account is the documented fallback if the spike fails. Refuse-don't-degrade stands: no
+   qualifying backend means `/gauntlet` refuses, never "run it as the current user."
+2. **Growth scope is all four items**: declarative assertion schema, user pack directory,
+   generalized prompt targets, and model-drift tracking with run comparison.
+3. **FullLanguage is assumed.** The maintainer's position is that generated scripts do not face
+   WDAC/CLM on the hosts where they run. This assumption is load-bearing (see the probe above: under
+   CLM the current prompt's core idioms die at first use), so it is recorded with its revisit
+   trigger: if `/oneshot-script` outputs are ever run on WDAC-enforced hosts, re-open this — the
+   cheap check is a two-line `/doctor` readout of `$ExecutionContext.SessionState.LanguageMode`
+   and WDAC script-enforcement state on the target host.
 
 ## Security model
 
 ### The claim being made, stated honestly
 
-This feature executes code that a language model wrote, on an IL5 host. No amount of static
-analysis changes that. The design below reduces the blast radius; it does not eliminate the
-category.
+This feature executes code that a language model wrote. No amount of static analysis changes that.
+The layers below reduce the blast radius; they do not eliminate the category.
 
-**An AST blocklist is not a security boundary.** The development harness refuses scripts containing
-`Invoke-Expression`, `Start-Process`, `Remove-Item` and similar by name. That stops accidents, not
-adversaries: `& (Get-Command ('Inv' + 'oke-Expression'))` evades it, as does any reflection through
-`[type]::GetMethod`. Static checks are presented here as a *quality* gate that keeps obviously
-wrong scripts from running, and must not be described to reviewers as containment.
+**Static analysis is a quality gate, not containment.** The pre-flight refuses scripts naming
+`Invoke-Expression`, `Start-Process`, `Remove-Item`, network cmdlets, and COM by name. That stops
+accidents, not adversaries: `& (Get-Command ('Inv' + 'oke-Expression'))` walks through it, as does
+any reflection. It must never be described to a reviewer as a sandbox.
 
-**The containment must be OS-level.** The recommendation is that the child process run as a
-dedicated low-privilege local account that:
+### Containment layers (Windows)
 
-- has no network access (host firewall rule denying outbound for that SID);
-- has write access only to a per-run scratch directory, and no read access to the user's profile,
-  the PowerGenAI app-data root, or the session working directory;
-- is not a member of any group granting administrative or share access.
+| Layer | Mechanism | What it enforces |
+|---|---|---|
+| **L1 — AppContainer** | Embedded-C# launcher: `CreateProcessAsUser` + `STARTUPINFOEX` + `SECURITY_CAPABILITIES`; per-run profile SID; scratch directory ACL-granted to that SID | Default-deny network (no capability granted, loopback included) and default-deny filesystem writes outside the scratch subtree. The boundary is the OS default, not a rule set |
+| **L2 — child-process block** | `PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY` on the same launch | The prompt's "no external executables" rule becomes OS-enforced: `Start-Process`, `&` to a binary, all fail |
+| **L3 — job object** | Memory cap, CPU-time cap, kill-on-job-close | Runaway or hung generations die as a tree, backstopping the wall-clock timeout |
+| **L4 — audit** | Own append-only `Logs\gauntlet-audit.jsonl`, plus the host's mandated PowerShell script-block logging (Event 4104), which transcribes the generated source verbatim under existing policy | Silent use is impossible; the executed source is captured by controls the ISSO already owns |
 
-Absent that account, the honest position is that this feature should not be enabled on IL5. A
-`ConstrainedLanguage` runspace was considered and rejected as the primary control: it blocks the
-.NET calls (`[datetime]::TryParseExact`, `[regex]::Replace`) that legitimate generated scripts
-need, so it would make the measurement worthless while still not sandboxing the filesystem.
+Dev-side (macOS/Linux, where the harness prototype ran as scratch tooling): the backend
+abstraction offers an explicit `dev-unsandboxed` backend that requires
+`POWERGENAI_GAUNTLET_DEV_UNSANDBOXED=1` and **refuses on Windows**, keeping the IL5 posture
+untouched while letting dev iteration continue. A hardened macOS backend (`sandbox-exec` profile)
+is Deferred.
+
+### Gates
+
+All three must pass. Gate 2 changed from v1: with AppContainer there is no account to name, but
+the explicit-opt-in property is kept — an admin must *name* the isolation; the tool never picks
+one silently.
+
+1. **`$POWERGENAI_ENABLE_GAUNTLET`** — unset in the shipped configuration; absent it, `/gauntlet`
+   prints what it would need and exits.
+2. **`$POWERGENAI_GAUNTLET_BACKEND`** — names the required isolation backend
+   (`appcontainer` | `account:<name>` | `dev-unsandboxed`). Unset, or set to a backend that fails
+   its qualification probe on this host, means **refuse** — never fall back to the current user.
+   The chosen backend is written into every audit record.
+3. **Per-invocation typed confirmation** — the operator types `gauntlet` (not `y`) on a screen that
+   doubles as the cost preview: model, provider, backend, spec count × samples = gateway calls,
+   estimated wall-clock.
+
+### What executes, precisely
+
+Only a file the harness itself wrote, whose content came from a single gateway completion, from a
+prompt composed of a bundled or pack-supplied spec sheet plus the configured prompt source. Packs
+are data (below), so no code path exists by which caller-supplied *code* reaches the executor.
 
 ### Threat model
 
 | Threat | Control |
 |---|---|
-| Generated script deletes or modifies real files | Low-privilege account; scratch-directory-only write access; static destructive-cmdlet refusal as a second, non-authoritative layer |
-| Generated script exfiltrates data | No network for the run account; static network-cmdlet refusal; the script is only ever given synthetic fixture data, never user or session data |
-| Generated script runs indefinitely | Hard wall-clock timeout, process tree killed on expiry |
-| Model is prompted into writing something hostile | The prompt and the spec sheets are **bundled, not user-supplied**; a user cannot steer generation toward chosen code without editing shipped files, which is already a privileged act |
-| Feature enabled accidentally | Three independent gates, all off by default (below) |
-| Silent use | Append-only audit log of every run, every generation, every execution |
-
-### Gates
-
-All three must be satisfied. This mirrors `/task verify` (`Invoke-GenAIVerifyCommand.ps1`) but adds
-a gate, because that precedent covers **human-authored** commands and explicitly says so.
-
-1. **`$POWERGENAI_ENABLE_GAUNTLET`** — process-level environment flag, unset in the shipped
-   configuration. Ships to IL5 unset; absent it, `/gauntlet` prints what it would need and exits.
-2. **`$POWERGENAI_GAUNTLET_RUN_AS`** — the name of the low-privilege account to execute as. If
-   unset, the command **refuses**, rather than falling back to running as the current user. A
-   missing sandbox account must never degrade into "run it as me."
-3. **Per-invocation typed confirmation** — the operator types `gauntlet` (not `y`), after a screen
-   naming the model, the spec count, and the fact that model-authored code will execute.
-
-### What executes, precisely
-
-Only a file the harness itself wrote, whose content came from a single gateway completion, from a
-prompt composed of a bundled `SKILL.md` body plus a bundled spec sheet. There is no code path by
-which caller-supplied text reaches the executor.
+| Generated script modifies real files | L1 scratch-only writes; static destructive-cmdlet refusal as a non-authoritative second layer |
+| Generated script exfiltrates data | L1 no-network default; script only ever sees synthetic fixture data, never user or session data |
+| Generated script spawns tools / persists | L2 child-process block |
+| Runaway execution | L3 caps + timeout tree-kill |
+| Hostile steering of generation | Prompt and specs come from shipped files or data-only packs; steering generation toward chosen code requires editing shipped files — already a privileged act |
+| Accidental enablement | Three independent gates, all off by default |
+| Silent use | L4 dual audit |
 
 ## Architecture
 
-Bundled data, shipped under a new top-level `Gauntlet\` directory (parallel to `Skills\`):
+### Packs: benchmark content as pure data
 
-- `Gauntlet\specs\NN-<id>.md` — spec sheets handed to the model verbatim as the user turn.
-- `Gauntlet\cases\NN-<id>.ps1` — per-spec fixture builders and checkers, as data-returning
-  scriptblocks. Pure; no execution.
+A pack is a folder — built-ins under `Gauntlet\packs\<name>\`, user packs under
+`%APPDATA%\PowerGenAI\Gauntlet\<name>\` (mirroring Skills):
 
-Private helpers:
+- `pack.psd1` — name, description, spec list.
+- `specs\NN-<id>.md` — the spec sheet sent verbatim as the user turn.
+- `cases\NN-<id>.psd1` — **data only**: a fixture manifest (relative path → file content; named
+  parameters, with `{fx}` placeholders resolving to the fixture directory) and a list of
+  assertions.
 
-- `New-GenAIGauntletFixture` — materialises one case's fixture into a fresh scratch directory.
-- `Test-GenAIGauntletScript` — the static pre-flight: parse, command and parameter resolution,
-  PSScriptAnalyzer Errors, destructive/network/COM refusal. Returns a refusal reason or `$null`.
-  Reuses `Get-GenAIScriptAnalyzerIssues`; skips cleanly when PSScriptAnalyzer is absent, as it is
-  on IL5.
-- `Invoke-GenAIGauntletSandbox` — the executor. Writes the script outside the fixture directory,
-  starts a child `pwsh -NoProfile -NonInteractive -File` **as the configured run-as account**,
-  captures stdout / stderr / information separately, returns the process exit code, kills the tree
-  on timeout. This is the only new code that executes anything.
-- `Measure-GenAIGauntletRun` — orchestrates generate → pre-flight → execute → check → audit for
-  one case; pure aside from the two calls above.
-- `Format-GenAIGauntletReport` — per-feature pass/fail and aggregate rate. Pure.
+The assertion schema is the growth keystone: because a pack can express checks only in these
+types, a user pack can never smuggle executable code. Types (validated against every check the
+dev harness actually needed):
 
-Public:
+| Assertion | Meaning |
+|---|---|
+| `exitCode` | process exit code equals N |
+| `stdoutMatch` / `stdoutNotMatch` | regex against stdout (multiline) |
+| `stderrMatch` / `infoMatch` | regex against stderr / the Information stream |
+| `orderBefore` | regex A matches at a lower index than regex B (stream or file) |
+| `fileExists` / `fileAbsent` | path relative to the fixture |
+| `fileMatch` | regex against a produced file's content |
+| `csvColumns` | exact ordered header list of a produced CSV |
+| `csvCell` | file, row, column, expected value |
 
-- `Set-GenAIGauntlet` registering `/gauntlet [list|run [<n>] [-Samples <k>]|report]`.
+`Test-GenAIGauntletPack` lints packs at load and refuses malformed ones; the six dev-side specs
+port to this schema as the first built-in pack.
 
-Streams and exit codes are captured separately because that is where most defects show: in
-development, four of ten failures on the hardest spec produced *no error at all* — a hang or a
-silently truncated run with exit code 0.
+### Prompt targets
 
-### Audit
+The run config names what is being tuned: `-Skill <name>` (any Prompt-type skill's composed body,
+`/oneshot-script` being the first), `-PromptPath <file>` (a candidate revision not yet shipped), or
+`-Target buildfeature` (`Get-GenAIFeatureSystemPrompt`'s output). Recorded in the run manifest.
 
-Append-only `Logs\gauntlet-audit.jsonl`, one record per case per sample: timestamp, model, prompt
-file hash, spec id, disposition (`refused-static`, `timeout`, `pass`, `fail`), exit code, and the
-checker's findings. Never the generated source, and never fixture contents. Written through the
-same never-throws discipline as `Add-GenAIMemoryAuditRecord`.
+### Runs: named, persisted, resumable, comparable
 
-## Sampling, not single runs
+`<appdata>\Gauntlet\runs\<name>\` holds a manifest (prompt source + SHA-256, provider, the
+**gateway-reported** model id, backend, sample count, timestamps) plus per-sample artifacts
+(generated script, captured streams, findings). Completed (spec, sample) pairs are skipped on
+re-run, so an interrupted run resumes. Retention: last 20 runs, oldest pruned with a notice.
 
-`/gauntlet run` defaults to **three samples per spec** and reports an aggregate rate.
+- **Sampling**: default **3 samples per spec**; single-sample requires an explicit `-Samples 1`.
+  This encodes the measured variance finding directly into the tool.
+- **`/gauntlet compare <a> <b>`**: per-spec pass counts side by side. It refuses to declare a
+  winner it cannot support — differences within one sample's flip at the given n are reported as
+  "indistinguishable at n=<k>", because that is precisely the mistake the dev exercise kept making.
+- **Drift detection**: at run start and in `/gauntlet report`, the current gateway-reported model
+  id is compared with the most recent run's; a mismatch prints a warning that prior measurements
+  no longer describe the serving model. On IL5 the gateway swaps models without notice — this is
+  the moment the harness exists for.
 
-This is not a nicety. During development, single-sample comparisons drove several prompt decisions
-that later proved to be noise: the same prompt scored 5/5 and then 3/5 on consecutive runs, and two
-prompt versions separated by six rules scored 10/15 and 9/15 — indistinguishable. A harness that
-reports one run invites exactly the mistake it exists to prevent. Single-sample mode requires an
-explicit `-Samples 1`.
+### Command surface
 
-## Deploy boundary
+`/gauntlet list` (packs, specs, backend qualification state) · `/gauntlet run [-Pack <p>]
+[-Only <n..>] [-Skill <s> | -PromptPath <f> | -Target buildfeature] [-Samples <k>] [-Name <run>]`
+· `/gauntlet report [<run>]` (findings-first) · `/gauntlet compare <a> <b>` · `/gauntlet rm <run>`.
+Progress streams live through `Write-GenAIOutput` with the standard spinner, like `/task run all`.
 
-Adds `Gauntlet\` to the IL5 subset alongside `Skills\` and `Roles\`. The cases are data, not tests;
-`tests\` remains dev-only.
+### Private helpers
 
-**The default posture on IL5 does not change.** With `$POWERGENAI_ENABLE_GAUNTLET` unset — the
-shipped state — no new code executes, and `/gauntlet` is inert.
+`Get-GenAIGauntletPack` (discover + parse + lint), `New-GenAIGauntletFixture`,
+`Test-GenAIGauntletScript` (static pre-flight; reuses `Get-GenAIScriptAnalyzerIssues`, skips
+cleanly when PSScriptAnalyzer is absent as on IL5), `Invoke-GenAIGauntletSandbox` (backend
+dispatch; the only executor), per-backend launchers, `Test-GenAIGauntletAssertion` (pure:
+result + assertion → finding or `$null`), `Measure-GenAIGauntletRun` (orchestration),
+`Format-GenAIGauntletReport`, `Compare-GenAIGauntletRun`. Public: `Set-GenAIGauntlet` registering
+`/gauntlet`.
+
+## Spike — implementation step 0
+
+Before any other code: prove pwsh-under-AppContainer on a Windows dev box (WIN-CI is the
+candidate host; the spike executes only our own canary scripts, never model output, so it needs no
+sign-off). Success criteria, each verified by a failing counter-case:
+
+1. Launch `pwsh -NoProfile -NonInteractive -File` inside a per-run AppContainer profile.
+2. Canary writes inside the granted scratch directory succeed; writes anywhere else fail.
+3. Outbound TCP fails; loopback fails.
+4. `Start-Process` from the child fails (L2 active).
+5. stdout / stderr / Information stream / exit code captured intact through the boundary.
+6. Job-object memory cap kills a deliberate allocator; profile deletion leaves nothing behind.
+
+If any criterion is unachievable, fall back to the dedicated-account backend and record why in
+this spec before proceeding.
 
 ## Testing
 
-- Every gate refuses independently: flag unset, run-as unset, confirmation not typed. Three tests,
-  each asserting the sandbox was never invoked (mock `Invoke-GenAIGauntletSandbox`, assert zero
-  calls).
-- The run-as gate must be proven to refuse rather than fall back — a test that asserts the sandbox
-  is not called with the current user's context.
-- Static pre-flight refuses each forbidden category, and a canary case proves the refusal fires
-  before execution, not after.
-- Checkers are validated bidirectionally as pure functions: each accepts a hand-built golden result
-  and rejects one mutant per assertion. The development harness ran 34 such mutants at the outset
-  and caught a checker bug on the first pass; that discipline is a requirement here, not an option.
-- The sandbox's own execution tests are the documented exception to "never hit the real host",
-  alongside `Invoke-GenAIVerifyCommand`'s, and run a hermetic `exit 0` child.
+- Each gate refuses independently — flag unset, backend unset, backend unqualified, confirmation
+  not typed — with a mocked sandbox asserting **zero** invocations.
+- The backend gate is proven never to fall back to the current user.
+- Pack lint rejects each malformed shape (missing spec, unknown assertion type, absolute fixture
+  path, oversized content).
+- The assertion engine is validated bidirectionally as pure functions: a golden result per case
+  and one mutant per assertion, mechanically generated from the schema. The dev harness ran 34
+  hand-built mutants and caught a checker bug on the first pass; the schema makes that discipline
+  cheap enough to be mandatory.
+- Static pre-flight canaries prove refusal fires before execution.
+- Sandbox execution tests are the documented exception to "never hit the real host" (alongside
+  `Invoke-GenAIVerifyCommand`'s), run a hermetic `exit 0` child, and are skipped off-Windows.
+- Report and compare formatters are pure-tested, including the "indistinguishable at n" path.
+
+## Deploy boundary
+
+Adds `Gauntlet\` (packs are data) to the IL5 subset alongside `Skills\` and `Roles\`. With both
+environment gates unset — the shipped state — no new code executes and `/gauntlet` is inert.
+README gains the command and the two env vars in the same change as implementation, per repo rule.
 
 ## Open questions for the ISSO
 
-1. Is a dedicated low-privilege local account with no outbound network acceptable, and who creates
-   it? Without it, the recommendation is not to enable this.
-2. Does executing model-authored code require a separate control assessment, or is it covered by
-   the existing `/task verify` execution finding?
-3. Retention and review expectations for `gauntlet-audit.jsonl`.
-4. Is enabling this on a production IL5 host acceptable at all, or should it be confined to a
-   staging host that reaches the same gateway?
+1. Is executing model-authored code inside an AppContainer — no network, scratch-only writes, no
+   child processes, memory/time capped — acceptable on any IL5 host class, and if so which:
+   production or staging-only?
+2. Does this require a separate control assessment, or is it covered under the existing
+   `/task verify` execution finding (noting the human-authored/model-authored distinction)?
+3. Retention and review expectations for `gauntlet-audit.jsonl`, given Event 4104 already captures
+   the executed source under existing policy.
+4. Any objection to per-run AppContainer profile creation/deletion (a per-user operation requiring
+   no administrative rights)?
 
 ## Deferred
 
-- Automated prompt mutation. This measures a prompt; it does not write one. Given that adding rules
-  stopped paying off measurably during development, an automatic rule-adder would likely make the
-  prompt worse while reporting success.
-- Best-of-N generation using the checker as judge. That is a plausible way past the observed
-  ceiling, but it is a product behaviour change, not a measurement tool.
+- **ConstrainedLanguage measurement profile** — excluded by Decision 3; the revisit trigger and
+  the `/doctor` probe are recorded there.
+- **Automated prompt mutation** — measuring a prompt is not writing one, and the dev exercise
+  showed rule-accumulation inverting past ~150 lines; an auto-rule-adder would likely degrade the
+  prompt while reporting success.
+- **Best-of-N generation with the checker as judge** — the plausible way past the observed model
+  ceiling, but a product behaviour change, not a measurement tool.
+- **Hardened macOS dev backend** (`sandbox-exec` profile; the tool is deprecated upstream and
+  needs a viability check).
