@@ -449,6 +449,19 @@ sections (Git/checkpoints/`/apply`, Tasks) when it's a headline feature.
 entry (env vars are convention, not enforced). `README.md` is dev-only (not in the IL5 deploy
 subset), so a docs-only change needs no redeploy.
 
+## Profiles
+
+`Get-GenAIProfile` resolves `$POWERGENAI_PROFILE` into capability flags; **`il5` is the default and
+anything unrecognised resolves to it** (a typo must never grant relaxations). `open` relaxes ONLY
+accreditation artifacts - `ExpectScriptAnalyzer` (warn when missing rather than assume absent),
+`AllowUnsandboxedOnWindows` (the gauntlet's dev backend, which still needs its own opt-in),
+`AuditRequired` (`POWERGENAI_NO_AUDIT` is honoured only here - a control an env var can switch off
+is not a control), `EnforceDeployBoundary`. The operator-protecting invariants
+(`RequireWriteConfirm`, `NeverExecuteModelOutput`, `RequireStaticPreflight`, `ProtectHumanMemory`)
+are `$true` in BOTH profiles and carried as flags on purpose, so a future change has to argue with
+them explicitly instead of drifting; `tests/Private.Profile.Tests.ps1` asserts it. `/doctor` prints
+the active profile and what it changed.
+
 ## Deploy boundary (IL5)
 
 Only these ship to an IL5 box: `PowerGenAI.psd1`, `PowerGenAI.psm1`, `Public\`, `Private\`, `Skills\`

@@ -24,6 +24,10 @@ function Add-GenAIGauntletAuditRecord {
         [Parameter(Mandatory = $false)][string]$Root
     )
     try {
+        # POWERGENAI_NO_AUDIT is honoured ONLY where auditing is not an accreditation requirement.
+        # Under the il5 profile the variable is ignored outright rather than warned about: a control
+        # that can be switched off by an environment variable is not a control.
+        if ($env:POWERGENAI_NO_AUDIT -and -not (Get-GenAIProfile).AuditRequired) { return }
         if (-not $Root) { $Root = Get-GenAIAppDataRoot }
         $dir = Join-Path $Root 'Logs'
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }

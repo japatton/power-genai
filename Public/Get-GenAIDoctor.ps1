@@ -41,6 +41,17 @@ function Get-GenAIDoctor {
     } else {
         'stark (default)'
     }
+    # Surface the profile: which relaxations are in force is exactly the kind of thing that should
+    # never be guessed from behaviour, and 'open' is a deliberate departure from the shipped posture.
+    $prof = Get-GenAIProfile
+    if ($prof.Name -eq 'il5') {
+        Write-Host "  [OK] Profile: il5 (shipped posture; accreditation controls in force)" -ForegroundColor Green
+    } else {
+        Write-Host "  [--] Profile: open (non-accredited workstation)" -ForegroundColor Yellow
+        Write-Host "         relaxed: PSScriptAnalyzer expected, gauntlet dev backend allowed on Windows, audit optional" -ForegroundColor Gray
+        Write-Host "         UNCHANGED: writes still confirm, model output is still never executed directly" -ForegroundColor Gray
+    }
+
     Write-Host ("  [--] Active provider: {0}" -f $providerName) -ForegroundColor Gray
 
     # 3. API key for stark (only relevant when on stark/default) - never print the value
