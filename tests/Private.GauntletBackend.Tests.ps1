@@ -103,6 +103,19 @@ Describe 'Test-GenAIGauntletBackend — gates 1 and 2' {
 
     Context 'credential retrieval fails closed' {
 
+        # Microsoft.PowerShell.SecretManagement is an optional dependency and is NOT installed on
+        # every host - WIN-CI does not have it, which made these three tests pass on a dev Mac and
+        # fail in CI with "Could not find Command Get-Secret", because Pester cannot mock a command
+        # that does not exist. Declaring a stub inside the module scope gives Mock something to
+        # attach to, so the LOGIC is tested wherever the suite runs.
+        BeforeEach {
+            InModuleScope PowerGenAI {
+                if (-not (Get-Command Get-Secret -ErrorAction SilentlyContinue)) {
+                    function global:Get-Secret { param($Name, $Vault, $ErrorAction) }
+                }
+            }
+        }
+
         It 'never returns a credential when the vault module is absent' {
             InModuleScope PowerGenAI {
                 Mock Get-Module { $null } -ParameterFilter { $ListAvailable -and $Name -eq 'Microsoft.PowerShell.SecretManagement' }
