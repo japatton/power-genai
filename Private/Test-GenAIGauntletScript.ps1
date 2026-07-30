@@ -150,6 +150,31 @@ function New-GenAIGauntletFixture {
     if (Test-Path -LiteralPath $dir) { [IO.Directory]::Delete($dir, $true) }
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
 
+    # 'fixtureBytes': path -> byte count. Some specs assert on exact byte totals, which text
+    # content cannot express portably (Set-Content adds a trailing newline whose width depends on
+    # the platform). Still data: an integer, not code.
+    if ($Case.ContainsKey('fixtureBytes') -and $Case['fixtureBytes']) {
+        foreach ($rel in @($Case['fixtureBytes'].Keys)) {
+            if ([IO.Path]::IsPathRooted($rel) -or $rel -match '(^|[\\/])\.\.([\\/]|$)') {
+                throw "fixture path '$rel' is not confined to the fixture directory"
+            }
+            $target = Join-Path $dir (ConvertTo-PlatformPath $rel)
+            $parent = Split-Path -Path $target -Parent
+            if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+            [IO.File]::WriteAllBytes($target, (New-Object byte[] ([int]$Case['fixtureBytes'][$rel])))
+        }
+    }
+
+    # 'fixtureDirs': directories that must exist even when empty (a walk counts them).
+    if ($Case.ContainsKey('fixtureDirs') -and $Case['fixtureDirs']) {
+        foreach ($rel in @($Case['fixtureDirs'])) {
+            if ([IO.Path]::IsPathRooted($rel) -or $rel -match '(^|[\\/])\.\.([\\/]|$)') {
+                throw "fixture path '$rel' is not confined to the fixture directory"
+            }
+            New-Item -ItemType Directory -Path (Join-Path $dir (ConvertTo-PlatformPath $rel)) -Force | Out-Null
+        }
+    }
+
     if ($Case.ContainsKey('fixture') -and $Case['fixture']) {
         foreach ($rel in @($Case['fixture'].Keys)) {
             if ([IO.Path]::IsPathRooted($rel) -or $rel -match '(^|[\\/])\.\.([\\/]|$)') {
@@ -159,6 +184,25 @@ function New-GenAIGauntletFixture {
             $parent = Split-Path -Path $target -Parent
             if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
             Set-Content -LiteralPath $target -Value ([string]$Case['fixture'][$rel]) -Encoding UTF8
+        }
+    }
+
+    # 'fixtureLinks': link path -> target path, both relative to the fixture. Created last, because
+    # a link's target must exist first. This is how a spec can require loop-safe tree walking without
+    # the pack containing any code.
+    if ($Case.ContainsKey('fixtureLinks') -and $Case['fixtureLinks']) {
+        foreach ($rel in @($Case['fixtureLinks'].Keys)) {
+            $tgt = [string]$Case['fixtureLinks'][$rel]
+            foreach ($candidate in @($rel, $tgt)) {
+                if ([IO.Path]::IsPathRooted($candidate) -or $candidate -match '(^|[\\/])\.\.([\\/]|$)') {
+                    throw "fixture link path '$candidate' is not confined to the fixture directory"
+                }
+            }
+            $linkPath   = Join-Path $dir (ConvertTo-PlatformPath $rel)
+            $targetPath = Join-Path $dir (ConvertTo-PlatformPath $tgt)
+            $parent = Split-Path -Path $linkPath -Parent
+            if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+            New-Item -ItemType SymbolicLink -Path $linkPath -Target $targetPath -Force | Out-Null
         }
     }
 

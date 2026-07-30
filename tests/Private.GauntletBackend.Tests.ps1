@@ -249,6 +249,33 @@ Describe 'New-GenAIGauntletFixture' {
         }
     }
 
+    It 'builds exact-size files, empty directories, and symlinks — all from data' {
+        InModuleScope PowerGenAI {
+            $case = @{
+                name         = 'links'
+                fixtureDirs  = @('root\sub')
+                fixtureBytes = @{ 'root\a.txt' = 10; 'root\sub\c.txt' = 30 }
+                fixtureLinks = @{ 'root\sub\loop' = 'root' }
+                parameters   = @{ Path = '{fx}\root' }
+            }
+            $fx = New-GenAIGauntletFixture -Case $case -Root $TestDrive
+            $a = Get-Item -LiteralPath (Join-Path $fx.Path 'root/a.txt')
+            $a.Length | Should -Be 10 -Because 'fixtureBytes must give an EXACT size; Set-Content would add a trailing newline'
+            (Get-Item -LiteralPath (Join-Path $fx.Path 'root/sub/c.txt')).Length | Should -Be 30
+
+            $link = Get-Item -LiteralPath (Join-Path $fx.Path 'root/sub/loop') -Force
+            [bool]($link.Attributes -band [IO.FileAttributes]::ReparsePoint) | Should -BeTrue -Because 'the loop must be a real symlink or the spec cannot be tested'
+            $link.ResolvedTarget | Should -Be (Get-Item -LiteralPath (Join-Path $fx.Path 'root')).FullName
+        }
+    }
+
+    It 'refuses a symlink whose TARGET escapes the fixture, not just its name' {
+        InModuleScope PowerGenAI {
+            $bad = @{ name = 'esc'; fixtureLinks = @{ 'link' = '..\..\etc' }; parameters = @{} }
+            { New-GenAIGauntletFixture -Case $bad -Root $TestDrive } | Should -Throw -ExpectedMessage '*not confined*'
+        }
+    }
+
     It 'throws rather than writing outside the fixture' {
         InModuleScope PowerGenAI {
             $bad = @{ name = 'esc'; fixture = @{ '..\escape.txt' = 'x' }; parameters = @{} }

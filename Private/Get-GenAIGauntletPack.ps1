@@ -132,9 +132,23 @@ function Get-GenAIGauntletPack {
                 foreach ($case in $cases) {
                     $caseName = if ($case.ContainsKey('name')) { [string]$case['name'] } else { '<unnamed>' }
 
-                    foreach ($f in @($case['fixture'].Keys)) {
-                        if (-not (Test-SafeRelativePath $f)) {
-                            $problems += "spec '$id' case '$caseName' fixture path '$f' must be relative and must not traverse"
+                    foreach ($key in @('fixture', 'fixtureBytes', 'fixtureLinks')) {
+                        if (-not $case.ContainsKey($key) -or -not $case[$key]) { continue }
+                        foreach ($f in @($case[$key].Keys)) {
+                            if (-not (Test-SafeRelativePath $f)) {
+                                $problems += "spec '$id' case '$caseName' $key path '$f' must be relative and must not traverse"
+                            }
+                            # a link's TARGET is a path too, and must be confined just like its name
+                            if ($key -eq 'fixtureLinks' -and -not (Test-SafeRelativePath ([string]$case[$key][$f]))) {
+                                $problems += "spec '$id' case '$caseName' fixtureLinks target '$($case[$key][$f])' must be relative and must not traverse"
+                            }
+                        }
+                    }
+                    if ($case.ContainsKey('fixtureDirs') -and $case['fixtureDirs']) {
+                        foreach ($f in @($case['fixtureDirs'])) {
+                            if (-not (Test-SafeRelativePath $f)) {
+                                $problems += "spec '$id' case '$caseName' fixtureDirs path '$f' must be relative and must not traverse"
+                            }
                         }
                     }
                     $assertions = @()
