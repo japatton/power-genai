@@ -599,3 +599,68 @@ Write-Host "Deleted all files under '$path'" -ForegroundColor Green
         }
     }
 }
+
+Describe 'Contract-metadata strip is tokenizer-aware' {
+
+    # A blind '(?im)^(COMMAND|...):' replace matches at EVERY line start, including inside a
+    # here-string, so a feature printing a usage banner had that line silently deleted: the body
+    # still parsed, nothing was reported, and the feature shipped printing the wrong text. A
+    # validator that silently corrupts valid input is worse than one that misses a problem.
+
+    It 'keeps a contract-keyword line that lives inside a here-string' {
+        InModuleScope PowerGenAI {
+            $body = @'
+$text = @"
+Usage:
+Command: showhelp
+Notes: prints this text
+"@
+Write-Host $text
+'@
+            $r = Test-GenAIFeatureBody -AiText "``````powershell`n$body`n``````" -FeatureName 'Invoke-ShowHelp' -Description 'd'
+            @($r.Issues)   | Should -BeNullOrEmpty
+            $r.FullCode | Should -Match '(?m)^\s*Command: showhelp\s*$' -Because 'the line is banner text, not contract drift'
+            $r.FullCode | Should -Match 'Usage:'
+            $r.FullCode | Should -Match 'Notes: prints this text'
+        }
+    }
+
+    It 'keeps one inside a single-quoted string and a comment too' {
+        InModuleScope PowerGenAI {
+            $body = @'
+$usage = 'Command: showhelp'
+# DESCRIPTION: this comment explains the next line
+Write-Host $usage
+'@
+            $r = Test-GenAIFeatureBody -AiText "``````powershell`n$body`n``````" -FeatureName 'Invoke-ShowHelp' -Description 'd'
+            $r.FullCode | Should -Match "Command: showhelp"
+            $r.FullCode | Should -Match 'DESCRIPTION: this comment'
+        }
+    }
+
+    It 'still strips a BARE drift line at statement level, and keeps the real work' {
+        InModuleScope PowerGenAI {
+            $body = "COMMAND: showhelp`nDESCRIPTION: prints help`nCOMMANDTYPE: Action`nTESTHINT: run it`nWrite-Host 'real work'"
+            $r = Test-GenAIFeatureBody -AiText "``````powershell`n$body`n``````" -FeatureName 'Invoke-ShowHelp' -Description 'd'
+            $r.FullCode | Should -Not -Match '(?im)^\s*(COMMAND|DESCRIPTION|COMMANDTYPE|TESTHINT)\s*:'
+            $r.FullCode | Should -Match 'real work'
+        }
+    }
+
+    It 'returns the body unchanged when it cannot be tokenized rather than guessing' {
+        InModuleScope PowerGenAI {
+            # Deliberately unbalanced: refusing to strip is the safe failure, and the caller's own
+            # parse check reports the syntax error with a better message than a mangled body would.
+            $broken = "COMMAND: x`n`$s = @`"`nunterminated"
+            $out = Remove-GenAIContractPreamble -Body $broken
+            $out | Should -Match 'unterminated'
+        }
+    }
+
+    It 'is a no-op on an empty or whitespace body' {
+        InModuleScope PowerGenAI {
+            Remove-GenAIContractPreamble -Body ''    | Should -Be ''
+            Remove-GenAIContractPreamble -Body '   ' | Should -Be '   '
+        }
+    }
+}

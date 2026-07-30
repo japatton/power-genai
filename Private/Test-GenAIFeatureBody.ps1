@@ -136,7 +136,14 @@
     # nothing), and stripping it is exactly the right repair - the rest of the block is still a
     # real body. This must cover all four contract fields, not just the two original ones: a
     # generation that echoed only COMMANDTYPE:/TESTHINT: would otherwise sail through untouched.
-    $rawBody = ($rawBody -replace '(?im)^\s*(COMMAND|DESCRIPTION|COMMANDTYPE|TESTHINT)\s*:.*\n?', '').Trim()
+    #
+    # TOKENIZER-AWARE, not a blind regex. A `(?im)^...` replace also matches inside string
+    # literals, so a feature whose here-string legitimately contains a usage banner line like
+    # "Command: showhelp" had that line SILENTLY DELETED - the body still parsed, so no issue and
+    # no warning was raised and the feature shipped printing the wrong text. Contract drift only
+    # ever appears as a bare line at the STATEMENT level, so tokenizing and skipping any line that
+    # falls inside a string/here-string token strips exactly what it should and nothing else.
+    $rawBody = Remove-GenAIContractPreamble -Body $rawBody
 
     $issues   = @()
     $warnings = @()
