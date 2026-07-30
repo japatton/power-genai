@@ -148,6 +148,12 @@
     $issues   = @()
     $warnings = @()
 
+    # Run-time traps that PARSE cleanly, so the syntax gate and command resolution are both blind
+    # to them. Warnings, never issues: each is a heuristic, and blocking a human on a heuristic is
+    # worse than telling them what to look at. Every rule was found by watching a model actually
+    # produce it - see Get-GenAIPowerShellTrap.
+    foreach ($trap in @(Get-GenAIPowerShellTrap -Source $rawBody)) { $warnings += $trap }
+
     if ([string]::IsNullOrWhiteSpace($rawBody)) {
         $issues += "No code body found. Return the body inside a single ```powershell block (or the 'body' field of the JSON envelope)."
     }

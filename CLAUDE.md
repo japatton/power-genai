@@ -449,6 +449,22 @@ sections (Git/checkpoints/`/apply`, Tasks) when it's a headline feature.
 entry (env vars are convention, not enforced). `README.md` is dev-only (not in the IL5 deploy
 subset), so a docs-only change needs no redeploy.
 
+`Get-GenAIPowerShellTrap` is the shared static analyzer for run-time traps that PARSE cleanly, so
+the syntax gate and command/parameter resolution are both blind to them. Seven rules, every one
+found by watching a model actually produce it during the spec gauntlet, not invented from a style
+guide: `[ref]` to a `$null`-initialised variable (overload resolution uses the ref variable's
+CURRENT type); `0..($x.Length - 2)` (counts DOWN on a one-element collection, so a "pop" GROWS the
+array and a recursion guard never unwinds); `Split-Path -LiteralPath` with `-Leaf`/`-Parent`;
+unresolvable type literals (`LinkedHashSet` is Java); a loop variable case-colliding with a
+parameter (PowerShell names are case-INSENSITIVE, so it destroys the parameter); `'Stop'` preference
+plus a bare `Write-Error` before `exit` (the Write-Error terminates first, so the process returns 1);
+and `[Console]::Error/Out` writes (invisible to redirection). Consumed by `Test-GenAIFeatureBody`
+(/buildfeature review screen) and `Test-GenAIApplyPowerShell` (/apply and /task run, surfaced BEFORE
+the diff so they inform the confirm). **Warnings, never refusals** - each is a heuristic, and
+blocking a human on a heuristic is worse than telling them what to look at; it also returns nothing
+when the source fails to parse, so one failure is never reported twice in different words. Tests are
+bidirectional per rule: a detector that never fires would pass a one-sided suite.
+
 ## Profiles
 
 `Get-GenAIProfile` resolves `$POWERGENAI_PROFILE` into capability flags; **`il5` is the default and
