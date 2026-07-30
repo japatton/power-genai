@@ -123,8 +123,16 @@ function Measure-GenAIGauntletRun {
         try { $fx = New-GenAIGauntletFixture -Case $case -Root $RunDir }
         catch { $findings += "[$caseName] fixture could not be built: $($_.Exception.Message)"; continue }
 
-        $res = Invoke-GenAIGauntletSandbox -ScriptText $scriptText -Parameters $fx.Parameters `
-                    -WorkDir $fx.Path -Backend $Backend -TimeoutSec $TimeoutSec
+        $sandboxArgs = @{
+            ScriptText = $scriptText; Parameters = $fx.Parameters
+            WorkDir = $fx.Path; Backend = $Backend; TimeoutSec = $TimeoutSec
+        }
+        if ($case.ContainsKey('stdinJson') -and $case['stdinJson']) { $sandboxArgs['StdinJson'] = [string]$case['stdinJson'] }
+        if ($case.ContainsKey('captureObjects') -and $case['captureObjects']) { $sandboxArgs['CaptureObjects'] = $true }
+        $res = Invoke-GenAIGauntletSandbox @sandboxArgs
+        # sourceMatch/sourceNotMatch assert on the generated script itself, so it has to travel
+        # with the result rather than being re-read from disk by every assertion.
+        $res | Add-Member -NotePropertyName Source -NotePropertyValue $scriptText -Force
         if (-not $res.Ran) {
             return [pscustomobject]@{
                 SpecId = $Spec.Id; Status = 'refused'

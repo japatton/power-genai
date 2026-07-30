@@ -47,7 +47,14 @@ function Invoke-GenAIGauntletSandbox {
         [Parameter(Mandatory = $false)][hashtable]$Parameters = @{},
         [Parameter(Mandatory = $true)][string]$WorkDir,
         [Parameter(Mandatory = $true)][object]$Backend,
-        [Parameter(Mandatory = $false)][int]$TimeoutSec = 60
+        [Parameter(Mandatory = $false)][int]$TimeoutSec = 60,
+        # Objects to pipe into the script, as JSON. A pipeline-native tool cannot be tested any
+        # other way: its contract IS what it does with piped input.
+        [Parameter(Mandatory = $false)][string]$StdinJson,
+        # Serialise the success stream to JSON instead of letting the console format it. A tool
+        # whose contract is "emit objects, let the caller format" must be asserted on its objects;
+        # formatted text would test PowerShell's table renderer, not the script.
+        [Parameter(Mandatory = $false)][switch]$CaptureObjects
     )
 
     $fail = {
@@ -83,13 +90,27 @@ function Invoke-GenAIGauntletSandbox {
         $paramFile = Join-Path $hostDir 'params.json'
         (ConvertTo-Json -InputObject $Parameters -Depth 8) | Set-Content -LiteralPath $paramFile -Encoding UTF8
 
+        $stdinFile = ''
+        if ($StdinJson) {
+            $stdinFile = Join-Path $hostDir 'stdin.json'
+            Set-Content -LiteralPath $stdinFile -Value $StdinJson -Encoding UTF8
+        }
+        $invoke = if ($stdinFile -and $CaptureObjects) {
+            "(Get-Content -LiteralPath '$stdinFile' -Raw | ConvertFrom-Json) | . '$payload' @bound | ConvertTo-Json -Depth 6"
+        } elseif ($stdinFile) {
+            "(Get-Content -LiteralPath '$stdinFile' -Raw | ConvertFrom-Json) | . '$payload' @bound"
+        } elseif ($CaptureObjects) {
+            ". '$payload' @bound | ConvertTo-Json -Depth 6"
+        } else {
+            ". '$payload' @bound"
+        }
         Set-Content -LiteralPath $stub -Encoding UTF8 -Value @"
 `$InformationPreference = 'Continue'
 Set-Location -LiteralPath '$WorkDir'
 `$bound = @{}
 `$raw = Get-Content -LiteralPath '$paramFile' -Raw | ConvertFrom-Json -AsHashtable
 if (`$raw) { `$bound = `$raw }
-. '$payload' @bound 1> '$out' 2> '$err' 3>> '$err' 6> '$info'
+$invoke 1> '$out' 2> '$err' 3>> '$err' 6> '$info'
 exit `$LASTEXITCODE
 "@
 

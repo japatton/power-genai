@@ -43,7 +43,8 @@ function Get-GenAIGauntletPack {
 
     $knownAssertions = @(
         'exitCode', 'stdoutMatch', 'stdoutNotMatch', 'stderrMatch', 'infoMatch',
-        'orderBefore', 'fileExists', 'fileAbsent', 'fileMatch', 'csvColumns', 'csvCell'
+        'orderBefore', 'fileExists', 'fileAbsent', 'fileMatch', 'csvColumns', 'csvCell',
+        'sourceMatch', 'sourceNotMatch'
     )
     # Required keys per assertion type. Missing keys are a lint failure, not a run-time surprise.
     $requiredKeys = @{
@@ -58,6 +59,8 @@ function Get-GenAIGauntletPack {
         fileMatch      = @('path', 'pattern')
         csvColumns     = @('path', 'columns')
         csvCell        = @('path', 'row', 'column', 'value')
+        sourceMatch    = @('pattern')
+        sourceNotMatch = @('pattern')
     }
 
     if (-not $BuiltinPath) { $BuiltinPath = Join-Path $PSScriptRoot '..\Gauntlet\packs' }

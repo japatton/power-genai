@@ -112,6 +112,20 @@ function Test-GenAIGauntletAssertion {
             return $null
         }
 
+        { $_ -in 'sourceMatch', 'sourceNotMatch' } {
+            # Assertions about the GENERATED SOURCE, not its output. Some requirements are only
+            # observable this way: "process the file as a stream" and "use real parallelism" both
+            # produce correct-looking numbers when implemented wrongly on a small fixture, so only
+            # the source shows whether the requirement was actually met.
+            $src = ConvertTo-SafeText $Result.Source
+            if (-not $src) { return "no generated source was captured, so '$type' could not be evaluated$because" }
+            $pattern = [string]$Assertion['pattern']
+            $hit = $src -match $pattern
+            if ($type -eq 'sourceMatch' -and -not $hit) { return "the generated script does not match /$pattern/$because" }
+            if ($type -eq 'sourceNotMatch' -and $hit)   { return "the generated script matches /$pattern/ but must not$because" }
+            return $null
+        }
+
         'stdoutNotMatch' {
             $pattern = [string]$Assertion['pattern']
             if ($stdout -match $pattern) {

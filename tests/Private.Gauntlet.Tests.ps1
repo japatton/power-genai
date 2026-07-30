@@ -154,6 +154,41 @@ Describe 'Test-GenAIGauntletAssertion' {
     }
 }
 
+Describe 'Source assertions' {
+
+    # Some requirements are invisible in the output: "stream the file" and "use real parallelism"
+    # both produce identical numbers on a small fixture when implemented wrongly. Only the source
+    # shows whether the requirement was actually met.
+
+    It 'sourceMatch fires when the required construct is absent, and passes when present' {
+        InModuleScope PowerGenAI {
+            $withParallel = [pscustomobject]@{ Source = '$x | ForEach-Object -Parallel { $_ }'; TimedOut = $false }
+            $sequential   = [pscustomobject]@{ Source = 'foreach ($i in $x) { $i }';            TimedOut = $false }
+            $a = @{ type = 'sourceMatch'; pattern = '-Parallel' }
+            Test-GenAIGauntletAssertion -Assertion $a -Result $withParallel | Should -BeNullOrEmpty
+            Test-GenAIGauntletAssertion -Assertion $a -Result $sequential   | Should -Match 'does not match'
+        }
+    }
+
+    It 'sourceNotMatch fires when a forbidden construct is present' {
+        InModuleScope PowerGenAI {
+            $slurps  = [pscustomobject]@{ Source = 'Get-Content -LiteralPath $p -Raw'; TimedOut = $false }
+            $streams = [pscustomobject]@{ Source = 'Get-Content -LiteralPath $p | ForEach-Object { $_ }'; TimedOut = $false }
+            $a = @{ type = 'sourceNotMatch'; pattern = 'Get-Content[^\n]*-Raw' }
+            Test-GenAIGauntletAssertion -Assertion $a -Result $slurps  | Should -Match 'but must not'
+            Test-GenAIGauntletAssertion -Assertion $a -Result $streams | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'reports honestly when no source was captured instead of passing silently' {
+        InModuleScope PowerGenAI {
+            $none = [pscustomobject]@{ Source = ''; TimedOut = $false }
+            Test-GenAIGauntletAssertion -Assertion @{ type = 'sourceMatch'; pattern = 'x' } -Result $none |
+                Should -Match 'no generated source was captured'
+        }
+    }
+}
+
 Describe 'Get-GenAIGauntletPack' {
 
     It 'loads the shipped scripts pack and lints it clean' {
