@@ -33,15 +33,24 @@ function Invoke-GenAIApply {
         if ($crit) { Write-GenAIOutput -Text "`nCritique:" -Color 'Cyan'; Write-GenAIOutput -Text $crit -Color 'Gray' }
 
         $gateFail = [System.Collections.Generic.List[string]]::new()
+        $gateWarn = [System.Collections.Generic.List[string]]::new()
         foreach ($c in $changes) {
             $g = Test-GenAIApplyPowerShell -Path $c.Path -Content $c.Content
             if (-not $g.Ok) { $gateFail.Add("$($c.Path): $(@($g.Errors) -join '; ')") }
+            foreach ($w in @($g.Warnings)) { $gateWarn.Add("$($c.Path): $w") }
         }
         if ($gateFail.Count -gt 0) {
             Write-GenAIOutput -Text "`n* Aborted - PowerShell syntax errors:" -Color 'Red'
             foreach ($e in $gateFail) { Write-GenAIOutput -Text "  $e" -Color 'Red' }
             Add-GenAIApplyAuditRecord -Record @{ timestampUtc = (Get-Date).ToUniversalTime().ToString('o'); user = $env:USERNAME; instruction = $instruction; model = $model; paths = @($changes.Path); decision = 'error'; checkpointId = $null }
             return
+        }
+
+        # Surfaced BEFORE the diff, so they inform the confirm rather than scroll past after it.
+        # These parse cleanly, so nothing else in this pipeline would mention them.
+        if ($gateWarn.Count -gt 0) {
+            Write-GenAIOutput -Text "`n! Run-time traps detected (review before approving):" -Color 'Yellow'
+            foreach ($w in $gateWarn) { Write-GenAIOutput -Text "  $w" -Color 'Yellow' }
         }
 
         foreach ($c in $changes) {
