@@ -22,7 +22,7 @@ function Get-GenAIHelpCategories {
         @{ Title = 'HOST TRIAGE';              Blurb = 'read-only host analysis (secrets redacted)';             Commands = @('triage-processes','triage-services','triage-connections','triage-persistence','triage-tasks','triage-events','sysinfo','explain-error','summarize-log','vet-command') }
         @{ Title = 'UTILITIES';                Blurb = 'man pages, native run, files, screenshot, research';     Commands = @('man','run','ping','analyze-pdfs','getfilecontent','screenshot','review','research','doctor') }
         @{ Title = 'LOOK & FEEL';              Blurb = 'color theme, vim keybindings';                           Commands = @('theme','vimode') }
-        @{ Title = 'EXTENDING & SKILLS';       Blurb = 'skills, build a new command, reload';                    Commands = @('skills','code-review','commit-msg','readme','buildfeature','reload') }
+        @{ Title = 'EXTENDING & SKILLS';       Blurb = 'skills, build a new command, reload';                    Commands = @('skills','code-review','commit-msg','readme','oneshot-script','buildfeature','gauntlet','reload') }
         @{ Title = 'HELP & ONBOARDING';        Blurb = 'this overview';                                          Commands = @('welcome') }
     )
 }

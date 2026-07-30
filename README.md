@@ -50,6 +50,12 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
   `/explain-error`, `/summarize-log`, and `/vet-command`.
 - **Skills** — drop a `SKILL.md` prompt pack in a folder and it becomes a slash command.
   Built-ins: `/code-review`, `/commit-msg`, `/readme`, `/oneshot-script`.
+- **`/gauntlet`** — measures how well a generation prompt actually performs against the model your
+  gateway serves, so prompt changes stop being guesses. Bundled benchmark packs are **data, never
+  code**. It is the one command that **executes model-authored code**, so it is off unless you set
+  two environment variables deliberately, names the isolation it requires rather than choosing one,
+  and asks you to type `gauntlet` before each run. Defaults to three samples per spec, because one
+  run is an anecdote — the same prompt has scored 5/5 and then 3/5 back to back.
 - **`/buildfeature`** — the model writes a new command; static validation (AST, command and
   parameter resolution, schema checks) plus a fast-model critique review it; **you** approve
   before anything is saved, and every run is audit-logged. Generated code is never executed
@@ -113,6 +119,10 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 |---|---|
 | `GENAI_API_KEY` | Gateway key for the default `stark` provider (legacy `GEMINI_API_KEY` still honored) |
 | `GENAI_FAST_MODEL` | Cheap/fast model id for auxiliary AI calls: `/buildfeature`'s critique, `/apply`'s critique (also used by `/task run` and `/task verify`'s auto-fix loop), `/compact`'s summary, and `/memory distill` |
+| `POWERGENAI_ENABLE_GAUNTLET` | Gate 1 for `/gauntlet`. Unset by default; the command is inert without it |
+| `POWERGENAI_GAUNTLET_BACKEND` | Gate 2: names the required isolation (`account:<name>`, or `dev-unsandboxed` on a dev box). No default — unset means refuse |
+| `POWERGENAI_GAUNTLET_DEV_UNSANDBOXED` | Second opt-in for the no-isolation dev backend; refused outright on Windows |
+| `POWERGENAI_GAUNTLET_SECRET` / `POWERGENAI_GAUNTLET_VAULT` | Secret name and vault for the sandbox account credential (SecretManagement). Never prompts; a failed lookup is a refusal |
 | `POWERGENAI_PROVIDER` | Startup provider: `stark` (default), `ollama`, `openwebui`, `claude` |
 | `POWERGENAI_OLLAMA_URL` | Ollama base URL (default `http://localhost:11434`) |
 | `POWERGENAI_OPENWEBUI_URL` / `POWERGENAI_OPENWEBUI_KEY` | OpenWebUI base URL + API key (both required for that provider) |
@@ -236,6 +246,7 @@ footer collapse back to the classic single-row input.)
 | `/code-review`, `/commit-msg`, `/readme` | Built-in skills (git/repo-aware prompts) |
 | `/oneshot-script <description>` | Built-in skill: write a complete PowerShell 7 script from a plain-language description |
 | `/buildfeature <description>` | Have the model build a new command (human-gated) |
+| `/gauntlet [list\|run\|report\|compare\|rm]` | Measure a generation prompt's pass rate against the served model — **executes generated code; off unless two env vars are set** |
 | `/reload` | Hot-reload all features without restarting |
 
 **Git, checkpoints & code changes** *(a pure-PowerShell git engine — no `git.exe` — over the active session's working directory; see **Git, checkpoints & AI-apply** below)*

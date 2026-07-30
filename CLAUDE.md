@@ -452,6 +452,7 @@ subset), so a docs-only change needs no redeploy.
 ## Deploy boundary (IL5)
 
 Only these ship to an IL5 box: `PowerGenAI.psd1`, `PowerGenAI.psm1`, `Public\`, `Private\`, `Skills\`
-(the built-in SKILL.md prompt packs), `Roles\` (built-in persona roles). Everything else (`build.ps1`,
+(the built-in SKILL.md prompt packs), `Gauntlet\` (prompt-tuning benchmark packs - **data only**, never
+code, so a pack can never widen the trust surface), `Roles\` (built-in persona roles). Everything else (`build.ps1`,
 `tests/`, `.forgejo/`, `PSScriptAnalyzerSettings.psd1`, `docs/`, `CLAUDE.md`) is **dev-only** and must
 not be copied to the deployment target.
