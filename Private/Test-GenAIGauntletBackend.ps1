@@ -83,8 +83,13 @@ function Test-GenAIGauntletBackend {
 
         '^dev-unsandboxed$' {
             $result.Kind = 'dev-unsandboxed'
-            if ($IsWindows) {
-                $result.Reason = 'dev-unsandboxed refuses on Windows. It provides NO isolation and exists only for developer iteration on macOS/Linux; a deployed host must name a real backend.'
+            # Under the il5 profile this backend is refused on Windows outright: a deployed host
+            # must name real isolation. The 'open' profile permits it, because on a non-accredited
+            # Windows workstation the account+vault requirement is a wall in front of the tool's
+            # only purpose. The second opt-in below still applies either way - the profile relaxes
+            # WHERE this backend is allowed, never whether it needs asking for.
+            if ($IsWindows -and -not (Get-GenAIProfile).AllowUnsandboxedOnWindows) {
+                $result.Reason = 'dev-unsandboxed refuses on Windows under the il5 profile. It provides NO isolation and a deployed host must name a real backend. On a non-accredited workstation set POWERGENAI_PROFILE=open.'
                 return [pscustomobject]$result
             }
             if ($env:POWERGENAI_GAUNTLET_DEV_UNSANDBOXED -ne '1') {

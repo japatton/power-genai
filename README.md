@@ -119,6 +119,8 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 |---|---|
 | `GENAI_API_KEY` | Gateway key for the default `stark` provider (legacy `GEMINI_API_KEY` still honored) |
 | `GENAI_FAST_MODEL` | Cheap/fast model id for auxiliary AI calls: `/buildfeature`'s critique, `/apply`'s critique (also used by `/task run` and `/task verify`'s auto-fix loop), `/compact`'s summary, and `/memory distill` |
+| `POWERGENAI_PROFILE` | `il5` (default) or `open`. `open` relaxes accreditation-only controls on a non-accredited workstation; anything unrecognised resolves to `il5` |
+| `POWERGENAI_NO_AUDIT` | Skip audit logging. Honoured **only** under `POWERGENAI_PROFILE=open`; ignored under `il5` |
 | `POWERGENAI_ENABLE_GAUNTLET` | Gate 1 for `/gauntlet`. Unset by default; the command is inert without it |
 | `POWERGENAI_GAUNTLET_BACKEND` | Gate 2: names the required isolation (`account:<name>`, or `dev-unsandboxed` on a dev box). No default — unset means refuse |
 | `POWERGENAI_GAUNTLET_DEV_UNSANDBOXED` | Second opt-in for the no-isolation dev backend; refused outright on Windows |
@@ -446,6 +448,38 @@ you rarely need but do occasionally use is never flagged. Nothing is ever delete
 marker is only a prompt to run `/memory rm` yourself if you agree. Recall counts live in an
 un-versioned sidecar beside the store, keyed per scope — the same name in global, in this workspace,
 and in another workspace each keep their own count — and are not part of the git history.
+
+## Profiles — IL5 and open
+
+PowerGenAI ships configured for an IL5 deployment. Some of that exists for the **accreditation**
+rather than for engineering reasons, and on an ordinary workstation it is friction: PSScriptAnalyzer
+is treated as permanently absent, `/gauntlet` demands a provisioned account plus a secret vault, and
+audit logging is mandatory.
+
+Set `POWERGENAI_PROFILE=open` on a non-accredited machine. `/doctor` reports which profile is active
+and what it changed, so the answer is never inferred from behaviour.
+
+**What `open` relaxes** — accreditation artifacts only:
+
+| | `il5` (default) | `open` |
+|---|---|---|
+| PSScriptAnalyzer missing | silent (never installed on IL5) | warns that the gate did not run |
+| `/gauntlet` dev backend on Windows | refused — a deployed host must name real isolation | permitted, still needing its own opt-in |
+| `POWERGENAI_NO_AUDIT` | ignored | honoured |
+| Deploy boundary | enforced (only code ships) | not applicable |
+
+**What `open` does NOT change.** These protect the person at the keyboard rather than the
+accreditation, so no profile relaxes them — and a test asserts they are identical in both:
+
+- every write stays behind a human confirm (`/apply`, `/buildfeature`, `/task run`)
+- model output is never piped into `/run` or `!`
+- generated code is still statically validated before `/gauntlet` executes it
+- a distilled memory never overwrites a human-authored fact
+
+`/task verify` and `/gauntlet` also still require their own opt-in under both profiles: convenience
+is not a reason to make an executing capability easier to trigger by accident.
+
+An unrecognised value resolves to `il5`. A typo must not silently grant relaxations.
 
 ## Themes
 

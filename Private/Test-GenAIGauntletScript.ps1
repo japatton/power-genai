@@ -87,6 +87,14 @@ function Test-GenAIGauntletScript {
         return [pscustomobject]$out
     }
 
+    # On IL5 PSScriptAnalyzer is never installed, so its absence is normal and stays silent. On a
+    # workstation its absence means this check simply did not run, which the operator should know:
+    # a pre-flight that quietly skipped a gate reads as a pre-flight that passed.
+    if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) {
+        if ((Get-GenAIProfile).ExpectScriptAnalyzer) {
+            $out.Warnings += 'PSScriptAnalyzer is not installed, so that pre-flight gate did not run. Install it (Install-Module PSScriptAnalyzer) or treat this result as unvalidated by it.'
+        }
+    }
     if (Get-Module -ListAvailable PSScriptAnalyzer) {
         $issues = @()
         try { $issues = @(Get-GenAIScriptAnalyzerIssues -Content $Source) } catch { $issues = @() }
