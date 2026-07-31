@@ -150,7 +150,7 @@ function Resolve-GenAIMemoryUndoTarget {
     [CmdletBinding()]
     param([string]$Root)
 
-    $out = @{ Ok = $false; Repo = ''; Target = $null; Parent = $null; Subject = ''; Files = @(); Reason = '' }
+    $out = @{ Ok = $false; Repo = ''; Target = $null; Parent = $null; Subject = ''; Files = @(); Reason = ''; SkippedCheckpoints = 0 }
     try {
         if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_MEMORY_GIT)) {
             $out.Reason = 'memory history is disabled (POWERGENAI_NO_MEMORY_GIT); nothing trustworthy to revert to'
@@ -167,6 +167,10 @@ function Resolve-GenAIMemoryUndoTarget {
         while ($targetIndex -lt $log.Count -and (Test-GenAIMemoryUndoCheckpointCommit -Message ([string]$log[$targetIndex].Message))) {
             $targetIndex++
         }
+        # Surfaced so the confirm prompt can EXPLAIN the skip. Silently reverting something other
+        # than the entry at the top of /memory history is exactly the surprise this feature must not
+        # produce, even though skipping is the correct behaviour.
+        $out.SkippedCheckpoints = $targetIndex
         if (($targetIndex + 1) -ge $log.Count) { $out.Reason = 'nothing to undo'; return $out }
 
         $out.Target = $log[$targetIndex]

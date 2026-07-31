@@ -32,6 +32,11 @@ function Get-GenAIMemoryHistory {
                 Short   = ([string]$_.Id).Substring(0, 7)
                 Date    = $_.Date
                 Subject = (([string]$_.Message) -split "`n")[0].Trim()
+                # Undo SKIPS its own checkpoint commits, so a listing that renders them like any
+                # other entry invites the obvious wrong conclusion - that /memory undo will revert
+                # the top line. Detected with the same predicate the resolver uses, never a fuzzy
+                # subject match: one machine-readable marker, one reader, no drift.
+                IsCheckpoint = (Test-GenAIMemoryUndoCheckpointCommit -Message ([string]$_.Message))
             }
         })
     } catch {

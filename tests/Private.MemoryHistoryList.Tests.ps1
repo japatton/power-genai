@@ -55,3 +55,68 @@ Describe 'Get-GenAIMemoryHistory' {
         }
     }
 }
+
+Describe 'Checkpoint commits are distinguishable in the history' {
+
+    BeforeEach {
+        $script:root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        Remove-Item Env:\POWERGENAI_NO_MEMORY_GIT -ErrorAction SilentlyContinue
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            foreach ($n in @('one', 'two')) {
+                $m = @{ Name = $n; Description = 'd'; Type = 'project'; Triggers = @()
+                        Source = 'human'; Created = 'c'; Updated = 'u'; Body = "B-$n" }
+                Save-GenAIMemory -Memory $m -Scope workspace -WorkingDir 'wd' -Root $R -HistoryNote "remember: $n" | Out-Null
+            }
+        }
+    }
+
+    It 'flags a checkpoint commit and leaves ordinary commits unflagged' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            # Commit a checkpoint the same way undo does - through the shared message builder, so
+            # this test cannot pass against a marker the real code no longer writes.
+            $ws = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'wd' -Root $R
+            Set-Content -LiteralPath (Join-Path $ws 'hand-edit.md') -Value "---`nname: hand-edit`n---`nx" -Encoding UTF8
+            Save-GenAIMemoryHistoryPoint -Message (Get-GenAIMemoryUndoCheckpointMessage) -Root $R | Out-Null
+
+            $h = @(Get-GenAIMemoryHistory -Root $R)
+            $h[0].IsCheckpoint | Should -BeTrue  -Because 'the newest commit is the checkpoint just made'
+            $h[1].IsCheckpoint | Should -BeFalse -Because 'an ordinary remember: commit is not a checkpoint'
+            @($h | Where-Object IsCheckpoint).Count | Should -Be 1
+        }
+    }
+
+    It 'detects the checkpoint by its marker, not by its subject text' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            # A commit whose SUBJECT merely contains the word 'checkpoint' is a normal change. A
+            # fuzzy subject match would flag it and hide a real entry the user could undo.
+            $ws = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'wd' -Root $R
+            Set-Content -LiteralPath (Join-Path $ws 'decoy.md') -Value "---`nname: decoy`n---`nx" -Encoding UTF8
+            Save-GenAIMemoryHistoryPoint -Message 'remember: checkpoint procedure for backups' -Root $R | Out-Null
+
+            $h = @(Get-GenAIMemoryHistory -Root $R)
+            $h[0].Subject      | Should -Match 'checkpoint procedure'
+            $h[0].IsCheckpoint | Should -BeFalse
+        }
+    }
+
+    It 'reports how many checkpoints undo skipped, so the prompt can explain itself' {
+        InModuleScope PowerGenAI -Parameters @{ R = $script:root } {
+            param($R)
+            $ws = Get-GenAIMemoryPath -Scope workspace -WorkingDir 'wd' -Root $R
+
+            $clean = Resolve-GenAIMemoryUndoTarget -Root $R
+            $clean.SkippedCheckpoints | Should -Be 0
+            $clean.Subject | Should -Match 'remember: two'
+
+            Set-Content -LiteralPath (Join-Path $ws 'hand-edit.md') -Value "---`nname: hand-edit`n---`nx" -Encoding UTF8
+            Save-GenAIMemoryHistoryPoint -Message (Get-GenAIMemoryUndoCheckpointMessage) -Root $R | Out-Null
+
+            $after = Resolve-GenAIMemoryUndoTarget -Root $R
+            $after.SkippedCheckpoints | Should -Be 1 -Because 'undo skipped its own checkpoint to reach a real change'
+            $after.Subject | Should -Match 'remember: two' -Because 'the target is still the newest REAL change, unchanged by the skip'
+        }
+    }
+}

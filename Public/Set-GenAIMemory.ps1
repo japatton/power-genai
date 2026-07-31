@@ -190,7 +190,15 @@ function Set-GenAIMemory {
             }
             Write-Host "`nMemory history ($($entries.Count))" -ForegroundColor Cyan
             foreach ($e in $entries) {
-                Write-Host ("  {0}  {1:yyyy-MM-dd HH:mm}  {2}" -f $e.Short, $e.Date, $e.Subject) -ForegroundColor Gray
+                if ($e.IsCheckpoint) {
+                    Write-Host ("  {0}  {1:yyyy-MM-dd HH:mm}  {2}  [checkpoint]" -f $e.Short, $e.Date, $e.Subject) -ForegroundColor DarkGray
+                } else {
+                    Write-Host ("  {0}  {1:yyyy-MM-dd HH:mm}  {2}" -f $e.Short, $e.Date, $e.Subject) -ForegroundColor Gray
+                }
+            }
+            if (@($entries | Where-Object IsCheckpoint).Count -gt 0) {
+                Write-Host "`n  [checkpoint] entries are undo's own safety commits of uncommitted edits." -ForegroundColor DarkGray
+                Write-Host "  /memory undo skips them and reverts the most recent real change." -ForegroundColor DarkGray
             }
             Write-Host "`n  Undo the most recent change with /memory undo.`n" -ForegroundColor DarkGray
             return
@@ -202,6 +210,12 @@ function Set-GenAIMemory {
             # sits at HEAD, since only the resolver knows to skip past it.
             $peek = Resolve-GenAIMemoryUndoTarget -Root $Root
             if (-not $peek.Ok) { Write-Host "`n• Nothing to undo: $($peek.Reason)`n" -ForegroundColor Yellow; return }
+            if ($peek.SkippedCheckpoints -gt 0) {
+                # Without this the prompt names a commit that is NOT the top line of /memory
+                # history, and the user has no way to know why.
+                $plural = if ($peek.SkippedCheckpoints -eq 1) { 'commit' } else { 'commits' }
+                Write-Host ("`nSkipping {0} checkpoint {1} (undo's own safety commits of uncommitted edits)." -f $peek.SkippedCheckpoints, $plural) -ForegroundColor DarkGray
+            }
             Write-Host "`nAbout to revert: $($peek.Subject)" -ForegroundColor Cyan
             # The subject names ONE fact; the commit can legitimately carry more. Every mutation syncs
             # the whole store (so a hand edit is never left uncommitted and reverted later by
