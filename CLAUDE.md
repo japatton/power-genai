@@ -210,7 +210,13 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
   undo; skips the commit entirely when the resulting tree matches HEAD's, so re-saving identical
   content is a no-op; ~200ms on a 60-fact store; human-initiated paths only, never the per-turn recall
   path; never throws) + `Get-GenAIMemoryHistory` (thin `Get-GenAIGitLog` wrapper - short sha, date,
-  subject - backing `/memory history`) + `Resolve-GenAIMemoryUndoTarget` (the ONE resolver shared by
+  subject, plus `IsCheckpoint` from the SHARED `Test-GenAIMemoryUndoCheckpointCommit` predicate
+  rather than a fuzzy subject match - one machine-readable marker with one reader, so the listing
+  and the resolver cannot drift; `/memory history` tags those rows `[checkpoint]` because undo SKIPS
+  them and an unmarked top line reads as undo's target when it is not.
+  `Resolve-GenAIMemoryUndoTarget` returns `SkippedCheckpoints` for the same reason: skipping is
+  correct, but silently naming a commit other than the top line is the surprise to avoid - backing
+  `/memory history`) + `Resolve-GenAIMemoryUndoTarget` (the ONE resolver shared by
   the `/memory undo` confirm prompt and `Restore-GenAIMemoryPrevious`'s own revert, so the commit named
   to the user and the commit reverted are provably the same commit; skips its own checkpoint commits,
   recognized by a machine-readable `[genai-undo-checkpoint]` marker on message line 2, not a fuzzy

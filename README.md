@@ -423,7 +423,9 @@ to fire on it — reach for `/recall <name>`, or give the fact ASCII `triggers:`
 **History and undo.** Every write, removal, and scope move commits the memory store to a git
 repository at the store root — created automatically the first time it's needed, using PowerGenAI's
 own pure-PowerShell git engine, so **no `git` binary is required**. `/memory history [n]` lists the
-`n` most recent commits (default 15), newest first; `/memory undo` shows what it's about to revert —
+`n` most recent commits (default 15), newest first, tagging `[checkpoint]` the safety commits undo
+makes for itself — undo skips those, so an unmarked top line would read as the thing about to be
+reverted when it is not. `/memory undo` says how many it stepped over, then shows what it's about to revert —
 the commit's subject *and* the files that revert would change — asks to confirm, then reverts it, and
 that revert is itself committed, so undoing an undo works. The file list matters because each commit
 syncs the whole store: a hand edit made since the last commit rides along in the next `remember:`
