@@ -49,7 +49,25 @@ function Set-GenAIMemory {
     switch ($verb) {
         'list' {
             if ($all.Count -eq 0) {
-                Write-Host "`n• No memories yet. Add one with /remember <fact>.`n" -ForegroundColor Yellow
+                Write-Host "`n• No memories yet. Add one with /remember <fact>." -ForegroundColor Yellow
+                # /remember defaults to WORKSPACE scope, keyed to the session's working directory,
+                # so starting from a different directory than the one you seeded from shows an empty
+                # list with nothing on screen explaining why. The scope is invisible at exactly the
+                # moment it matters, so say where the other memories are rather than leaving the
+                # user to conclude they were lost.
+                $elsewhere = 0
+                try {
+                    $wsRoot = Split-Path -Parent (Get-GenAIMemoryPath -Scope workspace -Root $Root)
+                    foreach ($d in @(Get-ChildItem -LiteralPath $wsRoot -Directory -ErrorAction SilentlyContinue)) {
+                        $elsewhere += @(Get-ChildItem -LiteralPath $d.FullName -Filter '*.md' -File -ErrorAction SilentlyContinue).Count
+                    }
+                } catch { $elsewhere = 0 }
+                if ($elsewhere -gt 0) {
+                    Write-Host ("  {0} memor{1} exist in OTHER workspaces - memories are per-working-directory." -f $elsewhere, $(if ($elsewhere -eq 1) { 'y' } else { 'ies' })) -ForegroundColor DarkGray
+                    Write-Host "  This session's working directory is $((Get-Location).Path)." -ForegroundColor DarkGray
+                    Write-Host "  Use /remember --global <fact> for a fact that should follow you between projects." -ForegroundColor DarkGray
+                }
+                Write-Host ''
                 return
             }
             Save-GenAIMemoryRecallStat -Root $Root

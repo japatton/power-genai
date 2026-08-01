@@ -39,10 +39,8 @@
     $themeName = if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_THEME)) { $env:POWERGENAI_THEME } else { 'default' }
     $script:genAIActiveTheme = Resolve-GenAITheme -Name $themeName
 
-    # Static, colourized startup banner (plain text on hosts without VT support or when
-    # $env:POWERGENAI_NOCOLOR is set). See Private\Show-GenAIBanner.ps1.
-    Show-GenAIBanner -Model $Model
-
+    # Resolved BEFORE the banner: the banner REPORTS the active provider's effective model, and
+    # a reporting step that runs before the state it reports on can only be wrong.
     # Active backend: POWERGENAI_PROVIDER selects at startup (default stark); bad config
     # falls back to stark with a notice rather than blocking the session.
     if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_PROVIDER)) {
@@ -52,6 +50,13 @@
             $script:genAIProvider = $null
         }
     }
+
+    # Static, colourized startup banner (plain text on hosts without VT support or when
+    # $env:POWERGENAI_NOCOLOR is set). See Private\Show-GenAIBanner.ps1.
+    # Show what will ACTUALLY be called, not the gateway default. Under a provider that resolves
+    # models differently (the claude CLI rewrites to a claude-family id), these disagree by
+    # construction, and the banner was reporting a model that was never invoked.
+    Show-GenAIBanner -Model (Get-GenAIEffectiveModel -Model $Model)
 
     # Approved-execution visibility: when the box-level verify flag is on, say so at startup
     # (the per-task /task verify enable opt-in + a per-session typed confirm are still required).

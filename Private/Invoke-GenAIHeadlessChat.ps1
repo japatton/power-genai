@@ -50,21 +50,44 @@ function Invoke-GenAIHeadlessChat {
 
     $reply = Invoke-GenAIChatTurn -UserInput $Prompt -MaxHistoryTokens $MaxHistoryTokens -OnLine { param($Text, $Color) }
 
+    # A FAILED turn must not look like an empty answer. Previously 'text' and 'markdown' returned
+    # nothing at all on failure, so a script checking stdout could not tell "the gateway refused"
+    # from "the model had nothing to say", and a human saw the same nothing either way. That is the
+    # failure mode most likely to be found in production rather than testing, because the happy path
+    # looks identical.
+    #
+    # So a failure now reports on the ERROR stream (stdout stays clean for the formats whose whole
+    # purpose is machine consumption) and sets $LASTEXITCODE, giving callers two independent ways to
+    # branch - `$?` and the exit code - without changing -OutputFormat to find out.
+    $failed = ($null -eq $reply)
+    if ($failed) {
+        $global:LASTEXITCODE = 1
+        if ($OutputFormat -ne 'json') {
+            # No explicit -ErrorAction: the caller's preference governs. One that asks for silence
+            # means it, and still learns of the failure from $LASTEXITCODE.
+            Write-Error "PowerGenAI: the turn failed and produced no reply. Re-run with -OutputFormat json for the machine-readable result, or check the provider and model."
+        }
+    } else {
+        $global:LASTEXITCODE = 0
+    }
+
     switch ($OutputFormat) {
         'json' {
+            # json already carried ok=false and stays the authoritative machine format; it just gains
+            # the same exit code so a caller need not parse to learn success.
             return ([pscustomobject]@{
-                model = $script:genAIActiveModel
+                model = (Get-GenAIEffectiveModel -Model $Model)
                 reply = $reply
                 usage = $script:genAILastUsage
-                ok    = ($null -ne $reply)
+                ok    = (-not $failed)
             } | ConvertTo-Json -Depth 6)
         }
         'markdown' {
-            if ($null -ne $reply) { return ("# PowerGenAI reply`n`n" + $reply) }
+            if (-not $failed) { return ("# PowerGenAI reply`n`n" + $reply) }
             return
         }
         default {
-            if ($null -ne $reply) { return $reply }
+            if (-not $failed) { return $reply }
             return
         }
     }
