@@ -69,26 +69,32 @@ working exactly as designed.
 
 Do these once, properly. They are the ones that bite you five minutes before class if you skip them.
 
-1. **Full dry run of the cold open.** Run the `/buildfeature` in §6.1 end to end and answer `N` at
+1. **Launch by hand and confirm the TUI paints.** Before anything else. Type `pwsh`, then
+   `Import-Module PowerGenAI`, then `Start-GenAIChat` — as three separate typed commands, never as
+   `pwsh -c`, which demonstrably refuses the interactive UI. If it paints, you are on Mode A and the
+   rest of this list is routine. If it doesn't, you are on Mode B (§4.4) and you want to know that
+   tonight, not at 09:01. Then set the model so the header is honest (see "Make the header tell the
+   truth about the model", below).
+2. **Full dry run of the cold open.** Run the `/buildfeature` in §6.1 end to end and answer `N` at
    the save prompt, exactly as you will on stage. This is the single highest-value thing on this
    list — it warms the CLI, it tells you how long generation actually takes on this box tonight,
    and it leaves you the artifact that becomes your Plan B.
-2. **Separately, confirm the module can write.** `/buildfeature` saves into the module's own
+3. **Separately, confirm the module can write.** `/buildfeature` saves into the module's own
    `Public/` folder and appends to `Logs/buildfeature-audit.jsonl` under the module base. If either
    is read-only in the container you find out at the worst possible moment — the save prompt. Run a
    second, throwaway `/buildfeature`, answer `y`, confirm the file appears in `Public/`, then delete
    it. Do not leave it registered.
-3. **Keep the audit line.** After the dry run, the last line of
+4. **Keep the audit line.** After the dry run, the last line of
    `Logs/buildfeature-audit.jsonl` is a complete record of that run — including the full generated
    code in its `generated` field and your `decision`. That line is Plan B for segment 1 *and* the
    live artifact for segment 4. Note the path.
-4. **Capture the screenshots.** Take browser screenshots of: the `/buildfeature` numbered preview,
+5. **Capture the screenshots.** Take browser screenshots of: the `/buildfeature` numbered preview,
    the save prompt, a chat turn showing the dim `Recalled:` line, and the `/gauntlet list` output.
    Put them in one browser tab, in segment order. This is Plan C for everything.
-5. **Seed the memory session.** Segment 3 needs facts to recall. Create the session and put three
+6. **Seed the memory session.** Segment 3 needs facts to recall. Create the session and put three
    facts in it (§4.3). Then prove recall actually fires by typing a message containing one of the
    trigger words and watching for the `Recalled:` line.
-6. **Prove the Ollama fallback.** Switch to it, list models, run one prompt, switch back. If it
+7. **Prove the Ollama fallback.** Switch to it, list models, run one prompt, switch back. If it
    doesn't work tonight it will not work tomorrow, and it is your recovery path for the whole hour.
 
 ### Twenty minutes before (T-20)
@@ -102,30 +108,86 @@ Do these once, properly. They are the ones that bite you five minutes before cla
 | 5 | Terminal is at least ~90 columns after zoom | `/memory list` prints six aligned columns without wrapping |
 | 6 | `pwsh -v` reports **7.6+** | The manifest fails fast under anything older — this is not a warning, it's a refusal |
 | 7 | `Import-Module PowerGenAI` succeeds silently | No output is success |
-| 8 | `Start-GenAIChat` reaches the TUI | You get the header, the input box, the mascot |
+| 8 | **`Start-GenAIChat` reaches the TUI, launched by hand** | Header, input box, mascot. **Highest-risk item on this list** — `pwsh -c` demonstrably refuses the UI. See the launch sequence below |
 | 9 | The **mascot renders**, or you kill it | Garbage characters at launch → set `POWERGENAI_NOSIXEL=1` and relaunch. Browser terminals frequently do not do sixel |
 | 10 | `/doctor` — read every line | Provider, model, slash-command count, skills count, sessions, terminal caps. One screen, entirely offline |
 | 11 | `/provider` shows `claude` active | The `*` is on the `claude` row |
 | 12 | The CLI is warm | One short prompt, any prompt. The first call pays startup; spend it now |
 | 13 | Demo session is active with its seeded memories | `/memory list` shows your three facts |
-| 14 | Ollama URL is set **before** launch | `POWERGENAI_OLLAMA_URL=http://192.168.1.234:11434`. Without it `/provider ollama` looks at localhost |
-| 15 | Screenshot tab is open, in segment order | Second browser tab, one scroll away |
-| 16 | Notifications silenced, other tabs closed | Nothing pops up mid-generation |
+| 14 | Ollama URL is set **before** launch | `POWERGENAI_OLLAMA_URL=http://192.168.1.234:11434`. Without it `/provider ollama` looks at localhost. **Confirmed reachable from the container** |
+| 15 | The header names a **claude** model | Otherwise it shows the gateway default and the room will ask. See "Make the header tell the truth" below |
+| 16 | `/buildfeature` smoke-tested **under `claude`** | The README claims it needs an HTTP provider; the code disagrees. Prove it here, not at minute two |
+| 17 | The module's `Public/` and `Logs/` are writable by `learner` | A known image bug had `Public/` root-owned so a save would fail. Being fixed in the image — **verify anyway** |
+| 18 | Screenshot tab is open, in segment order | Second browser tab, one scroll away |
+| 19 | Notifications silenced, other tabs closed | Nothing pops up mid-generation |
 
-The launch sequence in the lab terminal, in order — set the environment **before** `Start-GenAIChat`,
-because the Ollama URL is read when the provider resolves:
+### The launch sequence — type it by hand, never with `pwsh -c`
+
+**This is the single highest-risk item in the whole pre-flight. Do it first, and do it by hand.**
+
+Verified in the actual lab container: launching with `pwsh -NoProfile -c "Import-Module PowerGenAI;
+Start-GenAIChat"` makes PowerGenAI **refuse the interactive UI** — *"PowerGenAI's interactive UI needs
+a real console with VT support."* It refuses cleanly rather than printing garbage, which is correct
+defensive behaviour, but it means **a one-liner launch does not give you a TUI.** Setting
+`TERM=xterm-256color` does not change it. The refusal is an artifact of the non-console `-c` host,
+not of the terminal itself — a human typing `pwsh` and then the commands is a different code path.
+
+So: start an interactive shell first, then import, then launch. Four separate lines, typed:
 
 ```
 $env:POWERGENAI_OLLAMA_URL = 'http://192.168.1.234:11434'
-pwsh -v
+pwsh
+```
+
+Then, at the `PS>` prompt inside that shell:
+
+```
 Import-Module PowerGenAI
 Start-GenAIChat
 ```
 
-Add `$env:POWERGENAI_NOSIXEL = 1` before the import if the mascot printed garbage, and
-`$env:POWERGENAI_FORCE_TUI = 1` if the `Recalled:` line didn't appear in your seed test (§4.3).
-Add `$env:POWERGENAI_NO_PICKER = 1` only once your demo session is the most recent one — it skips
-the launch picker and resumes straight into it, which is what you want for a cold open.
+**Confirm the TUI actually paints** — header, input box, mascot. That check takes about a minute and
+it is the difference between a smooth hour and improvising at minute two. If it does not paint,
+`POWERGENAI_FORCE_TUI` is the first lever:
+
+```
+$env:POWERGENAI_FORCE_TUI = 1
+```
+
+If it still refuses, you have not lost the class — see §4.4, which gives you a fully verified way to
+run every offline demo with no TUI at all.
+
+Also useful: `$env:POWERGENAI_NOSIXEL = 1` if the mascot prints garbage (the container renders it
+fine, so you probably won't need this), and `$env:POWERGENAI_NO_PICKER = 1` once your demo session
+is the most recent one — it skips the launch picker and resumes straight into it, which is what you
+want for a cold open.
+
+**Ollama is confirmed reachable from the lab container** at `http://192.168.1.234:11434`, so the
+segment 2 switch and every "just change providers" fallback in this guide genuinely work. Set the URL
+before you launch, because it is read when the provider resolves.
+
+### Make the header tell the truth about the model
+
+Under the `claude` provider the header still shows the **gateway's** default model id — you will see
+something like `Model: gemini-3.1-pro-preview` while the Claude CLI is actually running `sonnet`.
+This is confirmed, and it shows up in headless JSON output too, not just the TUI header. It is not a
+bug in the provider — the CLI call resolves its own model and skips the non-claude id — but on a
+projector it reads as a mistake and will earn you a question mid-demo.
+
+Fix it before class, either with an environment variable before launch:
+
+```
+$env:POWERGENAI_CLAUDE_MODEL = 'sonnet'
+```
+
+or from inside the TUI, once, before anyone is watching:
+
+```
+/model sonnet
+```
+
+Either way the header then matches what is actually answering. Say `sonnet`, `opus`, `haiku`, or an
+explicit `claude-*` id — anything else is treated as non-claude and skipped.
 
 Leave `POWERGENAI_PROFILE` **unset**. Unset means `il5`, which is the shipped posture, and `/doctor`
 will print `[OK] Profile: il5 (shipped posture; accreditation controls in force)`. That line is worth
@@ -162,6 +224,66 @@ the dim `Recalled: <name>` line appears above the reply.
 > is gone, and that proof is the demo. If you don't see it in pre-flight, set `POWERGENAI_FORCE_TUI=1`
 > and relaunch. If it still doesn't appear, you have no live segment-3 visual: use the screenshot
 > and drive the point from `/memory show` and `/context`, which are both offline and both excellent.
+
+**A scoping gotcha worth thirty seconds of your attention.** `/remember` with no `--type` defaults to
+`project`, which means **workspace** scope — and the workspace is keyed to the working directory you
+were in when you wrote the fact. Seed the facts *after* `/session new class-demo`, and demo from that
+same session, or segment 3 opens on `• No memories yet.` The order in the block above is already
+correct; just don't rearrange it. If you want belt and braces, add `--global` to one of the three so
+at least one fact follows you regardless.
+
+### 4.4 Two ways to drive the demos — pick one before class
+
+You do not have to bet the hour on the TUI. There are two ways to put PowerGenAI on a projector, and
+the second one is **verified to work with no TUI, no session, and no network at all**.
+
+**Mode A — the TUI.** What you get from `Start-GenAIChat`, typed by hand. Slash commands, the header,
+the mascot, the `Recalled:` line. This is what the product actually looks like day to day and it is
+the honest thing to show the room. Use it if pre-flight proves it paints.
+
+**Mode B — direct cmdlet calls in a plain `pwsh`.** Every file in `Public/` is an exported function,
+so the commands are also ordinary cmdlets. This was tested end to end: import the module in a bare
+shell and the offline demos all run, print identical output, and need no REPL. The mapping:
+
+| Slash command | Cmdlet equivalent |
+| --- | --- |
+| `/doctor` | `Get-GenAIDoctor` |
+| `/provider` | `Set-GenAIProvider -CommandInput ''` |
+| `/provider ollama` | `Set-GenAIProvider -CommandInput 'ollama'` |
+| `/memory list` | `Set-GenAIMemory -CommandInput 'list'` |
+| `/memory show <name>` | `Set-GenAIMemory -CommandInput 'show <name>'` |
+| `/remember <fact>` | `New-GenAIMemory -CommandInput '<fact>'` |
+| `/context` | `Set-GenAIContext -CommandInput ''` |
+| `/skills` | `Show-GenAISkill -CommandInput ''` |
+| `/gauntlet list` | `Set-GenAIGauntlet -CommandInput 'list'` |
+| `/buildfeature <desc>` | `New-GenAIFeature -Description '<desc>'` |
+
+All ten of those were confirmed working from a one-line `pwsh -NoProfile -c` with the module imported
+by path — including the full `/gauntlet list` pack listing with its refusal line, `/memory` write,
+list and show, and `/doctor`. **That is Mode B's whole value: the TUI question stops mattering for
+seven of your ten demos.** The commands that genuinely need a live session — `/apply`, `/task run` —
+are not on this list and are not on your critical path anyway.
+
+**Mode C — headless one-shots** (`Start-GenAIChat -Prompt '...'`) for the *chat turns* specifically:
+segment 2's "ask the other model a question" and segment 3's before/after. Output is clean, has no
+TUI chrome, and reads well from the back of a room.
+
+> **But know Mode C's failure mode before you rely on it.** On a failed turn, `-OutputFormat text`
+> — the default — emits **absolutely nothing**. No error, no message, a blank line. Confirmed: a
+> failed headless turn returns empty in text mode, and only `-OutputFormat json` reports it, as
+> `"ok": false` with a null reply. On stage, silence is indistinguishable from "the model returned
+> nothing", and you will stand there wondering whether to wait. If you use Mode C for a demo you
+> cannot afford to lose, run it as `-OutputFormat json` so a failure announces itself, or accept
+> that empty output means failure and go straight to Plan B.
+>
+> That same JSON also reports the gateway's model id rather than the claude one — another reason to
+> set `POWERGENAI_CLAUDE_MODEL` in pre-flight.
+
+**Recommendation.** Prove the TUI in pre-flight and run Mode A, showing the real product. Keep Mode B
+in your pocket as the recovery: if the TUI refuses, you can run seven of ten demos unchanged from a
+bare shell and nobody in the room will know anything went wrong. Mode C is a stylistic upgrade for
+the two chat turns, not a default — its silent failure makes it the worst of the three to be
+surprised by.
 
 ---
 
@@ -259,10 +381,11 @@ tool's output is *structure aimed at another program*. That is the entire distin
 downstream — validation, gates, evals — is only possible because the second thing is inspectable.
 PowerGenAI encodes the distinction in its type system: every command registers as either an
 **Action** (runs locally, returns to the program) or a **Prompt** (composes a message for the model).
-Forty-eight files in `Public/`, forty-seven of them self-registering fifty-one slash commands, and
-every single registration states which kind of thing it is on the same line as its name. That is not
-a naming convention; it is the chatbot/tool boundary made machine-readable, at the moment of
-registration, for every command in the product.
+Forty-eight files in `Public/`, each self-registering its command with a declared type on the same
+line as its name — `/doctor` reports **55 registered slash commands** at runtime once the four
+built-in skills and the built-in `/clear` are counted in. That is not a naming convention; it is the
+chatbot/tool boundary made machine-readable, at the moment of registration, for every command in the
+product. (If you show `/doctor` on screen, 55 is the number the room will see. Use it.)
 
 Then the `flow` fence — the anatomy of a tool — and the `reveal` — what structured output actually
 buys you. Point back at the cold open when you hit the reveal: the reason that generated code could
@@ -375,7 +498,8 @@ engineering actually is."
 
 | If | Then |
 | --- | --- |
-| Ollama is unreachable — `/models` errors | **This is still the lesson.** One door means one error, in one place, with one thing to check. Say that, switch back to `claude`, and move on. It costs you fifteen seconds |
+| Ollama is unreachable — `/models` errors | **This is still the lesson.** One door means one error, in one place, with one thing to check. Say that, switch back to `claude`, and move on. It costs you fifteen seconds. (It was reachable from the container at last check, so this is unlikely) |
+| The TUI never started | Mode B (§4.4): `Set-GenAIProvider -CommandInput ''` prints the same listing from a bare shell, and `... -CommandInput 'ollama'` performs the same switch |
 | You'd rather not risk it at all | Show the registry file itself (below). It is arguably the *better* visual and it is entirely offline |
 | The terminal is gone | Screenshot tab: the `/provider` listing. Or open the README excerpt committed with the track in the certstudy repo at `content/tracks/ai-tool-development/sources/powergenai-readme.md` |
 
@@ -489,6 +613,7 @@ what it's allowed to do."
 | --- | --- |
 | The model call is slow | §3 — switch providers and name it. Recall works identically on either provider, which is itself a nice callback to segment 2 |
 | The `Recalled:` line doesn't appear | The demo's visual is gone. Fall back to `/memory show` + `/context` (both offline, both instant) and use the screenshot for the recall line |
+| The TUI never started | Mode B (§4.4). `Set-GenAIMemory -CommandInput 'list'`, `... 'show <name>'` and `Set-GenAIContext -CommandInput ''` all run from a bare shell — verified. You lose only the `Recalled:` line |
 | Nothing works at all | `/memory list`, `/memory show`, and `/context` are **all offline**. You can teach this entire segment with no network. Say the thesis, show the files, show the meter |
 
 Verbal bridge if you're on the offline path: *"The whole point of this segment is that context lives
@@ -684,7 +809,7 @@ the hands-on hour opens with. Send them at that.
 
 | If | Then |
 | --- | --- |
-| `/gauntlet list` fails | It shouldn't — it makes no network call and executes nothing. If PowerGenAI itself is down, the pack file is committed with the track at `content/tracks/ai-tool-development/sources/gauntlet-pack-scripts.psd1` |
+| `/gauntlet list` fails | It shouldn't — it makes no network call and executes nothing, and it was verified running from a bare shell with no session at all (`Set-GenAIGauntlet -CommandInput 'list'`, Mode B). If PowerGenAI itself is down, the pack file is committed with the track at `content/tracks/ai-tool-development/sources/gauntlet-pack-scripts.psd1` |
 | The terminal is gone entirely | The `bars` fence has the real scores and the lesson prose carries the gates. **Segment 5 does not require the terminal.** Teach it from the deck |
 | You are out of time | See §8. Cut the `/gauntlet list` demo, keep the last two steps. The numbers are on the slide |
 
@@ -708,6 +833,11 @@ the hands-on hour opens with. Send them at that.
 **Three live model calls in the whole hour** (D1, D3, D6), plus one optional. That is deliberate.
 Seven of ten demos are entirely offline, which is why this class survives a dead network — and
 saying that to the room in segment 2 is itself a good line.
+
+**Those same seven also survive a dead TUI.** D2, D4, D5, D7, D8 and D10 — plus `/doctor` and
+`/skills` — were each verified running as plain cmdlets from a bare `pwsh` with no REPL, no session,
+and no network (§4.4, Mode B). If the interactive UI refuses on the day, you lose the `Recalled:`
+line and nothing else on this table.
 
 ---
 
@@ -875,9 +1005,18 @@ configure, and there is. Point them at the playbook's Section 0 and move on.
 
 ## 12. If everything is on fire
 
-The class survives the total loss of the terminal. Seven of the ten demos are offline, the two
-segments with the least terminal dependency (4 and 5) are also the two that carry the strongest
-arguments, and every artifact you would have shown is committed as a file:
+There are three independent things that could fail — the model, the TUI, and the terminal — and the
+class survives each of them separately:
+
+- **The model dies.** Seven of ten demos never needed it. Switch providers and name it as segment 2
+  (§3), or run the offline set.
+- **The TUI refuses.** Mode B (§4.4) runs the same seven demos as cmdlets from a bare shell, verified.
+  The room cannot tell the difference except that there's no header.
+- **The terminal is gone entirely.** Everything below.
+
+Seven of the ten demos are offline, the two segments with the least terminal dependency (4 and 5) are
+also the two that carry the strongest arguments, and every artifact you would have shown is committed
+as a file:
 
 - The lesson deck is the class. It was designed so the fences are the slides.
 - Screenshot tab, second browser tab, in segment order.
@@ -915,6 +1054,15 @@ before it was written down. If an attendee challenges one, this is where you loo
 | Memory: markdown files, index capped at 8000 chars, recall injects ≤3 facts / 6000 chars | `README.md` Memory; `CLAUDE.md` Architecture (recall section) |
 | Scorer weights triggers heaviest; only typed text is scored, not attachments | `README.md` Relevance recall; `Private/Invoke-GenAIChatTurn.ps1` |
 | `Recalled:` line prints in the TUI only | `Private/Invoke-GenAIChatTurn.ps1` — gated on `genAITuiActive` |
+| `/remember` with no `--type` defaults to `project` → **workspace** scope, keyed to the working directory | `Public/New-GenAIMemory.ps1`; `README.md` Memory. Verified by running it: the file lands under `Memory/workspaces/<dir-slug>/` |
+| A fact's derived name — e.g. `class-lab-gateway-listens-on-port` | `New-GenAIMemory.ps1:95–96`. Verified by running `/remember` and reading the printed name |
+| Every `Public/` command is an exported cmdlet, callable with no TUI or session | `PowerGenAI.psm1` — `Export-ModuleMember -Function $public.BaseName`. Verified by running ten of them from a bare `pwsh -c` |
+| `/doctor` reports **55** registered slash commands at runtime | Measured against the live registry after import (48 `Public/` files' commands + 4 skills + built-in `/clear`) |
+| Headless (`-Prompt`) **does** honour `POWERGENAI_PROVIDER` | `Private/Invoke-GenAIHeadlessChat.ps1:38–39` — note `Start-GenAIChat` returns to it *before* its own provider block, so the headless helper does this itself |
+| A failed headless turn emits **nothing** in `text` mode; only `-OutputFormat json` reports `ok:false` | `Invoke-GenAIHeadlessChat.ps1` `.DESCRIPTION`; verified by running a failing turn in both formats |
+| Under `claude`, the displayed model id is the gateway default, not what the CLI runs | `Private/Resolve-GenAIClaudeModel.ps1` (non-claude candidates are skipped; falls back to `POWERGENAI_CLAUDE_MODEL`, else `sonnet`). Verified: headless JSON reported `gemini-3.1-pro-preview` under the `claude` provider |
+| Claude-family ids are `sonnet`/`opus`/`haiku`/`fable` or an explicit `claude-*` | `Private/Test-GenAIClaudeModel.ps1` |
+| `pwsh -c` launching refuses the interactive UI; the container terminal is 225x59 and renders the mascot | Observed in the running lab container |
 | Memory store is a git repo; no `git` binary required | `README.md` History and undo |
 | `/gauntlet`: three samples by default; the same prompt scored **5/5 then 3/5** | `Public/Set-GenAIGauntlet.ps1` `.DESCRIPTION`; `README.md` Highlights |
 | `05-configparse` scored **0/10** on the dev model | `Gauntlet/packs/scripts/pack.psd1` spec list comment |
@@ -931,3 +1079,5 @@ before it was written down. If an attendee challenges one, this is where you loo
   on. (The README line is stale and should be fixed separately; don't fix it on stage.)
 - **Do not promise token-by-token streaming during this class.** The `claude` provider is buffered.
   Streaming is real on the HTTP providers, but you are not demoing one.
+- **Do not say the header shows which model answered.** Under `claude` it shows the gateway default
+  unless you set one (§4). Fix it in pre-flight rather than explaining it on stage.
