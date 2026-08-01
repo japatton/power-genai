@@ -11,7 +11,7 @@ function Get-GenAIGitWorkingFile {
     $stack.Push('')   # relative dir, '' = root
     while ($stack.Count -gt 0) {
         $relDir = $stack.Pop()
-        $absDir = if ($relDir) { Join-Path $RepoPath ($relDir -replace '/', '\') } else { $RepoPath }
+        $absDir = if ($relDir) { Join-Path $RepoPath (ConvertTo-GenAINativePath $relDir) } else { $RepoPath }
         foreach ($item in (Get-ChildItem -LiteralPath $absDir -Force)) {
             if ($item.Name -eq '.git') { continue }
             $rel = if ($relDir) { "$relDir/$($item.Name)" } else { $item.Name }
@@ -51,7 +51,7 @@ function Get-GenAIGitStatus {
     $work = Get-GenAIGitWorkingFile -RepoPath $RepoPath
     $unstaged = [System.Collections.Generic.List[object]]::new()
     foreach ($p in $idxMap.Keys) {
-        $abs = Join-Path $RepoPath ($p -replace '/', '\')
+        $abs = Join-Path $RepoPath (ConvertTo-GenAINativePath $p)
         if (-not (Test-Path -LiteralPath $abs)) { $unstaged.Add([pscustomobject]@{ Path = $p; State = 'deleted' }); continue }
         $bytes = [System.IO.File]::ReadAllBytes($abs)
         if ((Get-GenAIGitObjectId -Type 'blob' -Content $bytes) -ne $idxMap[$p]) {

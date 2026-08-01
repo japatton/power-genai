@@ -2,7 +2,7 @@ function Get-GenAIGitRef {
     <# .SYNOPSIS Resolve a full ref name (e.g. refs/heads/main) to an id via loose then packed-refs. #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RepoPath, [Parameter(Mandatory)][string]$Name)
-    $loose = Join-Path $RepoPath ".git\$($Name -replace '/', '\')"
+    $loose = Join-Path $RepoPath (Join-Path '.git' (ConvertTo-GenAINativePath $Name))
     if (Test-Path -LiteralPath $loose) {
         return (Get-Content -LiteralPath $loose -Raw).Trim()
     }
@@ -38,7 +38,7 @@ function Set-GenAIGitRef {
     <# .SYNOPSIS Write a loose ref file (e.g. refs/heads/main) with an id. #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RepoPath, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Id)
-    $file = Join-Path $RepoPath ".git\$($Name -replace '/', '\')"
+    $file = Join-Path $RepoPath (Join-Path '.git' (ConvertTo-GenAINativePath $Name))
     $dir = Split-Path -Path $file -Parent
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     [System.IO.File]::WriteAllText($file, "$Id`n")

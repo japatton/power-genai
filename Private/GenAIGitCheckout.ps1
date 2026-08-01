@@ -10,7 +10,7 @@ function Restore-GenAIGitTree {
     $indexEntries = [System.Collections.Generic.List[object]]::new()
     foreach ($e in $entries) {
         $blob = Get-GenAIGitObject -RepoPath $RepoPath -Id $e.Id
-        $abs = Join-Path $RepoPath ($e.Path -replace '/', '\')
+        $abs = Join-Path $RepoPath (ConvertTo-GenAINativePath $e.Path)
         $dir = Split-Path -Path $abs -Parent
         if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
         [System.IO.File]::WriteAllBytes($abs, $blob.Content)

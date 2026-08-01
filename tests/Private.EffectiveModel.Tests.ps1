@@ -125,3 +125,48 @@ Describe 'Apply builds paths with the platform separator' {
         }
     }
 }
+
+Describe 'ConvertTo-GenAINativePath' {
+
+    It 'converts / to the platform separator' {
+        InModuleScope PowerGenAI {
+            $sep = [string][IO.Path]::DirectorySeparatorChar
+            ConvertTo-GenAINativePath 'src/tools/a.ps1' | Should -Be ('src' + $sep + 'tools' + $sep + 'a.ps1')
+        }
+    }
+
+    It 'is a no-op on a path with no separators, and on empty input' {
+        InModuleScope PowerGenAI {
+            ConvertTo-GenAINativePath 'a.ps1' | Should -Be 'a.ps1'
+            ConvertTo-GenAINativePath ''      | Should -Be ''
+            ConvertTo-GenAINativePath $null   | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'produces a path that a NON-cmdlet .NET API resolves — the point of the change' {
+        InModuleScope PowerGenAI {
+            # The old idiom worked only because every call site fed Join-Path, whose POSIX
+            # implementation normalises a literal backslash away. String concatenation, or a .NET
+            # API, does not - and that is the foot-gun this removes.
+            $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N').Substring(0,8))
+            New-Item -ItemType Directory -Path (Join-Path $root 'sub') -Force | Out-Null
+            $target = Join-Path $root 'sub' | Join-Path -ChildPath 'f.txt'
+            Set-Content -LiteralPath $target -Value 'hello' -Encoding UTF8
+
+            $concatenated = $root + [IO.Path]::DirectorySeparatorChar + (ConvertTo-GenAINativePath 'sub/f.txt')
+            [System.IO.File]::ReadAllText($concatenated).Trim() | Should -Be 'hello'
+        }
+    }
+
+    It 'no source file still hand-builds a path with a literal backslash' {
+        InModuleScope PowerGenAI {
+            # A guard, not a style rule: the idiom is correct only by accident, and it reappears
+            # easily because it looks right on Windows.
+            $root = Join-Path $PSScriptRoot '..'
+            $hits = @(Get-ChildItem -LiteralPath (Join-Path $root 'Private'), (Join-Path $root 'Public') -Filter '*.ps1' -File |
+                      Where-Object { $_.Name -ne 'ConvertTo-GenAINativePath.ps1' } |
+                      Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match "replace '/', '\\\\'" })
+            @($hits).Count | Should -Be 0 -Because "these should use ConvertTo-GenAINativePath: $(($hits.Name) -join ', ')"
+        }
+    }
+}

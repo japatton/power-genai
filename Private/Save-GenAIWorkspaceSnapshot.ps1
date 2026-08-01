@@ -14,7 +14,7 @@ function Save-GenAIWorkspaceSnapshot {
     $entries = [System.Collections.Generic.List[object]]::new()
     $fileList = if ($PSBoundParameters.ContainsKey('Files')) { $Files } else { @(Get-GenAIGitWorkingFile -RepoPath $WorkingDir) }
     foreach ($rel in $fileList) {
-        $bytes = [System.IO.File]::ReadAllBytes((Join-Path $WorkingDir ($rel -replace '/', '\')))
+        $bytes = [System.IO.File]::ReadAllBytes((Join-Path $WorkingDir (ConvertTo-GenAINativePath $rel)))
         $id = Write-GenAIGitObject -RepoPath $StorePath -Type 'blob' -Content $bytes
         $entries.Add([pscustomobject]@{ Path = $rel; Mode = '100644'; Id = $id; Size = $bytes.Length })
     }
