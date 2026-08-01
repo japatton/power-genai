@@ -295,7 +295,8 @@ anything else. The other providers exist for development and testing away from I
 | `claude` | The Claude Code CLI installed and logged in | Shells out per turn in **pure-chat mode** (all tools disabled: `--tools "" --disallowedTools mcp__* --safe-mode`); session-threaded for cheap follow-ups; buffered (no token streaming). |
 
 Switch with `/provider <name>`; the header shows `provider:model` whenever you're off the
-default. `/buildfeature` requires an HTTP provider.
+default. `/buildfeature` works under any provider, including `claude`: the structured JSON
+envelope needs an HTTP provider, and under a CLI provider it uses the fence contract instead.
 
 ## Sessions / workspaces
 

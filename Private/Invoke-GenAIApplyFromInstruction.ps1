@@ -44,7 +44,12 @@ function Invoke-GenAIApplyFromInstruction {
     if ($gateFail.Count -gt 0) { return @{ Outcome = 'gatefail'; Errors = @($gateFail) } }
 
     foreach ($c in $changes) {
-        $abs = Join-Path $WorkingDir ($c.Path -replace '/', '\')
+        # Model-supplied paths use '/'. Convert with the PLATFORM separator rather than a literal
+        # '\': this works today only because every consumer happens to route through Join-Path,
+        # which normalises it - the first one that concatenates instead gets a file literally named
+        # 'src\tool.ps1'. String .Replace, not -replace, because on Windows the separator IS '\',
+        # which a regex replacement string treats as an escape character.
+        $abs = Join-Path $WorkingDir ($c.Path.Replace('/', [string][IO.Path]::DirectorySeparatorChar))
         $oldLines = if (Test-Path -LiteralPath $abs) { ([System.IO.File]::ReadAllText($abs) -replace "`r`n", "`n") -split "`n" } else { @() }
         $newLines = if ([string]::IsNullOrEmpty([string]$c.Content)) { @() } else { ([string]$c.Content -replace "`r`n", "`n") -split "`n" }
         Write-GenAIOutput -Text ("`n--- " + $c.Path) -Color 'Cyan'
@@ -57,7 +62,7 @@ function Invoke-GenAIApplyFromInstruction {
     $ans = (Read-GenAIPrompt -Prompt ($PromptLabel + ' ' + $changes.Count + ' file change(s)? (y apply / s skip / N stop)')).Trim().ToLower()
     if ($ans -in @('y', 'yes')) {
         $existedBefore = @{}
-        foreach ($c in @($changes)) { $existedBefore[[string]$c.Path] = (Test-Path -LiteralPath (Join-Path $WorkingDir ([string]$c.Path -replace '/', '\'))) }
+        foreach ($c in @($changes)) { $existedBefore[[string]$c.Path] = (Test-Path -LiteralPath (Join-Path $WorkingDir ([string]$c.Path).Replace('/', [string][IO.Path]::DirectorySeparatorChar))) }
         $written = @(Write-GenAIApplyChangeSet -WorkingDir $WorkingDir -Changes $changes)
         foreach ($p in @($written)) {
             $chg = @($changes | Where-Object { [string]$_.Path -eq [string]$p })[0]

@@ -24,7 +24,10 @@ function Update-GenAITuiHeader {
     if ($script:genAIProvider -and $script:genAIProvider.Name -ne 'stark') {
         $providerPrefix = [string]$script:genAIProvider.Name + ':'
     }
-    $State.Header.Model = $providerPrefix + [string]$script:genAIActiveModel
+    # The EFFECTIVE model, so the header agrees with the banner, the JSON 'model' field, and what
+    # the provider was actually called with. $script:genAIActiveModel alone is the unresolved
+    # candidate whenever the provider rewrites it.
+    $State.Header.Model = $providerPrefix + [string](Get-GenAIEffectiveModel -Model $script:genAIActiveModel)
     $State.Header.StreamOn = [bool]$script:genAIStreamEnabled
     $State.Header.JsonMode = if ($null -eq $script:genAIJsonModeSupported) { '?' }
         elseif ($script:genAIJsonModeSupported) { 'on' } else { 'off' }
@@ -60,7 +63,7 @@ function Update-GenAITuiHeader {
     $task = Get-GenAITuiTaskSnapshot
     $State.FooterData = @{
         Session   = $(if ($script:genAIActiveSession) { [string]$script:genAIActiveSession.Name } else { '' })
-        Model     = $(if ($script:genAIActiveModel) { [string]$script:genAIActiveModel } else { [string](Get-GenAIDefaultModel) })
+        Model     = [string](Get-GenAIEffectiveModel -Model $script:genAIActiveModel)
         Provider  = $(if ($script:genAIProvider) { [string]$script:genAIProvider.Name } else { '' })
         GitSpan   = [string]$script:genAIGitProbe.Span.Text
         TaskDone  = $(if ($task) { [int]$task.Done } else { 0 })
