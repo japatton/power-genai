@@ -1,0 +1,1667 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PowerGenAI — Student Playbook &amp; Setup Guide</title>
+<style>
+/* ==========================================================================
+   PowerGenAI student playbook — single file, zero external requests.
+   No CDN, no web fonts, no remote images. Opens offline by double-click.
+   ========================================================================== */
+
+:root {
+  --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --bg:        #0c1016;
+  --bg-soft:   #11161f;
+  --panel:     #151c26;
+  --panel-2:   #1a222e;
+  --code-bg:   #070a0f;
+  --border:    #26303e;
+  --border-soft:#1e2733;
+
+  --fg:        #dde4ee;
+  --fg-strong: #f4f7fb;
+  --fg-dim:    #9aa7b8;
+  --fg-faint:  #6f7d8f;
+
+  --accent:    #4fd6a9;
+  --accent-2:  #7aa2f7;
+  --warn:      #f0b849;
+  --danger:    #f27a78;
+  --code-fg:   #c7f2df;
+
+  --radius: 8px;
+  --measure: 74ch;
+}
+
+html[data-theme="light"] {
+  --bg:        #ffffff;
+  --bg-soft:   #f6f8fa;
+  --panel:     #f4f7fa;
+  --panel-2:   #eaeff5;
+  --code-bg:   #f2f5f8;
+  --border:    #ccd6e0;
+  --border-soft:#dde4ec;
+
+  --fg:        #1c2430;
+  --fg-strong: #08101a;
+  --fg-dim:    #4d5a6a;
+  --fg-faint:  #6d7a8a;
+
+  --accent:    #0f7d5c;
+  --accent-2:  #2c5fc4;
+  --warn:      #8a5c00;
+  --danger:    #b02a26;
+  --code-fg:   #10352a;
+}
+
+* { box-sizing: border-box; }
+
+html { color-scheme: dark; }
+html[data-theme="light"] { color-scheme: light; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.62;
+  -webkit-text-size-adjust: 100%;
+}
+
+.wrap { max-width: 900px; margin: 0 auto; padding: 0 24px 96px; }
+
+/* ---------- masthead ---------- */
+
+.masthead {
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--bg-soft), var(--bg));
+  padding: 40px 0 30px;
+  margin-bottom: 34px;
+}
+.masthead .wrap { padding-bottom: 0; }
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 10px;
+}
+h1 {
+  font-size: 34px;
+  line-height: 1.16;
+  margin: 0 0 10px;
+  color: var(--fg-strong);
+  letter-spacing: -.015em;
+}
+.tagline { font-size: 17px; color: var(--fg-dim); margin: 0 0 20px; max-width: var(--measure); }
+.badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.badges li {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg-dim);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 11px;
+  background: var(--panel);
+}
+
+/* ---------- headings ---------- */
+
+h2 {
+  font-size: 25px;
+  line-height: 1.25;
+  margin: 52px 0 6px;
+  padding-top: 18px;
+  border-top: 2px solid var(--border);
+  color: var(--fg-strong);
+  letter-spacing: -.01em;
+}
+h2 .num { font-family: var(--mono); color: var(--accent); font-size: 20px; margin-right: 10px; }
+h3 { font-size: 18px; margin: 32px 0 8px; color: var(--fg-strong); }
+h4 { font-size: 15px; margin: 22px 0 6px; color: var(--fg-strong); text-transform: none; }
+
+p, ul, ol { max-width: var(--measure); }
+p { margin: 0 0 14px; }
+ul, ol { margin: 0 0 16px; padding-left: 22px; }
+li { margin: 0 0 7px; }
+li > ul, li > ol { margin-top: 7px; }
+
+strong { color: var(--fg-strong); font-weight: 650; }
+a { color: var(--accent-2); }
+
+.budget {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--fg-dim);
+  margin: 0 0 18px;
+}
+.budget b { color: var(--accent); font-weight: 600; }
+
+.lede { font-size: 17px; color: var(--fg); max-width: var(--measure); }
+
+/* ---------- code ---------- */
+
+.block { position: relative; margin: 0 0 18px; }
+.block-label {
+  position: absolute;
+  top: 0; right: 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  background: var(--panel-2);
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0 var(--radius) 0 var(--radius);
+  padding: 2px 9px;
+  pointer-events: none;
+}
+pre {
+  margin: 0;
+  padding: 15px 17px;
+  overflow-x: auto;
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 13.5px;
+  line-height: 1.62;
+  tab-size: 4;
+}
+pre code { font: inherit; color: inherit; background: none; padding: 0; }
+
+pre.code {
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+}
+pre.chat {
+  background: var(--code-bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent-2);
+}
+pre.file {
+  background: var(--code-bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--warn);
+}
+pre.out {
+  background: var(--panel);
+  color: var(--fg-dim);
+  border: 1px dashed var(--border);
+  border-left: 4px dashed var(--fg-faint);
+  font-size: 12.5px;
+}
+
+button.copy {
+  position: absolute;
+  bottom: 8px; right: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--fg-dim);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 9px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.block:hover button.copy, button.copy:focus { opacity: 1; }
+button.copy:hover { color: var(--accent); border-color: var(--accent); }
+button.copy.done { color: var(--accent); border-color: var(--accent); opacity: 1; }
+
+code.inl {
+  font-family: var(--mono);
+  font-size: .88em;
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: var(--code-fg);
+  white-space: nowrap;
+}
+html[data-theme="light"] code.inl { color: var(--code-fg); }
+
+/* ---------- callouts ---------- */
+
+.note, .warn, .stop, .check {
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent-2);
+  background: var(--panel);
+  border-radius: var(--radius);
+  padding: 14px 17px;
+  margin: 0 0 20px;
+  max-width: var(--measure);
+}
+.note > :last-child, .warn > :last-child, .stop > :last-child, .check > :last-child { margin-bottom: 0; }
+.warn { border-left-color: var(--warn); }
+.stop { border-left-color: var(--danger); }
+.check { border-left-color: var(--accent); }
+.tag {
+  display: block;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+  margin-bottom: 7px;
+  color: var(--accent-2);
+}
+.warn .tag { color: var(--warn); }
+.stop .tag { color: var(--danger); }
+.check .tag { color: var(--accent); }
+
+.aside {
+  font-size: 14.5px;
+  color: var(--fg-dim);
+  border-left: 2px solid var(--border);
+  padding-left: 16px;
+  margin: 0 0 20px;
+  max-width: var(--measure);
+  font-style: italic;
+}
+
+/* ---------- tables ---------- */
+
+.tablewrap { overflow-x: auto; margin: 0 0 22px; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--border-soft); }
+th {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+tbody tr:nth-child(even) { background: var(--bg-soft); }
+td code.inl { white-space: normal; }
+
+/* ---------- table of contents ---------- */
+
+.toc {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 6px 4px;
+  margin: 0 0 30px;
+}
+.toc table { font-size: 14.5px; }
+.toc td, .toc th { border-bottom: 1px solid var(--border-soft); }
+.toc tr:last-child td { border-bottom: none; }
+.toc tbody tr:nth-child(even) { background: transparent; }
+.toc .t { font-family: var(--mono); color: var(--accent); white-space: nowrap; }
+.toc .m { font-family: var(--mono); color: var(--fg-dim); white-space: nowrap; text-align: right; }
+
+/* ---------- steps ---------- */
+
+ol.steps { counter-reset: step; list-style: none; padding-left: 0; max-width: var(--measure); }
+ol.steps > li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 38px;
+  margin-bottom: 22px;
+}
+ol.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0; top: 1px;
+  width: 25px; height: 25px;
+  border-radius: 50%;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 23px;
+  text-align: center;
+}
+ol.steps .block, ol.steps .note, ol.steps .warn, ol.steps .check, ol.steps .stop { max-width: none; }
+
+/* ---------- cheat sheet ---------- */
+
+#cheat h2 { border-top: none; }
+.sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 12px 14px;
+  break-inside: avoid;
+}
+.card h4 {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 5px;
+}
+.card dl { margin: 0; font-size: 13px; line-height: 1.5; }
+.card dt {
+  font-family: var(--mono);
+  color: var(--fg-strong);
+  font-size: 12.2px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.card dt:first-child { margin-top: 0; }
+.card dd { margin: 0 0 0 0; color: var(--fg-dim); overflow-wrap: anywhere; }
+
+.print-credit { display: none; }
+
+/* ---------- chrome ---------- */
+
+.toolbar {
+  position: fixed;
+  top: 12px; right: 14px;
+  z-index: 40;
+  display: flex;
+  gap: 8px;
+}
+.toolbar button {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--fg-dim);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 11px;
+  cursor: pointer;
+}
+.toolbar button:hover { color: var(--accent); border-color: var(--accent); }
+
+footer {
+  margin-top: 60px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+  color: var(--fg-faint);
+  max-width: var(--measure);
+}
+
+/* ==========================================================================
+   PRINT — black on white, code boxed and wrapped, cheat sheet on its own page
+   ========================================================================== */
+
+@media print {
+  html, html[data-theme="light"], html[data-theme="dark"] {
+    color-scheme: light;
+    --bg: #fff; --bg-soft: #fff; --panel: #fff; --panel-2: #fff; --code-bg: #f4f4f4;
+    --border: #999; --border-soft: #ccc;
+    --fg: #000; --fg-strong: #000; --fg-dim: #333; --fg-faint: #555;
+    --accent: #000; --accent-2: #000; --warn: #000; --danger: #000; --code-fg: #000;
+  }
+  @page { margin: 15mm 14mm; }
+
+  body { background: #fff; color: #000; font-size: 10pt; line-height: 1.45; }
+  .wrap { max-width: none; padding: 0; }
+  .masthead { padding: 0 0 10pt; margin-bottom: 14pt; border-bottom: 1.5pt solid #000; background: none; }
+
+  .no-print, .toolbar, button.copy { display: none !important; }
+
+  h1 { font-size: 19pt; }
+  h2 { font-size: 14pt; margin: 16pt 0 4pt; padding-top: 6pt; border-top: 1pt solid #000; break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 12pt 0 3pt; break-after: avoid; }
+  h4 { font-size: 10pt; break-after: avoid; }
+  p, ul, ol, .lede { max-width: none; font-size: 10pt; }
+  .tagline { font-size: 11pt; }
+
+  .block { break-inside: avoid; margin-bottom: 9pt; }
+  .block-label {
+    position: static;
+    display: block;
+    border: none;
+    padding: 0 0 2pt;
+    font-size: 7.5pt;
+    color: #444;
+    background: none;
+  }
+  pre {
+    background: #f4f4f4 !important;
+    color: #000 !important;
+    border: 0.75pt solid #888 !important;
+    border-left: 2.5pt solid #000 !important;
+    font-size: 8.6pt;
+    line-height: 1.4;
+    padding: 6pt 8pt;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow: visible;
+  }
+  pre.out { background: #fff !important; border-style: dashed !important; color: #333 !important; }
+  code.inl { background: none; border: none; padding: 0; font-size: 9.2pt; white-space: normal; }
+  code.inl::before { content: "\201C"; }
+  code.inl::after  { content: "\201D"; }
+
+  .note, .warn, .stop, .check {
+    background: none;
+    border: 0.75pt solid #000;
+    border-left: 2.5pt solid #000;
+    max-width: none;
+    padding: 6pt 8pt;
+    margin-bottom: 9pt;
+    break-inside: avoid;
+  }
+  .tag { color: #000; font-size: 7.5pt; }
+  .aside { color: #333; border-left: 1pt solid #999; break-inside: avoid; }
+
+  table { font-size: 8.8pt; break-inside: auto; }
+  th, td { padding: 3pt 5pt; border-bottom: 0.5pt solid #bbb; }
+  th { border-bottom: 0.75pt solid #000; color: #000; font-size: 7.8pt; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  tbody tr:nth-child(even) { background: none; }
+  .tablewrap { overflow: visible; }
+
+  .toc { border: 0.75pt solid #000; padding: 3pt 5pt; break-inside: avoid; }
+  ol.steps > li { break-inside: avoid; margin-bottom: 10pt; padding-left: 22pt; }
+  ol.steps > li::before {
+    width: 15pt; height: 15pt; line-height: 14pt; font-size: 8.5pt;
+    border: 0.75pt solid #000; background: none; color: #000;
+  }
+
+  /* the cheat sheet is designed to land on one sheet of paper, on its own.
+     A named page buys it tighter margins than the body pages get. */
+  @page cheat { margin: 9mm 8mm; }
+  #cheat { break-before: page; page: cheat; }
+  #cheat h2 { border-top: none; margin-top: 0; padding-top: 0; font-size: 11.5pt; }
+  #cheat .lede, #cheat p { font-size: 7.4pt; margin-bottom: 1pt; }
+  #cheat code.inl::before, #cheat code.inl::after { content: none; }
+  .sheet { display: block; column-count: 3; column-gap: 4.5mm; margin-top: 3pt; }
+  .card {
+    border: 0.5pt solid #666;
+    padding: 2pt 4pt;
+    margin: 0 0 2.5pt;
+    break-inside: avoid;
+    display: inline-block;
+    width: 100%;
+  }
+  .card h4 { font-size: 6.9pt; margin-bottom: 1.5pt; padding-bottom: 1.5pt; border-bottom: 0.5pt solid #000; }
+  .card dl { font-size: 6.9pt; line-height: 1.2; }
+  .card dt { font-size: 6.9pt; margin-top: 1.8pt; }
+
+  /* the on-screen footer would orphan a whole page after the cheat sheet;
+     print a condensed credit at the foot of the cheat sheet instead */
+  footer { display: none; }
+  .print-credit {
+    display: block;
+    break-before: avoid;
+    break-inside: avoid;
+    font-size: 7pt;
+    line-height: 1.35;
+    color: #333;
+    margin: 5pt 0 0;
+    padding-top: 3pt;
+    border-top: 0.5pt solid #999;
+  }
+}
+</style>
+</head>
+<body>
+
+<div class="toolbar no-print">
+  <button type="button" id="themeBtn">theme</button>
+  <button type="button" id="printBtn">print</button>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <p class="eyebrow">AI Tool Development Fundamentals &middot; hands-on hour</p>
+    <h1>PowerGenAI — Student Playbook</h1>
+    <p class="tagline">Sixty minutes at the keyboard. By the end of it you will have run an AI tool,
+      given it context that changed its answer, written a slash command of your own, and rejected
+      code a model wrote for you.</p>
+    <ul class="badges">
+      <li>self-contained &middot; offline</li>
+      <li>PowerShell 7.6+</li>
+      <li>backend: api.genai.mil</li>
+      <li>prints on paper</li>
+    </ul>
+  </div>
+</header>
+
+<main class="wrap">
+
+<p class="lede">This file is yours to keep. It works offline, it prints, and every command in it has
+been checked against the PowerGenAI source. Nothing here runs itself — you type everything, and
+you approve every write.</p>
+
+<div class="toc">
+  <table>
+    <tbody>
+      <tr><td class="t">Section 0</td><td>Setup — from nothing to your first prompt</td><td class="m">&le; 10 min</td></tr>
+      <tr><td class="t">Lab 1</td><td>Running it — first prompt, <code class="inl">/help</code>, <code class="inl">/role</code>, a read-only command</td><td class="m">10 min</td></tr>
+      <tr><td class="t">Lab 2</td><td>Make it yours — memory, standing instructions, attachments</td><td class="m">15 min</td></tr>
+      <tr><td class="t">Lab 3</td><td>Author a Skill — a folder becomes a slash command</td><td class="m">20 min</td></tr>
+      <tr><td class="t">Lab 4</td><td><code class="inl">/buildfeature</code>, then critique it</td><td class="m">15 min</td></tr>
+      <tr><td class="t">Stretch</td><td>For fast finishers</td><td class="m">&mdash;</td></tr>
+      <tr><td class="t">Cheat sheet</td><td>Commands, env vars, keys — one printed page</td><td class="m">&mdash;</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="note">
+  <span class="tag">If you are short on time</span>
+  <p>The four labs are sixty minutes of material and setup is ten more. If setup runs long,
+    <strong>Lab 3 is the one to protect</strong> — authoring a Skill is the highest-value thing you
+    will do today. Lab 4 compresses cleanly: read the critique checklist, run one generation, answer
+    <code class="inl">N</code>, and skip the save-and-reload.</p>
+</div>
+
+
+<!-- ====================================================================== -->
+<h2 id="setup"><span class="num">0</span>Setup</h2>
+<p class="budget">Target: <b>first prompt in under ten minutes.</b> Five things — PowerShell, the module, the key, the profile, launch.</p>
+
+<h3>0.1 &nbsp;Check PowerShell (30 seconds)</h3>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>$PSVersionTable.PSVersion</code></pre>
+</div>
+<p>You need <strong>7.6 or higher</strong>. If <code class="inl">Major</code> reads <code class="inl">5</code>
+you are in Windows PowerShell, not PowerShell 7 — close that window and open a PowerShell 7 one.
+Install it if you have to:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>winget install --id Microsoft.PowerShell --source winget</code></pre>
+</div>
+<p>Then close the terminal and open a fresh <strong>PowerShell 7</strong> window. Windows Terminal is
+recommended — the mouse, truecolor, and mascot features key off it.</p>
+
+<h3>0.2 &nbsp;Put the module on the module path (2 minutes)</h3>
+<p>PowerShell finds modules by folder name along <code class="inl">$env:PSModulePath</code>. Look at
+where it searches:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>$env:PSModulePath -split ';'</code></pre>
+</div>
+<p>The per-user entry is <code class="inl">$HOME\Documents\PowerShell\Modules</code>. Copy the module
+you were given into it. Set <code class="inl">$src</code> to the folder that <em>contains</em>
+<code class="inl">PowerGenAI.psd1</code>, then paste the whole block:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>$src  = 'C:\Lab\PowerGenAI'
+$dest = "$HOME\Documents\PowerShell\Modules\PowerGenAI"
+New-Item -ItemType Directory -Path $dest -Force | Out-Null
+Copy-Item -Path (Join-Path $src '*') -Destination $dest -Recurse -Force</code></pre>
+</div>
+<p>Confirm the layout. <strong>Six items</strong> — that is the complete deployment; nothing else from
+the repo is needed on a target box:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>Get-ChildItem "$HOME\Documents\PowerShell\Modules\PowerGenAI" -Name</code></pre>
+</div>
+<div class="block">
+  <span class="block-label">expected output</span>
+  <pre class="out"><code>Private
+Public
+Roles
+Skills
+PowerGenAI.psd1
+PowerGenAI.psm1</code></pre>
+</div>
+<p>Then confirm PowerShell can resolve it <em>by name</em>:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>Get-Module PowerGenAI -ListAvailable | Select-Object Name, Version, ModuleBase</code></pre>
+</div>
+
+<div class="stop">
+  <span class="tag">Hard requirement</span>
+  <p>The folder <strong>must be named exactly <code class="inl">PowerGenAI</code></strong>.
+  <code class="inl">Import-Module PowerGenAI</code> resolves by folder name, so
+  <code class="inl">PowerGenAI-main</code>, <code class="inl">powergenai-v2</code>, or
+  <code class="inl">PowerGenAI (1)</code> will not be found no matter where you put them or what is
+  inside. If <code class="inl">Get-Module -ListAvailable</code> returns nothing, this is the reason
+  nine times out of ten.</p>
+</div>
+
+<h3>0.3 &nbsp;Key, profile, and the optional fast model (2 minutes)</h3>
+<p>You are on the <code class="inl">stark</code> provider — the <code class="inl">api.genai.mil</code>
+gateway, and the default — with your own issued key. Two lines:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>$env:GENAI_API_KEY = 'PASTE-YOUR-ISSUED-KEY-HERE'
+$env:POWERGENAI_PROFILE = 'open'</code></pre>
+</div>
+<p>Both last for <strong>this terminal window only</strong>. <code class="inl">POWERGENAI_PROFILE</code>
+defaults to <code class="inl">il5</code>, and anything it does not recognise resolves back to
+<code class="inl">il5</code> — a typo must never silently grant a relaxation. Setting
+<code class="inl">open</code> is correct here: this box is not accredited and is going to be
+dissolved. It relaxes accreditation artifacts only. It does <strong>not</strong> relax the four rules
+that protect you at the keyboard, and a test asserts they are identical under both profiles:</p>
+<ul>
+  <li>every write stays behind a human confirm (<code class="inl">/apply</code>, <code class="inl">/buildfeature</code>, <code class="inl">/task run</code>)</li>
+  <li>model output is never piped into <code class="inl">/run</code> or <code class="inl">!</code></li>
+  <li>generated code is still statically validated before <code class="inl">/gauntlet</code> executes it</li>
+  <li>a distilled memory never overwrites a fact you wrote yourself</li>
+</ul>
+<p>If you want the profile to survive new windows:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>[Environment]::SetEnvironmentVariable('POWERGENAI_PROFILE', 'open', 'User')</code></pre>
+</div>
+<div class="warn">
+  <span class="tag">Do not persist your key</span>
+  <p>Set <code class="inl">GENAI_API_KEY</code> per session and leave it out of scripts, profiles, and
+  anything you commit. It is yours and it identifies you. Nothing in PowerGenAI ever prints it —
+  <code class="inl">/doctor</code> reports only <em>set</em> or <em>unset</em>.</p>
+</div>
+
+<h4>GENAI_FAST_MODEL — optional, skip it for now</h4>
+<p>This names a cheap, fast model for the <em>auxiliary</em> AI calls: <code class="inl">/buildfeature</code>'s
+critique, <code class="inl">/apply</code>'s critique, <code class="inl">/compact</code>'s summary, and
+<code class="inl">/memory distill</code>. Left unset, those calls fall back to the default model — they
+still work, just slower. You need a real model id from your gateway, so the honest order is: launch,
+run <code class="inl">/models</code>, pick a small one, <code class="inl">/exit</code>, then set it and
+relaunch.</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>$env:GENAI_FAST_MODEL = 'the-fast-model-id-you-picked-from-/models'</code></pre>
+</div>
+
+<h3>0.4 &nbsp;Pick a working folder, then launch (1 minute)</h3>
+<p>Launch from the folder you intend to work in — that directory becomes your session's working
+directory and the place <code class="inl">POWERGENAI.md</code> is read from.</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>New-Item -ItemType Directory -Path "$HOME\pgai-lab" -Force | Out-Null
+Set-Location "$HOME\pgai-lab"
+Import-Module PowerGenAI
+Start-GenAIChat</code></pre>
+</div>
+<p>On a first run with no saved sessions, PowerGenAI creates a <code class="inl">default</code> session
+bound to that directory and goes straight in. On later runs a launch picker offers resume / new /
+quit, with the most recent preselected. <code class="inl">POWERGENAI_NO_PICKER</code> skips it.</p>
+
+<div class="check">
+  <span class="tag">Checkpoint — did it work?</span>
+  <p>Four things, in order. If all four hold, setup is done and you can stop reading this section.</p>
+  <ol>
+    <li>A colourised banner with the <code class="inl">[~_~]</code> mascot, then a full-screen UI with
+      a header strip showing the model and provider.</li>
+    <li>Type <code class="inl">/doctor</code> and press Enter. It is offline and read-only. The first
+      four lines should look like this:</li>
+  </ol>
+  <div class="block">
+    <span class="block-label">expected output</span>
+    <pre class="out"><code>PowerGenAI doctor - environment health check
+  [OK] PowerShell version: 7.6.0 (need &gt;= 7.6)
+  [--] Profile: open (non-accredited workstation)
+  [--] Active provider: stark (default)
+  [OK] stark API key: set (GENAI_API_KEY/GEMINI_API_KEY)</code></pre>
+  </div>
+  <ol start="3">
+    <li>Type a real sentence and press Enter. A reply streams back token by token.</li>
+    <li>Type <code class="inl">/help</code>. You get a grouped command list.</li>
+  </ol>
+</div>
+
+<p>If the interactive UI will not start on your host at all, this one-liner proves the whole chain
+(module, key, gateway) from the shell without any UI:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>Start-GenAIChat -Prompt 'Reply with the single word: ready.'</code></pre>
+</div>
+
+<h3>0.5 &nbsp;Troubleshooting</h3>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Symptom</th><th>What it means</th><th>Fix</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code class="inl">Import-Module PowerGenAI</code> cannot find the module</td>
+      <td>Folder name or location</td>
+      <td>The folder must be named exactly <code class="inl">PowerGenAI</code> and sit under a
+        <code class="inl">$env:PSModulePath</code> entry. Re-run the two checks in 0.2.</td>
+    </tr>
+    <tr>
+      <td>&ldquo;requires a minimum Windows PowerShell version of 7.6&rdquo;</td>
+      <td>You imported under Windows PowerShell 5.1. The manifest fails fast on purpose.</td>
+      <td>Close it and run <code class="inl">pwsh</code>.</td>
+    </tr>
+    <tr>
+      <td>Garbage characters at launch</td>
+      <td>Your terminal does not render the sixel mascot</td>
+      <td><code class="inl">$env:POWERGENAI_NOSIXEL = '1'</code>, then relaunch.</td>
+    </tr>
+    <tr>
+      <td>&ldquo;Set GENAI_API_KEY (or legacy GEMINI_API_KEY) environment variable.&rdquo;</td>
+      <td>No key in <em>this</em> process</td>
+      <td>Re-run the <code class="inl">$env:GENAI_API_KEY</code> line in this window, or
+        <code class="inl">/provider</code> to switch backends.</td>
+    </tr>
+    <tr>
+      <td>&ldquo;PowerGenAI's interactive UI needs a real console with VT support.&rdquo;</td>
+      <td>No real console (redirected host, ISE, a CI runner) or
+        <code class="inl">POWERGENAI_NOCOLOR</code> is set</td>
+      <td>Use Windows Terminal or conhost; unset <code class="inl">POWERGENAI_NOCOLOR</code>; or run
+        headless with <code class="inl">-Prompt</code>.</td>
+    </tr>
+    <tr>
+      <td>UI runs, but scrollback or the alt-screen behaves oddly on pwsh 7.6.x</td>
+      <td>A safe no-alt-screen mode is the default there</td>
+      <td><code class="inl">$env:POWERGENAI_FORCE_TUI = '1'</code>, then relaunch.</td>
+    </tr>
+    <tr>
+      <td>A newly saved <code class="inl">/buildfeature</code> command is not there</td>
+      <td>It has not been loaded yet</td>
+      <td><code class="inl">/reload</code>.</td>
+    </tr>
+    <tr>
+      <td>Anything else</td>
+      <td>&mdash;</td>
+      <td><code class="inl">/doctor</code> — offline, read-only, never prints your key.</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+
+<!-- ====================================================================== -->
+<h2 id="lab1"><span class="num">1</span>Lab 1 — Running it</h2>
+<p class="budget"><b>10 minutes.</b> Goal: prove the loop works, and learn the three keys you will use all hour.</p>
+
+<ol class="steps">
+
+<li>
+<h4>Send a first prompt</h4>
+<p>Just type a sentence. No slash, no ceremony.</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>In three sentences, what is the difference between a chatbot and a tool?</code></pre>
+</div>
+<p>The reply streams token by token. Press <strong>Esc</strong> while it is streaming to stop it — the
+partial reply is kept and marked <code class="inl">[reply interrupted by user]</code>, and anything
+you typed while it streamed is preserved. The hint <code class="inl">esc stops</code> appears on the
+thinking line only while a turn is actually interruptible.</p>
+</li>
+
+<li>
+<h4>Learn the command surface</h4>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/help</code></pre>
+</div>
+<p><code class="inl">?</code> does the same thing. Three input tricks worth ten seconds each:
+<strong>Tab</strong> completes commands; typing <strong><code class="inl">/</code></strong> opens a live
+dropdown (arrows move, Tab or Enter accepts, Esc dismisses); typing
+<strong><code class="inl">@</code></strong> opens a file-path dropdown and directories drill in.
+<strong>Up/Down</strong> walks your input history, which persists between sessions, and
+<strong>Ctrl+R</strong> reverse-searches it.</p>
+</li>
+
+<li>
+<h4>Change who is answering</h4>
+<p>A role is a markdown file whose body becomes a standing system prompt. List them first:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/role</code></pre>
+</div>
+<p>Two ship built in: <code class="inl">ops-analyst</code> (defensive Windows ops and triage) and
+<code class="inl">ps-engineer</code> (a PowerShell 7 engineering coach). Activate one:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/role ps-engineer</code></pre>
+</div>
+<p>Now ask your question from step 1 <em>again, word for word</em>, and watch the shape of the answer
+change. Same model, same prompt, different standing context. Then clear it:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/role none</code></pre>
+</div>
+<p>Your own roles go in <code class="inl">%APPDATA%\PowerGenAI\Roles\&lt;name&gt;.md</code>, with an
+optional <code class="inl">---</code> frontmatter block carrying a <code class="inl">description:</code>.
+The active role is saved with the session.</p>
+</li>
+
+<li>
+<h4>Run something read-only</h4>
+<p><code class="inl">/vet-command</code> explains and risk-assesses a command <strong>without running
+it</strong>. The command text is scrubbed for secrets before it is sent.</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/vet-command Remove-Item C:\Data -Recurse -Force</code></pre>
+</div>
+<p>Read the answer, then note what did <em>not</em> happen: nothing was deleted, and nothing was
+executed. This is the counterpart to <code class="inl">/run</code> and <code class="inl">!</code>, which
+execute <strong>only text you typed</strong> — model output is never wired into them.</p>
+<p>Now a host-triage collector. Read-only collection, secrets redacted, then AI analysis:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/triage-processes</code></pre>
+</div>
+<p>It gathers your process list with executable paths and Authenticode signature status, redacts
+secrets from command lines, caps the list, and sends it to your gateway for analysis. Nothing on the
+host is modified. Worth knowing before you point it at a machine that matters: it does send host
+telemetry. Here, on a box that will be dissolved, that is fine.</p>
+<p>The rest of the family: <code class="inl">/triage-services</code>,
+<code class="inl">/triage-connections</code>, <code class="inl">/triage-persistence</code>,
+<code class="inl">/triage-tasks</code>, <code class="inl">/triage-events</code>,
+<code class="inl">/sysinfo</code>, <code class="inl">/explain-error</code>,
+<code class="inl">/summarize-log</code>. Each takes an optional focus hint after the command.</p>
+</li>
+
+<li>
+<h4>See what it cost</h4>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/usage</code></pre>
+</div>
+<p><code class="inl">/tokens</code> toggles a per-reply token line; <code class="inl">/cost</code> adds a
+pricing note.</p>
+</li>
+
+</ol>
+
+<div class="check">
+  <span class="tag">Done when</span>
+  <p>A reply has streamed, <code class="inl">/role</code> visibly changed the voice of an answer, and
+  you have run a command that analyzed something without executing it.</p>
+</div>
+
+
+<!-- ====================================================================== -->
+<h2 id="lab2"><span class="num">2</span>Lab 2 — Make it yours</h2>
+<p class="budget"><b>15 minutes.</b> Goal: feel the difference context makes, rather than take it on faith.</p>
+
+<p class="lede">Prompt engineering is the small part. What the model knows about <em>your situation</em>
+when the turn starts is the product. PowerGenAI gives you four ways to put it there, and they differ
+in how long they last.</p>
+
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Mechanism</th><th>Lifetime</th><th>Good for</th></tr></thead>
+  <tbody>
+    <tr><td><code class="inl">/context &lt;text&gt;</code> or <code class="inl"># &lt;note&gt;</code></td><td>This session, until <code class="inl">/clear</code></td><td>&ldquo;Everything I ask today is about X&rdquo;</td></tr>
+    <tr><td><code class="inl">/remember &lt;fact&gt;</code></td><td>Forever, on disk, editable</td><td>Facts you will still want next week</td></tr>
+    <tr><td><code class="inl">POWERGENAI.md</code></td><td>Forever, read at startup</td><td>Project conventions and constraints</td></tr>
+    <tr><td><code class="inl">/attach &lt;path&gt;</code></td><td>Your next message only</td><td>&ldquo;Look at this file specifically&rdquo;</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>The before/after — do this exactly</h3>
+<p>The point is to feel it, not read about it. Do not skip the &ldquo;before&rdquo;.</p>
+
+<ol class="steps">
+
+<li>
+<h4>Ask cold</h4>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>What should I do before I commit a change in this project?</code></pre>
+</div>
+<p>Read what comes back. It will be reasonable, generic, and about no project in particular. That is
+the honest baseline — the model has nothing to work with.</p>
+</li>
+
+<li>
+<h4>Record one durable fact</h4>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/remember --type project Before committing in this repo I always run ./build.ps1 -Task CI and fix every Error-severity finding before pushing.</code></pre>
+</div>
+<p>That wrote a markdown file. One fact per file, human-readable, human-editable.</p>
+</li>
+
+<li>
+<h4>Ask the same question again, word for word</h4>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>What should I do before I commit a change in this project?</code></pre>
+</div>
+<p>Two things should be different. A dim <code class="inl">Recalled: &lt;name&gt;</code> line appears above
+the reply — so an answer is never silently shaped by a fact you cannot see — and the answer now names
+your build command.</p>
+</li>
+
+</ol>
+
+<p><strong>Why it fired.</strong> Every turn, PowerGenAI scores your facts against the message you
+typed (and, at half weight, its own previous reply). Matching runs on
+<code class="inl">triggers</code> first (heaviest), then <code class="inl">name</code> and
+<code class="inl">description</code>, then the body. One trigger word in your own message is enough to
+qualify. The top matches are injected <strong>in full</strong> — up to 3 facts and 6000 characters —
+alongside an always-on index of every fact's name and summary.</p>
+
+<div class="warn">
+  <span class="tag">When it does not fire</span>
+  <p>Matching is lexical, not semantic. It matches words, not meaning, so sooner or later it will
+  miss. That is the designed failure mode, and the fix is explicit rather than magic:</p>
+  <div class="block">
+    <span class="block-label">chat</span>
+    <pre class="chat"><code>/recall</code></pre>
+  </div>
+  <p>With no argument it lists the queue. <code class="inl">/recall &lt;name&gt;</code> forces that fact
+  into your next message in full, whatever it scores. You can also edit the
+  <code class="inl">triggers:</code> line in the fact's file to tune what fires it, then
+  <code class="inl">/reload</code> to pick up the hand edit.</p>
+</div>
+
+<h3>Curate what you have</h3>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/memory list</code></pre>
+</div>
+<p>Each row shows the fact's type, scope, <strong>source</strong> (<code class="inl">human</code> for
+anything you wrote, <code class="inl">distilled</code> for a model-proposed fact you approved), age,
+how often and how recently it has been recalled, and a <code class="inl">stale</code> marker when a
+fact has <em>never</em> been recalled <em>and</em> has not been updated in 90 days. Nothing is ever
+deleted for you.</p>
+<p>The rest: <code class="inl">/memory show &lt;name&gt;</code>,
+<code class="inl">/memory search &lt;term&gt;</code>, <code class="inl">/memory rm &lt;name&gt;</code>,
+<code class="inl">/memory promote</code> and <code class="inl">demote</code> to move a fact between
+scopes, and <code class="inl">/memory history</code> / <code class="inl">/memory undo</code> — the
+store is a git repository maintained by PowerGenAI's own pure-PowerShell git engine, so history works
+with no <code class="inl">git</code> binary installed.</p>
+
+<div class="note">
+  <span class="tag">Naming, types, and one refusal you will meet</span>
+  <p>A fact's name comes from its <strong>first ~6 words</strong>, and that name is the file's identity.
+  Two facts that open the same way would collide, so <code class="inl">/remember</code>
+  <strong>refuses rather than overwrite</strong>: it prints the existing fact and its path, and you
+  reword the opening or remove the old one. Re-remembering the same text updates it in place.</p>
+  <p><code class="inl">--type user|project|feedback|reference</code> sets the kind and scope follows it:
+  <code class="inl">user</code> and <code class="inl">feedback</code> go to the global store and follow
+  you between projects; <code class="inl">project</code> and <code class="inl">reference</code> stay
+  with the current workspace. <code class="inl">--global</code> / <code class="inl">--workspace</code>
+  override. The default type is <code class="inl">project</code>.</p>
+</div>
+
+<h3>Standing instructions — POWERGENAI.md</h3>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/init</code></pre>
+</div>
+<p>Scaffolds a commented <code class="inl">POWERGENAI.md</code> starter in the directory you launched
+from. It never overwrites an existing file. Fill in the sections — project overview, conventions,
+things the assistant should always know — then <strong>restart PowerGenAI</strong>. The file is read
+<em>at startup</em>, and edits do not take effect mid-session.</p>
+<p>It composes with a global file at <code class="inl">%APPDATA%\PowerGenAI\POWERGENAI.md</code> (global
+first), is capped at 16000 characters, and rides with every turn but is never trimmed and never
+stored in your conversation history. On launch you will see a line naming the files it loaded.</p>
+
+<p>Need something to stick <em>right now</em>, without a restart? A session note:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/context Everything I ask this session is about a PowerShell 7 module targeting Windows Server 2022.</code></pre>
+</div>
+<p>The short form is <code class="inl">#</code> followed by the note. Both last until
+<code class="inl">/clear</code>.</p>
+
+<h3>One-shot file context — /attach</h3>
+<p>Make something worth attaching. The <code class="inl">!</code> prefix runs native PowerShell in the
+session's working directory:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>!'INFO service started','WARN disk 91% full','ERROR backup failed: timeout after 30s' | Set-Content .\sample.log</code></pre>
+</div>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/attach .\sample.log</code></pre>
+</div>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>What went wrong in this log, and what would you check next?</code></pre>
+</div>
+<p><code class="inl">/attach</code> is one-shot: the file rides ahead of your next message and the
+staging clears after a successful turn (a failed turn keeps it, so a retry still carries it). Bare
+<code class="inl">/attach</code> shows what is staged; <code class="inl">/attach clear</code> drops it.
+The cap is 200KB. Relative paths resolve against the session's working directory.</p>
+<p>One deliberate asymmetry worth knowing: <strong>attached content is never scored for recall</strong>.
+Only the message you type is. That is what stops four hundred words of pasted log from drowning out
+your own sentence — and it is why you reach for <code class="inl">/recall &lt;name&gt;</code> when you
+need a stored fact that relates to the attachment.</p>
+
+<div class="warn">
+  <span class="tag">Two directories, and they are usually the same one</span>
+  <p><code class="inl">/init</code> and <code class="inl">POWERGENAI.md</code> use the directory you
+  <strong>launched</strong> from. <code class="inl">!</code>, <code class="inl">/run</code>,
+  <code class="inl">/attach</code>, <code class="inl">/git</code>, <code class="inl">/export</code>, and
+  a Skill's <code class="inl">context</code> collector use the <strong>active session's</strong> working
+  directory. Launch from your lab folder, accept the default session, and they are the same directory
+  and nothing surprises you. <code class="inl">/session show</code> tells you what the session thinks.</p>
+</div>
+
+<p>Finally, see what all of this costs you:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/context</code></pre>
+</div>
+<p>With no text it prints the context-window meter: history against its budget, and
+<strong>standing</strong> reported separately — <code class="inl">POWERGENAI.md</code> plus the memory
+index plus the last turn's recalled facts plus the role. Standing context is prepended to every turn
+and never trimmed, which is exactly why it is counted where you can see it.</p>
+
+<div class="check">
+  <span class="tag">Done when</span>
+  <p>The same sentence produced a different and better answer, and you can say which of the four
+  mechanisms did it.</p>
+</div>
+
+
+<!-- ====================================================================== -->
+<h2 id="lab3"><span class="num">3</span>Lab 3 — Author a Skill</h2>
+<p class="budget"><b>20 minutes.</b> The biggest payoff of the hour. A folder with a file in it becomes a slash command.</p>
+
+<p class="lede">Here is the entire mechanism. On load, PowerGenAI scans two places for files named
+<code class="inl">SKILL.md</code> — its own built-in <code class="inl">Skills\</code> folder and your
+<code class="inl">%APPDATA%\PowerGenAI\Skills\</code> folder — parses each one's frontmatter and body,
+and registers it as a slash command named after its <code class="inl">name</code> field. No code, no
+registration call, no build step. You write a prompt; you get a command.</p>
+
+<ol class="steps">
+
+<li>
+<h4>Create the skill</h4>
+<p>Run this in a <strong>second PowerShell 7 window</strong>, not with <code class="inl">!</code> —
+variable assignments made through <code class="inl">!</code> do not persist between calls, so a
+two-step version would lose <code class="inl">$skill</code>. Paste the whole block at once:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>$skill = Join-Path $env:APPDATA 'PowerGenAI\Skills\checklist'
+New-Item -ItemType Directory -Path $skill -Force | Out-Null
+@'
+---
+name: checklist
+description: Turn a task description into a short, ordered pre-flight checklist
+context: none
+---
+
+You are an operations engineer who has watched a lot of changes go wrong. The user
+describes a task. Produce a pre-flight checklist for it.
+
+Rules:
+
+- Between 5 and 9 items. Fewer is better than padded.
+- Order them the way they must actually be done, not the way they come to mind.
+- Each item is one imperative line, specific enough to be checked off without a
+  judgement call. "Verify the last backup completed within 24 hours" - not "check
+  backups".
+- Include exactly one rollback item and one verification item, and mark them
+  ROLLBACK and VERIFY.
+- If the description is missing something you would need - a target host, a change
+  window, an owner - add a final "Unknowns" section listing what to confirm first.
+  Do not invent the answers.
+
+Output only the checklist. No preamble, no closing summary.
+'@ | Set-Content -Path (Join-Path $skill 'SKILL.md') -Encoding UTF8</code></pre>
+</div>
+</li>
+
+<li>
+<h4>Load it and confirm it registered</h4>
+<p>Back in PowerGenAI:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/reload</code></pre>
+</div>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/skills</code></pre>
+</div>
+<p>You should see <code class="inl">/checklist</code> listed with its description. If it is not there,
+jump to the gotchas below — there are exactly four reasons.</p>
+</li>
+
+<li>
+<h4>Use it</h4>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/checklist Patch a two-node file server cluster to the July cumulative update during Saturday's maintenance window</code></pre>
+</div>
+<p>Whatever you type after the command name is appended as the user's input, so the same skill takes
+any task.</p>
+</li>
+
+<li>
+<h4>Now iterate — this is the actual lesson</h4>
+<p>Change <em>one</em> rule in the body. Demand three items instead of nine. Require a named owner per
+line. Forbid the word &ldquo;ensure&rdquo;. Save the file, <code class="inl">/reload</code>, and run the
+same input again.</p>
+<p>You just versioned a prompt. It is a file: you can diff it, review it, put it in a repo, and hand
+it to somebody who has never opened PowerGenAI. That is the whole reason skills exist as files rather
+than settings.</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/skills checklist</code></pre>
+</div>
+<p>That prints a skill's full instruction body — useful for reading someone else's skill before you
+trust it.</p>
+</li>
+
+</ol>
+
+<h3>The frontmatter, exactly</h3>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Key</th><th>Required</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code class="inl">name</code></td><td>Yes</td>
+      <td>Becomes the slash command. Lower-cased, and whitespace becomes dashes. If it collides with a
+        command that already exists, the skill is <strong>silently skipped</strong> — built-ins are
+        never clobbered.</td>
+    </tr>
+    <tr>
+      <td><code class="inl">description</code></td><td>Recommended</td>
+      <td>The one-liner shown by <code class="inl">/skills</code> and <code class="inl">/help</code>.
+        Left blank it falls back to &ldquo;AI skill&rdquo;, which helps nobody.</td>
+    </tr>
+    <tr>
+      <td><code class="inl">context</code></td><td>No</td>
+      <td>Names one read-only collector from a fixed allowlist. Defaults to
+        <code class="inl">none</code>.</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<p>Everything below the closing <code class="inl">---</code> is the instruction body — the prompt.
+<strong>An empty body makes the skill invalid</strong> and it is skipped. The frontmatter parser is a
+light <code class="inl">key: value</code> line reader, one level deep: no nested YAML, no lists, no
+multi-line values.</p>
+
+<h3>The <code class="inl">context</code> allowlist — all of it</h3>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Value</th><th>What it attaches</th></tr></thead>
+  <tbody>
+    <tr><td><code class="inl">git-diff-staged</code></td><td>The staged diff of the session's working directory</td></tr>
+    <tr><td><code class="inl">git-diff</code></td><td>Unstaged diffs, per changed file</td></tr>
+    <tr><td><code class="inl">git-status</code></td><td>The status listing</td></tr>
+    <tr><td><code class="inl">repo-tree</code></td><td>Relative paths of up to 300 files under the working directory, skipping <code class="inl">.git</code>, <code class="inl">node_modules</code>, <code class="inl">bin</code>, <code class="inl">obj</code>, <code class="inl">.vs</code>, <code class="inl">.worktrees</code></td></tr>
+    <tr><td><code class="inl">none</code> <em>(default)</em></td><td>Nothing</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="stop">
+  <span class="tag">Skills never run arbitrary commands</span>
+  <p>Those four collectors are hard-coded in the tool. A <code class="inl">SKILL.md</code> can
+  <strong>pick</strong> one; it can never <strong>supply</strong> one. Put
+  <code class="inl">context: Get-Process</code> in your frontmatter and you get an empty string back —
+  not an execution, not an error you can exploit. That is the whole safety property, and it is what
+  makes a skill someone emailed you a <em>prompt</em> rather than a <em>program</em>. The three
+  <code class="inl">git-*</code> collectors return empty when the working directory is not a
+  repository; <code class="inl">repo-tree</code> does not need one.</p>
+</div>
+
+<h4>Level up — two minutes</h4>
+<p>Change <code class="inl">context: none</code> to <code class="inl">context: repo-tree</code>, save,
+<code class="inl">/reload</code>, and run:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/checklist Add integration tests to this project</code></pre>
+</div>
+<p>Same words, different answer — the model can now see your file layout. That is context engineering
+in one edit.</p>
+
+<h3>Gotchas</h3>
+<ul>
+  <li><strong>Not listed after <code class="inl">/reload</code>?</strong> Four causes, in order of
+    likelihood: the <code class="inl">name</code> collides with an existing command; the frontmatter is
+    not fenced by two lines that are <em>exactly</em> <code class="inl">---</code>; the body is empty;
+    the file is not named exactly <code class="inl">SKILL.md</code>.</li>
+  <li><strong>Where they live:</strong> <code class="inl">%APPDATA%\PowerGenAI\Skills\&lt;any-folder&gt;\SKILL.md</code>.
+    The folder name is yours to choose — the command name comes from <code class="inl">name:</code>.
+    Discovery is recursive, so you can group skills in subfolders.</li>
+  <li><strong>Built-ins for reference:</strong> <code class="inl">/code-review</code>,
+    <code class="inl">/commit-msg</code> (<code class="inl">context: git-diff-staged</code>),
+    <code class="inl">/readme</code> (<code class="inl">context: repo-tree</code>), and
+    <code class="inl">/oneshot-script</code>. Read <code class="inl">/skills oneshot-script</code> when
+    you want to see how specific a good instruction body gets — it is long because every rule in it
+    exists to stop a failure someone actually hit.</li>
+</ul>
+
+<h3>Three starter ideas</h3>
+<p>Pick one and build it if you finish early. Each is a real thing somebody needed.</p>
+<ol>
+  <li><strong><code class="inl">/handoff</code></strong> (<code class="inl">context: git-status</code>) —
+    write the &ldquo;where I left off&rdquo; note for the next person: what is in flight, what is
+    uncommitted, what to do first tomorrow.</li>
+  <li><strong><code class="inl">/why</code></strong> (<code class="inl">context: none</code>) — take a
+    pasted error or config snippet and answer only two questions: what is this trying to do, and what
+    would make it stop doing it. Under 120 words, no alternatives offered.</li>
+  <li><strong><code class="inl">/tests-for</code></strong> (<code class="inl">context: repo-tree</code>) —
+    given a function name, propose the Pester 5 cases that would actually catch a regression, including
+    the empty, missing, and malformed inputs.</li>
+</ol>
+
+<div class="check">
+  <span class="tag">Done when</span>
+  <p><code class="inl">/skills</code> lists your command, running it produces the output your body asked
+  for, and you have changed the body once and watched the output change.</p>
+</div>
+
+
+<!-- ====================================================================== -->
+<h2 id="lab4"><span class="num">4</span>Lab 4 — <code>/buildfeature</code>, then critique it</h2>
+<p class="budget"><b>15 minutes.</b> Goal: find what is wrong with generated code <em>before</em> you save it.</p>
+
+<div class="stop">
+  <span class="tag">Read this before you run anything</span>
+  <p>You are not here to get a working command. You are here to <strong>find what is wrong with
+  one</strong>. Generation is the easy part and the machine does it in half a minute. The judgement is
+  the part that does not scale — and it is the part you are being paid for. A run that ends in
+  <code class="inl">N</code> is a successful run.</p>
+</div>
+
+<h3>What happens when you run it</h3>
+<ol>
+  <li>It asks you for a <strong>function name</strong> (Verb-Noun, e.g. <code class="inl">Get-LargestFile</code>).
+    A name with no dash in it gets <code class="inl">Invoke-</code> prefixed for you.</li>
+  <li>The model writes <strong>only the function body</strong>. The wrapper, the param block, and the
+    command registration are supplied deterministically by the tool, not by the model.</li>
+  <li><strong>Static validation:</strong> an AST parse, command and parameter resolution against your
+    real session, gateway body-schema checks, and PowerShell 7 syntax scans — with up to three
+    self-correcting retries. Static means static: nothing is executed to test it.</li>
+  <li>An <strong>advisory critique</strong> from the fast model. If it raises concerns, one revision
+    round is requested and it does not consume a generation attempt. If the reviewer model could not
+    run you will see <code class="inl">NOTE : Advisory critique did not run</code> — because silence
+    and a clean review would otherwise look identical.</li>
+  <li>A numbered preview of the whole file, the command name, the exact target path, and — if it would
+    replace something — an overwrite warning and a diff.</li>
+  <li>The gate: <code class="inl">Save and register this feature? (y/N)</code></li>
+</ol>
+<p><strong>Nothing is written before that prompt.</strong> And the pipeline never executes generated
+code — not during validation, not after saving. If you do save, the printed
+<code class="inl">Try :</code> line is a suggestion for <em>you</em> to type.</p>
+
+<h3>Run it</h3>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/buildfeature an Action command that lists the five largest files in the session working directory with their sizes in MB</code></pre>
+</div>
+<p>When it asks for a function name:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>Get-LargestFile</code></pre>
+</div>
+
+<h3>Now read the code before you answer the prompt</h3>
+<p>Work the list. Write down at least one specific defect — file and line — before you touch the
+keyboard again.</p>
+
+<div class="tablewrap">
+<table>
+  <thead><tr><th>#</th><th>Check</th><th>What you are actually looking for</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>1</td><td><strong>Does it resolve real commands and parameters?</strong></td>
+      <td>The validator already checked that every command and parameter <em>exists</em>. It does not
+        check that a <em>combination</em> is legal — <code class="inl">Split-Path -LiteralPath</code>
+        with <code class="inl">-Leaf</code> is a different parameter set and dies at run time. Read the
+        calls, not just the names.</td>
+    </tr>
+    <tr>
+      <td>2</td><td><strong>Does it handle the empty and the missing case?</strong></td>
+      <td>An empty directory. A path that does not exist. Fewer than five files. Does it print nothing,
+        throw a raw exception, or say something a human can act on?</td>
+    </tr>
+    <tr>
+      <td>3</td><td><strong>Is the description honest about what it does?</strong></td>
+      <td>The description is what shows up in <code class="inl">/help</code>, and it is what the next
+        person will trust <em>instead of</em> reading the code. If it sorts by name and the description
+        says &ldquo;largest&rdquo;, that is a lie which will outlive the bug.</td>
+    </tr>
+    <tr>
+      <td>4</td><td><strong>Does it do anything you did not ask for?</strong></td>
+      <td>Writes, deletes, moves, network calls, anything reaching outside the working directory. You
+        asked for a read. Did you get a read?</td>
+    </tr>
+    <tr>
+      <td>5</td><td><strong>Would you sign your name to it?</strong></td>
+      <td>If this shipped under your name and paged someone at 2am, is this the code you would want to
+        be woken up about? That is the whole gate, in one question.</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<p>If you genuinely find nothing wrong, that is a finding too — say what you checked and why you are
+satisfied. &ldquo;It looked fine&rdquo; is not a review.</p>
+
+<h3>Answer the gate</h3>
+<ul>
+  <li><strong><code class="inl">N</code></strong> — <code class="inl">Aborted. Nothing was written.</code>
+    Most of your <code class="inl">/buildfeature</code> runs should end here, and that is the tool
+    working correctly rather than failing.</li>
+  <li><strong><code class="inl">y</code></strong> — the file is written into the module's
+    <code class="inl">Public\</code> folder and the run is appended to
+    <code class="inl">Logs\buildfeature-audit.jsonl</code>. Then <code class="inl">/reload</code> to
+    activate it, and type the suggested invocation yourself.</li>
+</ul>
+<p>Either way, <strong>every run is audit-logged</strong> — saved, aborted, or failed validation.</p>
+
+<h3>Two more things worth knowing</h3>
+<p><code class="inl">/buildfeature</code> needs an HTTP provider. The <code class="inl">stark</code>
+default qualifies. And <code class="inl">--example &lt;cmd&gt;</code> injects an existing command's
+source as a reference, which is the cheapest way to get house style out of the model:</p>
+<div class="block">
+  <span class="block-label">chat</span>
+  <pre class="chat"><code>/buildfeature --example doctor an Action command that prints the five largest files in the session working directory</code></pre>
+</div>
+
+<p class="aside">The famous line from the film is the computer refusing the human. In a tool built this
+way it runs the other direction: the model proposes, and you are the one who gets to say no. That is
+not a safety feature bolted on the side. It is the shape of the whole pipeline.</p>
+
+<div class="check">
+  <span class="tag">Done when</span>
+  <p>You can name a specific defect in generated code and say what you would do about it. That is the
+  skill. The generator is the commodity.</p>
+</div>
+
+
+<!-- ====================================================================== -->
+<h2 id="stretch"><span class="num">5</span>Stretch goals</h2>
+<p class="budget">For fast finishers. Pick whatever is closest to the work you actually do.</p>
+
+<ul>
+  <li><strong>Version-control something with no <code class="inl">git.exe</code> installed.</strong>
+    <code class="inl">/git init</code>, then <code class="inl">/git status</code>,
+    <code class="inl">/git add .</code>, then a bare <code class="inl">/git commit</code> with no
+    <code class="inl">-m</code> — it drafts a commit message from the staged diff for you to accept,
+    edit, or cancel. The whole engine is PowerShell reading and writing <code class="inl">.git</code>
+    objects directly.</li>
+  <li><strong>Write a second Skill that uses a git context.</strong> Stage a change, then build a skill
+    with <code class="inl">context: git-diff-staged</code> that writes a reviewer's brief rather than a
+    commit message. Compare it to the built-in <code class="inl">/commit-msg</code>.</li>
+  <li><strong>Let the model draft a code change and gate it.</strong>
+    <code class="inl">/apply &lt;instruction&gt;</code> — reference files with
+    <code class="inl">@path</code>. You get an advisory critique, a syntax gate that aborts the whole
+    apply on a parse error, and a per-file diff. On your confirm it auto-checkpoints first and prints
+    the undo id. <code class="inl">/checkpoint list</code> and
+    <code class="inl">/checkpoint restore &lt;id&gt;</code> are your undo net. Generated code is never
+    executed — <code class="inl">/apply</code> only writes files.</li>
+  <li><strong>Plan a piece of work without doing any of it.</strong>
+    <code class="inl">/task new &lt;name&gt;</code>, then <code class="inl">/task plan</code> — the model
+    decomposes the goal into an ordered step list you approve, regenerate, or cancel. It generates the
+    plan; it executes nothing. <code class="inl">Ctrl+T</code> opens the task panel.</li>
+  <li><strong>Have the model propose what to remember.</strong> <code class="inl">/memory distill</code>
+    reads the recent conversation and proposes facts worth keeping — one at a time, each gated by your
+    <code class="inl">y</code>, with no &ldquo;accept all&rdquo; on purpose. A distilled fact can never
+    overwrite one you wrote yourself.</li>
+  <li><strong>Keep the transcript.</strong> <code class="inl">/export</code> writes a Markdown
+    transcript of the session (<code class="inl">/export clip</code> copies it instead).</li>
+  <li><strong>Make it comfortable.</strong> <code class="inl">/theme nord</code> (also
+    <code class="inl">default</code>, <code class="inl">mono</code>,
+    <code class="inl">high-contrast</code>, <code class="inl">solarized-dark</code>, plus your own JSON
+    themes in <code class="inl">%APPDATA%\PowerGenAI\Themes\</code>), and
+    <code class="inl">/vimode on</code> if you think in modal edits.</li>
+  <li><strong>Watch the window fill and then reclaim it.</strong> <code class="inl">/context</code> for
+    the meter, then <code class="inl">/compact</code> to summarize older turns into a recap while
+    keeping the recent ones. You will be offered distillation first, so facts are not summarized
+    away.</li>
+</ul>
+
+
+<!-- ====================================================================== -->
+<section id="cheat">
+<h2><span class="num">&#8801;</span>Cheat sheet</h2>
+<p class="lede">Everything you need for the rest of the hour, on one page. Print this sheet on its own.</p>
+
+<div class="sheet">
+
+  <div class="card">
+    <h4>Input prefixes</h4>
+    <dl>
+      <dt>text</dt><dd>Chat with the model</dd>
+      <dt>/command</dt><dd>Run a slash command</dd>
+      <dt>?</dt><dd>Same as /help</dd>
+      <dt>!command</dt><dd>Run native PowerShell locally</dd>
+      <dt># note</dt><dd>Remember the rest of the line as session context</dd>
+      <dt>@ &nbsp; /</dt><dd>Open the file-path / command dropdown</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>Keys</h4>
+    <dl>
+      <dt>Tab</dt><dd>Complete /commands and dropdown entries</dd>
+      <dt>Up / Down</dt><dd>Input history (persists across sessions)</dd>
+      <dt>Ctrl+R</dt><dd>Reverse-search input history</dd>
+      <dt>Esc</dt><dd>Stop a streaming reply; dismiss a dropdown; clear a selection</dd>
+      <dt>Ctrl+C</dt><dd>Copy the selection, or clear the input line</dd>
+      <dt>Wheel / PgUp / PgDn</dt><dd>Scroll the 5000-line scrollback</dd>
+      <dt>Ctrl+Home / Ctrl+End</dt><dd>Jump to top / bottom</dd>
+      <dt>Ctrl+S &nbsp; Ctrl+T</dt><dd>Session sidebar / task panel</dd>
+      <dt>Drag</dt><dd>Select text (Shift+drag for native selection)</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>Session &amp; UI</h4>
+    <dl>
+      <dt>/help &nbsp; ?</dt><dd>Command list, grouped</dd>
+      <dt>/doctor</dt><dd>Offline health check</dd>
+      <dt>/welcome</dt><dd>Capability overview</dd>
+      <dt>/session list|show|new|switch|rename|rm|pin</dt><dd>Sessions and workspaces</dd>
+      <dt>/clear &nbsp; /copy</dt><dd>Wipe history / copy last reply</dd>
+      <dt>/export [path|clip]</dt><dd>Markdown transcript</dd>
+      <dt>/theme [name]</dt><dd>Switch colors</dd>
+      <dt>/stream &nbsp; /tokens</dt><dd>Toggle streaming / token display</dd>
+      <dt>/usage &nbsp; /cost</dt><dd>Session token ledger</dd>
+      <dt>/vimode [on|off]</dt><dd>Vim keybindings</dd>
+      <dt>/exit &nbsp; /quit</dt><dd>End the session</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>Models &amp; providers</h4>
+    <dl>
+      <dt>/models</dt><dd>List models on the active provider</dd>
+      <dt>/model &lt;id&gt;</dt><dd>Switch model</dd>
+      <dt>/provider [name]</dt><dd>stark | ollama | openwebui | claude</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>Context &amp; memory</h4>
+    <dl>
+      <dt>/role [name|none]</dt><dd>Persona (ops-analyst, ps-engineer)</dd>
+      <dt>/context [text]</dt><dd>Session note, or the window meter</dd>
+      <dt>/attach [path|clear]</dt><dd>Stage a file (&le;200KB) for the next message</dd>
+      <dt>/remember [--global|--workspace] [--type user|project|feedback|reference] &lt;fact&gt;</dt><dd>Record a durable fact</dd>
+      <dt>/memory list|show|rm|search|promote|demote|history|undo|distill</dt><dd>Curate facts</dd>
+      <dt>/recall [name|clear]</dt><dd>Force a fact into the next message</dd>
+      <dt>/init</dt><dd>Scaffold POWERGENAI.md here</dd>
+      <dt>/compact [focus]</dt><dd>Summarize older turns</dd>
+      <dt>/rewind [n] &nbsp; /retry</dt><dd>Undo n exchanges / regenerate</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>Extending</h4>
+    <dl>
+      <dt>/skills [name]</dt><dd>List skills, or print one's instructions</dd>
+      <dt>/code-review &nbsp; /commit-msg &nbsp; /readme</dt><dd>Built-in skills</dd>
+      <dt>/oneshot-script &lt;description&gt;</dt><dd>Write a complete PowerShell 7 script</dd>
+      <dt>/buildfeature &lt;description&gt;</dt><dd>Generate a command (human-gated)</dd>
+      <dt>/reload</dt><dd>Pick up new skills, features, and memory edits</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>Read-only triage</h4>
+    <dl>
+      <dt>/vet-command &lt;cmd&gt;</dt><dd>Explain and risk-assess without running it</dd>
+      <dt>/triage-processes | -services | -connections | -persistence | -tasks | -events</dt><dd>Collect + analyze a host surface</dd>
+      <dt>/sysinfo</dt><dd>System overview</dd>
+      <dt>/explain-error [text]</dt><dd>Explain the last error</dd>
+      <dt>/summarize-log &lt;path&gt;</dt><dd>Summarize a log file</dd>
+      <dt>/man &lt;cmd&gt; &nbsp; /run &lt;cmd&gt;</dt><dd>Built-in help / run PowerShell you typed</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>Git, checkpoints, code</h4>
+    <dl>
+      <dt>/git init|status|log|diff|add|commit|branch|checkout</dt><dd>No git.exe required</dd>
+      <dt>/checkpoint save|list|restore &lt;id&gt;|rm</dt><dd>Conversation + workspace snapshots</dd>
+      <dt>/apply &lt;instruction&gt;</dt><dd>Drafted change, diff, your confirm, then write</dd>
+      <dt>/task list|new|plan|run|show|step|edit</dt><dd>Durable orchestrator</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>Environment variables</h4>
+    <dl>
+      <dt>GENAI_API_KEY</dt><dd>Your gateway key for the stark provider</dd>
+      <dt>POWERGENAI_PROFILE</dt><dd>il5 (default) or open</dd>
+      <dt>GENAI_FAST_MODEL</dt><dd>Model for critique / compact / distill calls</dd>
+      <dt>POWERGENAI_PROVIDER</dt><dd>Startup provider</dd>
+      <dt>POWERGENAI_THEME</dt><dd>Startup theme</dd>
+      <dt>POWERGENAI_NOSIXEL</dt><dd>Disable the mascot (garbage at launch)</dd>
+      <dt>POWERGENAI_FORCE_TUI</dt><dd>Force the full alt-screen UI</dd>
+      <dt>POWERGENAI_NOCOLOR</dt><dd>Plain text (also disables the UI)</dd>
+      <dt>POWERGENAI_NO_PICKER</dt><dd>Skip the launch session picker</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>Where things live (Windows)</h4>
+    <dl>
+      <dt>$HOME\Documents\PowerShell\Modules\PowerGenAI\</dt><dd>The module — six items, folder name exact</dd>
+      <dt>%APPDATA%\PowerGenAI\Skills\&lt;folder&gt;\SKILL.md</dt><dd>Your skills</dd>
+      <dt>%APPDATA%\PowerGenAI\Roles\&lt;name&gt;.md</dt><dd>Your roles (Themes\*.json for themes)</dd>
+      <dt>%APPDATA%\PowerGenAI\Memory\</dt><dd>Remembered facts (a git repo)</dd>
+      <dt>%APPDATA%\PowerGenAI\Sessions\</dt><dd>Sessions and workspaces</dd>
+      <dt>%APPDATA%\PowerGenAI\POWERGENAI.md</dt><dd>Global standing instructions</dd>
+      <dt>.\POWERGENAI.md</dt><dd>Per-directory standing instructions</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>SKILL.md skeleton</h4>
+    <dl>
+      <dt>--- <br>name: my-skill <br>description: One honest line <br>context: none <br>---</dt>
+      <dd>Then the instruction body. Body must not be empty. <code class="inl">context</code> is one of
+        git-diff-staged, git-diff, git-status, repo-tree, none. A name that collides with an existing
+        command is skipped silently. <code class="inl">/reload</code> to load.</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h4>Four rules no profile relaxes</h4>
+    <dl>
+      <dt>1</dt><dd>Every write is behind a human confirm</dd>
+      <dt>2</dt><dd>Model output is never piped into /run or !</dd>
+      <dt>3</dt><dd>Generated code is statically validated, never executed by the pipeline</dd>
+      <dt>4</dt><dd>A distilled memory never overwrites a fact you wrote</dd>
+    </dl>
+  </div>
+
+</div>
+
+<p class="print-credit"><strong>PowerGenAI — Student Playbook &amp; Setup Guide.</strong> Companion to
+<em>AI Tool Development Fundamentals</em>. Every command verified against the PowerGenAI source.
+Drafted with AI assistance, then read and corrected by a human before it reached you — which is
+Lab 4's argument, applied to itself.</p>
+</section>
+
+<footer>
+  <p><strong>PowerGenAI — Student Playbook &amp; Setup Guide.</strong> Companion to <em>AI Tool
+  Development Fundamentals</em>. Every command here was checked against the PowerGenAI source; where
+  the tool prints an exact string, it is quoted exactly.</p>
+  <p>This playbook was drafted with AI assistance and then read, corrected, and signed off by a human
+  before it reached you — which is Lab 4's argument, applied to itself. Turtles, but each one
+  inspected.</p>
+</footer>
+
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var root = document.documentElement;
+
+  /* ---- theme toggle (persisted best-effort; harmless if storage is blocked) ---- */
+  try {
+    var saved = window.localStorage.getItem("pgai-playbook-theme");
+    if (saved === "light" || saved === "dark") { root.setAttribute("data-theme", saved); }
+  } catch (e) { /* file:// with storage disabled — keep the default */ }
+
+  var themeBtn = document.getElementById("themeBtn");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+      root.setAttribute("data-theme", next);
+      try { window.localStorage.setItem("pgai-playbook-theme", next); } catch (e) {}
+    });
+  }
+
+  var printBtn = document.getElementById("printBtn");
+  if (printBtn) { printBtn.addEventListener("click", function () { window.print(); }); }
+
+  /* ---- copy buttons on runnable blocks only ---- */
+  function legacyCopy(text) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-2000px";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function flash(btn, ok) {
+    btn.textContent = ok ? "copied" : "select + copy";
+    btn.className = "copy no-print done";
+    window.setTimeout(function () {
+      btn.textContent = "copy";
+      btn.className = "copy no-print";
+    }, 1400);
+  }
+
+  var blocks = document.querySelectorAll("pre.code, pre.chat, pre.file");
+  Array.prototype.forEach.call(blocks, function (pre) {
+    var holder = pre.parentNode;
+    if (!holder || holder.className.indexOf("block") === -1) { return; }
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "copy no-print";
+    btn.textContent = "copy";
+    btn.addEventListener("click", function () {
+      var text = pre.textContent.replace(/\s+$/, "");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          function () { flash(btn, true); },
+          function () { flash(btn, legacyCopy(text)); }
+        );
+      } else {
+        flash(btn, legacyCopy(text));
+      }
+    });
+    holder.appendChild(btn);
+  });
+})();
+</script>
+
+</body>
+</html>
