@@ -1,4 +1,12 @@
-function Get-GenAISkillPrompt {
+# global: on purpose. Import-GenAISkill registers each skill's action with .GetNewClosure(), which
+# it needs to capture the per-skill variable - but GetNewClosure rebinds the scriptblock to a NEW
+# dynamic module, and a module's PRIVATE functions are not visible from there. Every skill therefore
+# failed at invoke time with "The term 'Get-GenAISkillPrompt' is not recognized", producing an
+# ErrorRecord instead of a prompt, and the TUI's Prompt branch silently does nothing when no string
+# comes back - so /code-review, /commit-msg, /readme and /oneshot-script all registered fine and then
+# did nothing at all. Global registration makes the name resolvable from the closure; the function
+# still EXECUTES in module scope, so its own calls to private helpers keep working.
+function global:Get-GenAISkillPrompt {
     <#
     .SYNOPSIS
         Composes the prompt string for a skill invocation (instructions + context + user input).
