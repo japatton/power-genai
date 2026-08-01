@@ -36,7 +36,7 @@ function New-GenAIGitBranch {
     param([Parameter(Mandatory)][string]$RepoPath, [Parameter(Mandatory)][string]$Name, [string]$StartId)
     if (-not $StartId) { $StartId = (Get-GenAIGitHead -RepoPath $RepoPath).Id }
     if (-not $StartId) { throw "Cannot create branch '$Name': no commit to point at." }
-    $file = Join-Path $RepoPath ".git\refs\heads\$($Name -replace '/', '\')"
+    $file = Join-Path $RepoPath (Join-Path '.git' (Join-Path 'refs' (Join-Path 'heads' (ConvertTo-GenAINativePath $Name))))
     if (Test-Path -LiteralPath $file) { throw "Branch '$Name' already exists." }
     Set-GenAIGitRef -RepoPath $RepoPath -Name "refs/heads/$Name" -Id $StartId
 }
@@ -47,7 +47,7 @@ function Remove-GenAIGitBranch {
     param([Parameter(Mandatory)][string]$RepoPath, [Parameter(Mandatory)][string]$Name)
     $head = Get-GenAIGitHead -RepoPath $RepoPath
     if ($head.Symbolic -and $head.Ref -eq "refs/heads/$Name") { throw "Cannot delete the current branch '$Name'." }
-    $file = Join-Path $RepoPath ".git\refs\heads\$($Name -replace '/', '\')"
+    $file = Join-Path $RepoPath (Join-Path '.git' (Join-Path 'refs' (Join-Path 'heads' (ConvertTo-GenAINativePath $Name))))
     if (-not (Test-Path -LiteralPath $file)) { throw "Branch '$Name' not found." }
     Remove-Item -LiteralPath $file -Force
 }

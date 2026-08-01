@@ -54,7 +54,7 @@ function Invoke-GenAIApply {
         }
 
         foreach ($c in $changes) {
-            $abs = Join-Path $work ($c.Path -replace '/', '\')
+            $abs = Join-Path $work (ConvertTo-GenAINativePath $c.Path)
             $oldLines = if (Test-Path -LiteralPath $abs) { ([System.IO.File]::ReadAllText($abs) -replace "`r`n", "`n") -split "`n" } else { @() }
             $newLines = if ([string]::IsNullOrEmpty([string]$c.Content)) { @() } else { ([string]$c.Content -replace "`r`n", "`n") -split "`n" }
             Write-GenAIOutput -Text "`n--- $($c.Path)" -Color 'Cyan'
@@ -72,7 +72,7 @@ function Invoke-GenAIApply {
 
         $cp = New-GenAICheckpoint -SessionName ([string]$script:genAIActiveSession.Name) -WorkingDir $work -Label "before /apply: $instruction" -Messages @($script:genAIChatHistory)
         $existedBefore = @{}
-        foreach ($c in @($changes)) { $existedBefore[[string]$c.Path] = (Test-Path -LiteralPath (Join-Path $work ([string]$c.Path -replace '/', '\'))) }
+        foreach ($c in @($changes)) { $existedBefore[[string]$c.Path] = (Test-Path -LiteralPath (Join-Path $work (ConvertTo-GenAINativePath [string]$c.Path))) }
         $written = Write-GenAIApplyChangeSet -WorkingDir $work -Changes $changes
         foreach ($p in @($written)) {
             $chg = @($changes | Where-Object { [string]$_.Path -eq [string]$p })[0]

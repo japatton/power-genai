@@ -12,7 +12,7 @@ function Get-GenAIApplyContext {
     foreach ($m in [regex]::Matches($Instruction, '@([^\s]+)')) {
         $rel = ($m.Groups[1].Value -replace '\\', '/').Trim()
         if (-not $seen.Add($rel)) { continue }
-        $abs = Join-Path $WorkingDir ($rel -replace '/', '\')
+        $abs = Join-Path $WorkingDir (ConvertTo-GenAINativePath $rel)
         if (Test-Path -LiteralPath $abs -PathType Leaf) {
             $bytes = [System.IO.File]::ReadAllBytes($abs)
             if ($bytes.Length -le $MaxFileBytes) {

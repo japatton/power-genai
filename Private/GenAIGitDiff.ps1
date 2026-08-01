@@ -67,7 +67,7 @@ function Get-GenAIGitDiff {
     foreach ($e in (Read-GenAIGitIndex -RepoPath $RepoPath)) {
         if ($e.Path -eq $rel) { $oldBytes = (Get-GenAIGitObject -RepoPath $RepoPath -Id $e.Id).Content; break }
     }
-    $abs = Join-Path $RepoPath ($rel -replace '/', '\')
+    $abs = Join-Path $RepoPath (ConvertTo-GenAINativePath $rel)
     $newBytes = if (Test-Path -LiteralPath $abs) { [System.IO.File]::ReadAllBytes($abs) } else { [byte[]]@() }
     if (($oldBytes -and ([Array]::IndexOf($oldBytes, [byte]0) -ge 0)) -or `
         ($newBytes -and ([Array]::IndexOf($newBytes, [byte]0) -ge 0))) {
