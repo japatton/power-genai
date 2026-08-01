@@ -18,6 +18,17 @@ Go or TypeScript and the lessons must survive that. PowerShell specifics are alw
 never assumed. The class is deliberately funny, and every joke carries the point it jokes about. If
 a bit ever costs you a teaching beat, the bit was wrong.
 
+**Two things about the pitch change how you deliver it.** First, the room is **mixed-technical** —
+some of them write code every day and some of them approve budgets, and every lesson is built to
+work for both. So every lesson opens on something concrete *before* it names its principle, and you
+should open the same way. **Never begin a segment by defining a term.** The definition lands in
+thirty seconds once the room has felt the problem; led with, it lands on nobody. The five openings
+are `Point it at a log`, `Same command, two backends`, `It has never heard of DEPOT-SQL-02`, `It says
+restart the service`, and `Five out of five, or three?` — concrete every time.
+
+Second, one command runs through all five segments as a single worked example: **`/summarize-log`**.
+It is on screen in every lesson and it is your spoken spine. See §5.
+
 The follow-on hour is hands-on and has its own student playbook. That hour is not your problem
 today, but see §11 for the one thing you must not conflate when answering questions about it.
 
@@ -96,6 +107,13 @@ Do these once, properly. They are the ones that bite you five minutes before cla
    trigger words and watching for the `Recalled:` line.
 7. **Prove the Ollama fallback.** Switch to it, list models, run one prompt, switch back. If it
    doesn't work tonight it will not work tomorrow, and it is your recovery path for the whole hour.
+8. **Optional — stage a log file for the running example.** Segment 2's mid-segment prompt reads
+   better as a live `/summarize-log` than as a generic question (§6.2), because then the demo *is*
+   the slide. If you want that, drop any real log into the container's home directory tonight and
+   write the path down. `/summarize-log` needs a file that exists — pointed at nothing it returns a
+   usage message, which is a poor thing to put on a projector. Anything with errors in it works; the
+   point is one command hitting two backends, not the log's contents. Skip this and the thread is
+   still fully deliverable verbally, which is how it is written.
 
 ### Twenty minutes before (T-20)
 
@@ -216,6 +234,18 @@ the output rather than trusting that.
 Note that same fact contains a number no model could invent, which is what makes the segment-3
 before/after honest rather than merely suggestive.
 
+**Optional fourth fact, and it makes segment 3 line up exactly with the slide.** The lesson's example
+is a scanner baseline the model was never told; seed one and your live recall mirrors the deck
+instead of merely rhyming with it:
+
+```
+/remember DEPOT-SQL-02 vulnerability scanner produces about 60 failed binds per hour, which is normal
+```
+
+Read the derived name out of the printed output rather than guessing it, then the question you ask on
+stage can be the one from the slide — *is DEPOT-SQL-02 in trouble again* — and the `Recalled:` line
+names the fact that stopped the model getting it wrong.
+
 Then verify recall actually fires — type a message containing one of the trigger words and confirm
 the dim `Recalled: <name>` line appears above the reply.
 
@@ -298,11 +328,37 @@ implementation plan first.
 | 1 | 0:00 – 12:00 | `01-the-dawn-of-tools.md` | 12 min | A chatbot returns prose to a person; a **tool** returns structured output another program consumes | Bone-to-spaceship match cut. **Plant** the 4th wall, don't pay it off |
 | 2 | 12:00 – 22:00 | `02-the-monolith-has-one-door.md` | 10 min | **One provider choke point.** Every AI call routes through it | The monolith doesn't care who touches it |
 | 3 | 22:00 – 35:00 | `03-my-mind-is-going.md` | 13 min | **Context is the product.** The craft segment — give it the room | HAL's deactivation as context loss |
-| 4 | 35:00 – 46:00 | `04-im-afraid-i-cant-do-that.md` | 11 min | **Structured output + the trust boundary, folded** | The line, inverted — *you* say it to the model |
-| 5 | 46:00 – 60:00 | `05-circle-of-life.md` | 14 min | **Evals, then the recursion** | Full 4th-wall payoff. Close on Monday |
+| 4 | 35:00 – 46:00 | `04-im-afraid-i-cant-do-that.md` | 11 min | **Structured output + the trust boundary, folded** | **The AE-35 unit** — confidently wrong. Then the line, inverted |
+| 5 | 46:00 – 60:00 | `05-circle-of-life.md` | 14 min | **Evals, then the recursion** | Full 4th-wall payoff. Daisy Bell, then close on Monday |
 
 Each lesson runs 6–8 steps. Rather than quoting step numbers that may shift, the scripts below anchor
 to the **fences** — the visuals are the slides, and you always know which one you're standing on.
+
+### The running example — `/summarize-log`, all five segments
+
+One real command carries the whole hour. `/summarize-log <path>` ships in the product
+(`Public/Get-GenAILogSummary.ps1`): it reads the last ~400 lines of a log file, redacts secrets, caps
+the body while keeping the recent tail, and hands the model an instruction ending *"Be concise and
+prioritize actionable findings."* It is registered as a **Prompt** — the honest label for something
+that streams a paragraph at a person.
+
+Every lesson opens on it. **Carrying this thread verbally is the single highest-value thing you can
+do with this guide**, because it is what makes an abstract hour concrete: the room meets one problem
+in minute one and watches it get solved five different ways.
+
+| Seg | What `/summarize-log` is doing on screen | The sentence underneath it |
+| --- | --- | --- |
+| 1 | Point it at a gateway log. A fluent paragraph comes back: auth failures against DEPOT-SQL-02 from 14:02 | The nightly report wants a failure count and a list of hosts. A paragraph has neither. A chatbot ends at a person; a tool hands back findings a script can act on |
+| 2 | The identical command against the DoD gateway, then against a laptop running Ollama | The command file did not change. Nothing above the door changes |
+| 3 | It reports 41 failed binds for `svc_backup` as a likely credential problem | The scanner hits that host hourly and produces about 60. **41 is a quiet afternoon.** It has never heard of DEPOT-SQL-02 — everything it knows, you put there |
+| 4 | The summary ends: *restart the auth service on DEPOT-SQL-02* | That is a production database host. Model quality was never the variable — the question is who decides |
+| 5 | You edit *"prioritize actionable findings"* to something you like better. It reads better | Is it better, or did you get a good roll? Same prompt: 5/5, then 3/5 |
+
+**One integrity rule.** `/summarize-log` is real; DEPOT-SQL-02 is not. The hostname, the 14:02
+timestamp and the 60-binds-an-hour baseline are the deck's worked scenario, chosen because every ops
+person in the room has one — they are not a log from this repository. Do not imply otherwise, and say
+so plainly if asked. See §13. The thread is **verbal by design**; §6.2 is the one place a live
+`/summarize-log` fits if you want it.
 
 ---
 
@@ -376,16 +432,36 @@ of saving the file.
 
 **Now switch to the lesson and teach the segment.** The beats:
 
+**The lesson opens on the running example, not on a definition — start there.** The first thing on
+screen is `/summarize-log C:\Logs\gateway.log` and the paragraph it returns: repeated authentication
+failures against DEPOT-SQL-02 starting at 14:02, worth checking the service account. Read it out,
+call it what it is — *a perfectly good paragraph* — and then say what is wrong with it:
+
+> "Now the nightly report wants a failure count and a list of affected hosts. A paragraph has
+> neither. That gap is the whole hour."
+
+Do not open by defining "chatbot" and "tool". Let the room feel the gap first; in a mixed-technical
+room the gap is obvious to everybody and the vocabulary is obvious to nobody. Say out loud that
+`/summarize-log` is a real command in this product and that you will be back at it in every segment —
+then actually go back to it, four more times (§5).
+
 The `compare` fence is the load-bearing one. A chatbot's output is *prose aimed at a person*; a
 tool's output is *structure aimed at another program*. That is the entire distinction, and everything
 downstream — validation, gates, evals — is only possible because the second thing is inspectable.
 PowerGenAI encodes the distinction in its type system: every command registers as either an
 **Action** (runs locally, returns to the program) or a **Prompt** (composes a message for the model).
-Forty-eight files in `Public/`, each self-registering its command with a declared type on the same
-line as its name — `/doctor` reports **55 registered slash commands** at runtime once the four
-built-in skills and the built-in `/clear` are counted in. That is not a naming convention; it is the
-chatbot/tool boundary made machine-readable, at the moment of registration, for every command in the
-product. (If you show `/doctor` on screen, 55 is the number the room will see. Use it.)
+Forty-eight files in `Public/`, all but one self-registering its command with a declared type on the
+same line as its name — fifty registrations in total, and `/doctor` reports **55 registered slash
+commands** at runtime once the four built-in skills and the built-in `/clear` are counted in. That is
+not a naming convention; it is the chatbot/tool boundary made machine-readable, at the moment of
+registration, for every command in the product. (If you show `/doctor` on screen, 55 is the number
+the room will see. Use it.)
+
+The `decision` fence is where that becomes a rule you can apply, and the running example is its
+worked case: **`/summarize-log` is registered as a `Prompt`** — the honest label for something whose
+finished answer is prose a person reads. The product did not dress it up as more than it is, and
+saying so is worth a beat: the gap you opened the segment with is a gap the code itself admits to.
+Segment 5 comes back to that same command's instruction string and asks a harder question about it.
 
 Then the `flow` fence — the anatomy of a tool — and the `reveal` — what structured output actually
 buys you. Point back at the cold open when you hit the reveal: the reason that generated code could
@@ -429,6 +505,13 @@ without embarrassment.
 
 **On screen:** `02-the-monolith-has-one-door.md`. Start on the lesson; the demo lands in the middle.
 
+**The lesson opens on the running example, and it is literally your demo.** Step one is
+`/summarize-log` against the DoD gateway at `api.genai.mil`; then `/provider ollama`; then the
+identical command against a laptop serving a model on `localhost:11434`. Different organisation,
+different wire format, different model — **the command file did not change.** Say that sentence
+before you say the words "choke point", and the term arrives as a name for something they have
+already seen rather than as jargon they have to hold.
+
 **The fundamental first.** Every AI call in the application goes through one resolved choke point.
 No endpoint constants exist anywhere else in the codebase — they live in exactly one file,
 `Private/Get-GenAIProviderRegistry.ps1`, and every request target is resolved from it. The `flow`
@@ -436,7 +519,7 @@ fence is that path; the `compare` fence is what the alternative looks like, whic
 room has already lived through: base URLs scattered across a dozen modules, three of which someone
 updated during the last migration.
 
-**What the choke point buys you — say all three, they are the whole segment:**
+**What the choke point buys you — the `reveal` fence has four, and they are the whole segment:**
 
 1. **Swappable backends.** Four providers today: `stark` (the `api.genai.mil` gateway, the default),
    `ollama`, `openwebui`, and `claude`. Swapping them is a runtime command, not a rebuild.
@@ -445,6 +528,13 @@ updated during the last migration.
 3. **One place to enforce policy.** Redaction, audit, refusal, retry — you write it once, at the
    door, and it cannot be bypassed by a caller who didn't read the docs, because there is no other
    way out of the building.
+4. **One default, one owner.** The default model name resolves from a single function, so no call
+   site needs to name a model — and one that names it anyway is a bug with a recognisable shape.
+   This is the fence's fourth card and it is the one that pays off the lesson's second step, *the
+   one that got left behind*: the hardcoded model that keeps working, quietly and correctly, against
+   last year's endpoint. Nothing crashes; nothing tells you. **A crash would have been a gift.** If
+   you have a spare thirty seconds anywhere in this segment, spend it there — it is the beat that
+   makes non-engineers in the room understand why this matters.
 
 **The demo, mid-segment.** Start with the bare listing — instant and offline:
 
@@ -474,6 +564,13 @@ separate concern, so you name a model the new backend actually serves. `/models`
 Ollama box has. Then ask it one short question — twenty words, not a paragraph — and let the room
 watch a different machine answer.
 
+**If you staged a log in pre-flight (§4, T-24h item 8), make that question `/summarize-log <path>`
+instead.** Then the demo stops illustrating the slide and simply *is* it: the same command they met
+in segment one, the second backend, no other change. Say "same command" as you press Enter. If you
+did not stage a log, ask a plain question and say the sentence instead — `/summarize-log` pointed at
+a file that does not exist returns a usage message, and a usage message on the projector is a worse
+outcome than a spoken line.
+
 Then come home:
 
 ```
@@ -484,8 +581,11 @@ Then come home:
 the class on `llama3.1:8b` will cost you time you'd rather spend on segment 3.
 
 **The 2001 hook.** The monolith doesn't care who touches it — ape, astronaut, or your unit tests.
-Deliver it over the `flow` fence, immediately before the `/provider` switch, so the switch is the
-punchline's evidence.
+Note that the line is printed in the lesson's **opening step**, right under the two-backends hook, so
+it is on screen early whether you say it early or not. Best practice is to let it sit there unread
+and deliver it aloud over the `flow` fence, immediately before the `/provider` switch, so the switch
+is the punchline's evidence. If the room reads ahead and you lose the timing, say it at the top and
+let the switch land on "same slab, one surface" instead.
 
 **The `decision` fence — "where does this call go?"** — is a good place to take the room's first
 question. Budget a minute for it. If nobody asks, name the answer yourself: it goes to one file, and
@@ -520,20 +620,39 @@ That's what one door means, and it's why the swap is a command instead of a proj
 **On screen:** `03-my-mind-is-going.md`. This is the craft segment and it has the most room — 13
 minutes. It is also the segment attendees will still be thinking about on Monday. Protect it.
 
-**Lead with the thesis, hard:** prompt engineering is the small part. What separates a toy from a
-tool is everything *around* the prompt — and the `reveal` fence lists the sources: memory, roles,
-per-directory standing instructions, attachments, and relevance selection.
+**Open on the failure, not the thesis.** The lesson's first step is `/summarize-log` again — the same
+command, the third time they have seen it — and this time the answer is confidently wrong:
+forty-one failed binds for `svc_backup` on DEPOT-SQL-02, reported as a likely credential problem,
+recommend investigating. Say "same command" as it comes up. Then the turn:
 
-Give each source one sentence, no more:
+> "The vulnerability scanner hits that host every hour and produces about sixty failed binds each
+> time. Forty-one is a quiet afternoon. Nobody told the model that."
 
-- **Roles** (`/role`) — a markdown file whose body becomes a standing system prompt. Two ship:
+Say those sentences before you say the word "context". A mixed room follows a wrong number
+instantly and follows "context engineering" not at all — and the number is doing the teaching, so
+give it the beat. *Confident, specific, and wrong* is also the exact setup segment 4 pays off, so
+land the phrase.
+
+**Then the thesis, hard:** prompt engineering is the small part. What separates a toy from a tool is
+everything *around* the prompt — and the `compare` fence draws that line precisely: wording the
+instruction versus deciding what the model can see. The second one is what most "the model is
+useless at our stuff" problems actually are.
+
+The `reveal` fence then names the five sources that compose the standing prompt, in the fixed order
+they are assembled — the persona last, so its instructions are the most recent thing the model reads.
+Give each one sentence, no more:
+
+- **Standing instructions** (`POWERGENAI.md`) — global plus one per working directory. Facts about
+  *this* host or project that belong in every turn. **The scanner window goes here** — point at that
+  card and say so, because it closes the loop you opened ninety seconds ago.
+- **A role** (`/role`) — a markdown persona whose body becomes part of the system prompt. Two ship:
   `ops-analyst` and `ps-engineer`.
-- **`POWERGENAI.md`** — standing instructions, global plus one per directory. Facts about *this*
-  project that the model should always know.
-- **Memory** (`/remember`) — one fact per file, human-readable markdown, on your disk. Editable with
-  a text editor, versioned in a git repository the tool maintains itself.
-- **Attachments** (`/attach`) — one-shot file context, up to 200KB, staged deliberately.
-- **Relevance selection** — the part almost nobody builds, and the reason to spend the segment here.
+- **The memory index** — every remembered fact's name and summary, capped at 8000 characters, so the
+  model always knows what *exists* before it knows any detail.
+- **The facts for this turn** — the full bodies of up to three facts scored relevant to what you just
+  typed, capped at 6000 characters. This is the card relevance selection lives behind.
+- **One-shot attachments** (`/attach`) — a file staged with `/attach` rides along with the next
+  message and then stops. Context, not memory. Up to 200KB.
 
 **Relevance selection is the segment.** An index of *what you've told it* rides into every prompt on
 every turn, capped at 8000 characters. But the full bodies of only the facts **relevant to what you
@@ -550,6 +669,15 @@ Two details that make it credible rather than magical:
 - Only the message you **type** is scored. A file you staged with `/attach` is sent to the model but
   never scored — because a 200KB attachment would otherwise drown out your own twelve words and make
   recall least precise exactly when the prompt is largest.
+
+**The `sim` fence is the running example, fixed.** Everything so far in this segment has been the
+failure; this is the one visual that shows the repair, and it steps the same scenario end to end —
+you ask whether DEPOT-SQL-02 is in trouble again, the scanner-window fact scores on its trigger
+words while another falls under the threshold and is dropped, the standing prompt assembles in order,
+and the model answers *already knowing that sixty failed binds an hour is the baseline here*. Step
+it rather than talking over it. Its closing line — **nothing reached the model invisibly** — is
+exactly what `/context` and the `Recalled:` line are about to prove live, so read it aloud and then
+go to the terminal.
 
 **The demo.** Three commands, and the middle one is the payoff.
 
@@ -581,6 +709,12 @@ Recalled: class-lab-gateway-listens-on-port
 Say: *"It didn't know that. It knows it now because I told it once, three days ago, and a scorer
 decided this sentence was the moment to bring it back."*
 
+If you seeded the optional scanner fact (§4.3), use *that* one here instead and ask the slide's own
+question — **"is DEPOT-SQL-02 in trouble again"**. The answer comes back with the baseline in it, the
+`Recalled:` line names the fact that put it there, and the segment closes the loop it opened: the
+model was wrong at minute 22 for exactly one reason, and you just fixed it with a sentence you typed
+once.
+
 Then close the loop with the meter:
 
 ```
@@ -595,6 +729,16 @@ is what makes it engineering rather than a feature list.
 
 One honest caveat if it comes up: `/context`'s standing figure reflects the **most recent turn's**
 recall, so it reads 0 before your first message of a session. Don't be surprised by it on stage.
+
+**The step most presenters skip, and shouldn't — `What you forgot was in the window`.** HAL reads
+Dave and Frank's lips through the pod window: they thought they had stepped outside his context and
+they were still inside it. One line, and then the part that is actually a governance argument —
+HAL's malfunction was not madness. He was built to report accurately and separately instructed to
+conceal the mission's true purpose, with nobody in the loop to reconcile the two. **Contradictory
+standing instructions, in a file nobody re-reads, is a bug you can ship.** That sentence is the best
+reason in the deck to keep `POWERGENAI.md` short and to re-read it, and it is the beat non-engineers
+remember, because they have all seen a policy document argue with itself. Twenty seconds. If you are
+cutting segment 3 for time, cut somewhere else.
 
 **The 2001 hook — handle with care.** HAL's deactivation as context loss. "My mind is going. I can
 feel it." **Play it straight.** It is a death scene, and pushed for laughs in a room that hasn't
@@ -626,10 +770,48 @@ in files you own, not in someone's service — so let me just show you the files
 **On screen:** `04-im-afraid-i-cant-do-that.md`. This segment carries the deck's best visual and
 needs the least terminal time. It is also the segment you compress when you're behind (§8).
 
-**The fold — say it once, cleanly.** Structured output and the trust boundary are the same idea
-arriving twice. You demand structure *so that you can inspect it*; you build the gate *so that you
-can stop it*. Structure without a gate is a nicely formatted mistake. A gate without structure has
-nothing to inspect.
+**Open on the recommendation.** The lesson's first step is `/summarize-log` a fourth time, and this
+time the summary ends in an instruction: *the auth service on DEPOT-SQL-02 is failing, restart it.*
+Calm. Specific. Plausible. And DEPOT-SQL-02 is a production database host.
+
+Then ask the room the only question this segment cares about — **who decides** — and leave a beat
+before you answer it. Note what the question is *not*: it is not whether the model was good enough.
+Getting that separation in early is what stops the whole segment being derailed by "but the models
+are getting better."
+
+**The AE-35 unit — this is the segment's centrepiece, and it has its own step.** HAL reports that the
+AE-35 antenna unit will fail within seventy-two hours. A specific part, a specific window, delivered
+in the same even voice he uses for the time of day. Dave and Frank go outside, pull the unit, and
+test it. It is fine. Nothing is wrong with it.
+
+That is the entire validate-before-you-act argument, and it beats any diagram in the deck for three
+reasons worth naming out loud:
+
+- The report was **high quality** — confident, precise, well-formatted, and wrong.
+- It was **indistinguishable in tone** from every report that was right. Tone was never a signal, so
+  no amount of reading carefully would have caught it.
+- Acting on it **cost them a spacewalk**, and the second one cost Frank. The failure was not the
+  wrong report; it was the absence of anything between the report and the airlock.
+
+Deliver it flat, in about twenty seconds, and land on one sentence: ***"Model quality was never the
+variable."*** Then carry it straight into the `decision` fence, which says the same thing in
+engineering terms — the question is not "is the model good enough", it is "does acting on this change
+something outside the conversation". The lesson prints that callback on screen for you, right under
+the fence: *the AE-35 report was high quality.* Read it.
+
+Two notes on delivery. This is the room's easiest 2001 scene — almost everyone knows it, and unlike
+the deactivation in segment 3 it carries no tonal risk at all: nobody dies in it, the machine is
+simply wrong. It is the one hook you can lean on without care. And do not editorialise about HAL's
+motives here; whether he lied is a different segment's question (segment 3's contradictory standing
+instructions). Here he is just a system that was confidently, precisely incorrect, which is the only
+part that transfers to the room's own tools.
+
+**The fold — say it once, cleanly, over the `compare` fence.** Structured output and the trust
+boundary are the same idea arriving twice. You demand structure *so that you can inspect it*; you
+build the gate *so that you can stop it*. Structure without a gate is a nicely formatted mistake. A
+gate without structure has nothing to inspect. The fence puts it in one line — *"I updated the config
+and cleaned up the handler"* has nothing to parse, nothing to diff, and **nothing to refuse** — which
+is the sentence that connects this segment back to segment 1 for anyone who missed it there.
 
 **Let the `sim` fence do the work.** The step-through of the `/apply` gate chain is the highest-value
 visual in the deck. Step it in front of the room rather than talking over it:
@@ -693,10 +875,13 @@ prompt is a formality that everyone reflexively types `y` at. On the evidence av
 opposite: refusal is the *normal* outcome, and the interesting work is deciding what's wrong with the
 draft.
 
-**The 2001 hook.** The line, inverted: in a well-built AI tool, **you** say "I'm afraid I can't do
-that" to the model. One line, over the `decision` fence, then move. The failure mode here is not
-offence, it is **earnestness** — the moment you start justifying the gate for ninety seconds you have
-turned a joke into a policy briefing and lost the room. Make the point and go.
+**The second hook — the line, inverted.** The lesson's closing step is `Dave says it to HAL`: HAL
+said "I'm afraid I can't do that" and it stuck because *the machine* was the one holding the gate.
+Build your tool so it runs the other way. It is the segment's title and it is worth one clean line
+over the `reveal` fence — but it is the secondary beat now, not the strongest one, and you should not
+spend on it what you spent on AE-35. The failure mode here is not offence, it is **earnestness**: the
+moment you start justifying the gate for ninety seconds you have turned a joke into a policy briefing
+and lost the room. Make the point and go.
 
 **Handoff:** "So we can shape the input and gate the output. Last question: how do you know any of it
 is actually *working*?"
@@ -716,6 +901,23 @@ the cut list.
 
 **On screen:** `05-circle-of-life.md`. Fourteen minutes, and the recursion at the end is not
 optional (§8).
+
+**Open on the running example, one last time — and this is where it pays off.** The lesson's first
+step is you editing a single line of the `/summarize-log` instruction. That line is real: the shipped
+file ends its instruction with *"Be concise and prioritize actionable findings."* You change it to
+something you like better, you run it, and the summary reads better.
+
+Then ask it exactly this way, and then stop talking:
+
+> **"Is it better, or did I get a good roll?"**
+
+That question is the segment. Everybody in the room has changed a prompt, liked the output, and
+shipped it — engineers and non-engineers alike — and none of them knew which of the two had happened.
+Let the silence sit before you rescue them with the answer.
+
+Then HAL's own version of the same mistake: he states on camera that no 9000 computer has ever made
+an error. That is a **service record, not a measurement** — nobody ever ran the same task twice.
+Six words, then move to the fence.
 
 **Evals first — the fundamental.** You changed the prompt. Is it better? Most teams answer that
 question by reading one output and feeling good. `/gauntlet` exists to make prompt changes
@@ -799,11 +1001,34 @@ you must not paraphrase loosely:
 Then **stop**. Do not add a fifth layer. Do not say "it's turtles all the way down." Do not observe
 that it's meta.
 
-**Close on Monday, not on the joke.** The last thing out of your mouth is the room's next action:
-the `reveal` fence lists the five fundamentals as takeaway cards, and your close is the smallest
-useful thing they can build tomorrow. A `SKILL.md` is a folder with a markdown file in it and it
-becomes a slash command — that is the smallest useful thing in this entire product, and it's what
-the hands-on hour opens with. Send them at that.
+**Then the five fundamentals.** The `reveal` fence lists them as takeaway cards — a tool returns
+structure, one door, context is the product, the human holds the gate, measure or you are guessing.
+Read the card titles and nothing else. The room has just had all five demonstrated; re-teaching them
+here is the most common way presenters lose their last three minutes.
+
+**Then Daisy Bell — the deck's actual last step, and the setup for your close.** It is not an
+epilogue to the recursion and it is not a curtain call. HAL sings it while Dave pulls his boards.
+Clarke put it in the film because he had watched an IBM 704 at Bell Labs sing it in **1961** —
+genuinely the first song a computer ever sang. Real computing history, fifteen seconds, and the
+gentlest possible landing after an hour about machines being confidently wrong.
+
+The reason it is in the lesson is the last idea in the class: it was **small, complete, and it
+worked.** That is the whole argument for what they should do next.
+
+**Close on Monday, not on the joke.** The last thing out of your mouth is the room's next action, and
+Daisy Bell has just handed you the line for it:
+
+> "So don't start with a planner. Start with a skill."
+
+A folder, a `SKILL.md`, a frontmatter block, an instruction body — that turns a prompt you retype
+every week into a command with a name. Then measure it. Then gate what it writes. That first one is a
+Monday-morning job, everything above it is the same shape repeated, and it is exactly what the
+hands-on hour opens with. Send them at that.
+
+**Order matters and it is easy to get backwards:** recursion payoff → the five-fundamentals `reveal`
+→ Daisy Bell → the Monday action → stop. The recursion is the thesis, the song is the exit, the
+Monday action is what they leave with. Nothing goes after it — no demo, no summary slide, no "any
+questions" that turns into four minutes.
 
 #### Segment 5 Plan B
 
@@ -821,7 +1046,7 @@ the hands-on hour opens with. Send them at that.
 | --- | --- | --- | --- | --- | --- |
 | D1 | 1 | `/buildfeature` cold open, answer `N` | **Yes** | 60–120s | Pre-captured audit line from last night's dry run; then screenshots |
 | D2 | 2 | `/provider` bare listing | No | 10s | Screenshot |
-| D3 | 2 | `/provider ollama` → `/models` → `/model` → one prompt → `/provider claude` | **Yes** | 60–90s | Show `Get-GenAIProviderRegistry.ps1` instead — every endpoint on one screen |
+| D3 | 2 | `/provider ollama` → `/models` → `/model` → one prompt (make it `/summarize-log` if you staged a log, §4 T-24h 8) → `/provider claude` | **Yes** | 60–90s | Show `Get-GenAIProviderRegistry.ps1` instead — every endpoint on one screen |
 | D4 | 3 | `/memory list` | No | 15s | Screenshot |
 | D5 | 3 | `/memory show <name>` | No | 15s | Screenshot; the file path is the point |
 | D6 | 3 | Before/after question → `Recalled:` line | **Yes** | 30–60s | Screenshot of the recall line; drive the point from D5 + D7 |
@@ -860,10 +1085,16 @@ segment 5). Those are the two places recovery is still cheap.
 
 - **Segment 3's context-sources beat.** It is the craft segment and the reason the class is worth an
   hour. If you must, take the time out of segment 4 — that is what segment 4 is for.
-- **Segment 5's last two steps.** The five-fundamentals `reveal` and the recursion payoff. If you
-  arrive at 57:00 with six minutes of material, skip straight to those two and let the room have the
-  ending. An hour that ends on the payoff and skipped a demo is a good class. An hour that ran every
-  demo and got cut off mid-recursion is not.
+- **Segment 4's AE-35 step.** When you take time out of segment 4, take it from the carve-out detail
+  or the 202-of-210 number, not from here. AE-35 is twenty seconds and it is the segment's argument;
+  the `sim` fence steps a gate chain, but AE-35 is the reason anyone wants one.
+- **Segment 5's last three steps.** The recursion payoff, the five-fundamentals `reveal`, and Daisy
+  Bell into the Monday action. If you arrive at 57:00 with six minutes of material, skip straight to
+  those three and let the room have the ending. An hour that ends on the payoff and skipped a demo is
+  a good class. An hour that ran every demo and got cut off mid-recursion is not.
+- **The `/summarize-log` thread, in every segment.** It costs a sentence each time and it is what
+  holds the hour together for the non-engineers in the room. It is never the thing to cut, because
+  cutting it saves five sentences and costs the whole spine.
 
 ### If you are running *short*
 
@@ -886,14 +1117,21 @@ you like it.
 **If you drop one, don't announce it.** "I had a joke here but we're short on time" is worse than
 both the joke and the silence.
 
+**And know which ones are not jokes.** Three beats in this table are 2001 references delivered
+completely straight — AE-35, "my mind is going", and Daisy Bell. They are arguments and endings, not
+gags, and playing them for laughs is the one reliable way to make them fail. The table's "drop it
+when" column reflects that: the ones that are load-bearing arguments are the ones you never drop.
+
 | Hook | How to land it | Drop it when |
 | --- | --- | --- |
 | **S1 — bone to spaceship** | One line over the `flow` fence. Name the bone as the first tool and let the cut do the work. Never explain it | Never — it's one sentence and it costs nothing. But don't repeat it |
 | **S1 — planting the 4th wall** | Flat aside, no smile, then move on instantly. Do not build on it in segments 2–4 | Never drop the *plant* — but if the room is cold, deliver it as a plain fact rather than a wink. It lands harder at minute 57 for having been unfunny at minute nine |
 | **S2 — the monolith doesn't care who touches it** | Say it over the `flow` fence, then immediately perform the `/provider` switch so the switch is the evidence | Drop it if you're already mid-recovery. Then the *recovery* is the line and the gag is noise on top of it |
 | **S3 — "my mind is going"** | **Straight, not funny.** It's a death scene. Describe it as the failure mode and let the audience decide whether to laugh. Do not do the voice | Drop it entirely in a cold or mandatory-attendance room. The fundamental — context is the product — is completely intact without it |
-| **S4 — the line, inverted** | One line over the `decision` fence, then straight to the audit log. The risk is earnestness, not offence | Drop it when you're behind. The `sim` fence makes the point unaided |
-| **S5 — the recursion** | Deadpan bookkeeping. Four layers, name the human in each, stop. Then close on Monday | **Never.** This is the payoff and it's the course's thesis |
+| **S4 — the AE-35 unit** | Twenty seconds, flat, straight into the `decision` fence. **This one is not a joke and must not be delivered as one** — it is the segment's argument. Land on "model quality was never the variable" | **Never.** It is segment 4's centrepiece and the safest 2001 beat in the deck — no tonal risk, and the room already knows the scene |
+| **S4 — the line, inverted** | One line over the `reveal` fence, then straight to the audit log. The risk is earnestness, not offence. Secondary to AE-35 — don't spend equally on both | Drop it when you're behind. AE-35 and the `sim` fence make the point unaided |
+| **S5 — the recursion** | Deadpan bookkeeping. Four layers, name the human in each, stop | **Never.** This is the payoff and it's the course's thesis |
+| **S5 — Daisy Bell** | Straight and warm, *after* the recursion and the five fundamentals, as the setup for "start with a skill". The 1961 IBM 704 detail is true and worth its fifteen seconds | Drop the history if you're at 59:00; never drop "small and complete" or the Monday action it sets up |
 
 **On the recursion specifically.** The two ways to lose it are smugness ("look how meta this is") and
 overselling ("this changes everything"). Neither is funny and both undercut the argument, because the
@@ -1038,7 +1276,9 @@ before it was written down. If an attendee challenges one, this is where you loo
 | --- | --- |
 | 636 commits, 48 public command files, 228 private functions, ~44,134 lines, 225 test files, 1,832 `It` assertions | Repo counts (`git rev-list --count HEAD`, `Public/`, `Private/`, `tests/`) |
 | PowerShell **7.6+**, manifest fails fast under 5.1 | `README.md` Requirements; `CLAUDE.md` golden rule 1 |
-| Action vs Prompt command types; 47 of the 48 `Public/` files self-register, 51 commands total | `Register-GenAISlashCommand -Type` at the bottom of each `Public/*.ps1`; `CLAUDE.md` golden rule 4 |
+| Action vs Prompt command types; 47 of the 48 `Public/` files self-register, **50** registrations (a few files register more than one command) | `Register-GenAISlashCommand -Type` at the bottom of each `Public/*.ps1`; `CLAUDE.md` golden rule 4. Recount with `grep -h '^Register-GenAISlashCommand' Public/*.ps1 \| wc -l` |
+| `/summarize-log` is a real shipped command, registered **Prompt**: reads the last ~400 lines, redacts secrets, caps the body at 12,000 chars keeping the tail | `Public/Get-GenAILogSummary.ps1`; `Private/ConvertTo-GenAITextPrompt.ps1` (`Protect-GenAISensitiveText`, `-MaxChars 12000 -KeepTail`) |
+| The instruction line segment 5 edits — *"Be concise and prioritize actionable findings"* | `Public/Get-GenAILogSummary.ps1` — the `$instruction` string literal, verbatim |
 | One provider choke point; no endpoint constants elsewhere | `Private/Get-GenAIProviderRegistry.ps1`; `CLAUDE.md` golden rule 2 |
 | Four providers: `stark` (default), `ollama`, `openwebui`, `claude` | `Get-GenAIProviderRegistry`; `README.md` Providers |
 | `claude` provider = CLI shell-out, pure-chat, tools disabled, **buffered not streamed** | `Private/Invoke-GenAIBuildCall.ps1`; `README.md` Providers table |
@@ -1057,7 +1297,7 @@ before it was written down. If an attendee challenges one, this is where you loo
 | `/remember` with no `--type` defaults to `project` → **workspace** scope, keyed to the working directory | `Public/New-GenAIMemory.ps1`; `README.md` Memory. Verified by running it: the file lands under `Memory/workspaces/<dir-slug>/` |
 | A fact's derived name — e.g. `class-lab-gateway-listens-on-port` | `New-GenAIMemory.ps1:95–96`. Verified by running `/remember` and reading the printed name |
 | Every `Public/` command is an exported cmdlet, callable with no TUI or session | `PowerGenAI.psm1` — `Export-ModuleMember -Function $public.BaseName`. Verified by running ten of them from a bare `pwsh -c` |
-| `/doctor` reports **55** registered slash commands at runtime | Measured against the live registry after import (48 `Public/` files' commands + 4 skills + built-in `/clear`) |
+| `/doctor` reports **55** registered slash commands at runtime | Measured against the live registry after import: 50 registrations across the `Public/` files + 4 built-in skills + the built-in `/clear` in `PowerGenAI.psm1` |
 | Headless (`-Prompt`) **does** honour `POWERGENAI_PROVIDER` | `Private/Invoke-GenAIHeadlessChat.ps1:38–39` — note `Start-GenAIChat` returns to it *before* its own provider block, so the headless helper does this itself |
 | A failed headless turn emits **nothing** in `text` mode; only `-OutputFormat json` reports `ok:false` | `Invoke-GenAIHeadlessChat.ps1` `.DESCRIPTION`; verified by running a failing turn in both formats |
 | Under `claude`, the displayed model id is the gateway default, not what the CLI runs | `Private/Resolve-GenAIClaudeModel.ps1` (non-claude candidates are skipped; falls back to `POWERGENAI_CLAUDE_MODEL`, else `sonnet`). Verified: headless JSON reported `gemini-3.1-pro-preview` under the `claude` provider |
@@ -1071,7 +1311,7 @@ before it was written down. If an attendee challenges one, this is where you loo
 | Skills: a folder with `SKILL.md`; `context` from a fixed allowlist (`git-diff-staged`, `git-diff`, `git-status`, `repo-tree`) | `README.md` Skills; `Skills/*/SKILL.md` |
 | `/attach` cap of 200KB; triage read-only with redaction | `README.md` command reference; Security notes (IL5) |
 
-### Two things this guide deliberately does *not* claim
+### Four things this guide deliberately does *not* claim
 
 - **Do not say `/buildfeature` requires an HTTP provider.** The README says so at line 298, but the
   code disagrees — `Invoke-GenAIBuildCall` handles the `cli` provider explicitly and
@@ -1081,3 +1321,8 @@ before it was written down. If an attendee challenges one, this is where you loo
   Streaming is real on the HTTP providers, but you are not demoing one.
 - **Do not say the header shows which model answered.** Under `claude` it shows the gateway default
   unless you set one (§4). Fix it in pre-flight rather than explaining it on stage.
+- **Do not present DEPOT-SQL-02, the 14:02 timestamp, the forty-one binds or the sixty-an-hour
+  scanner baseline as measurements.** `/summarize-log` is a real command in this product; that log is
+  not from this repository. It is the deck's worked scenario, written to be the one every ops person
+  in the room recognises. Say exactly that if you are asked — the example does not need to be real to
+  be true, and claiming it is real is the one thing in this hour that would cost you the room.
