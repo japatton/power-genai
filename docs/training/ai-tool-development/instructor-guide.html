@@ -1,0 +1,2993 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Tool Development Fundamentals — Instructor Guide</title>
+<style>
+/* ==========================================================================
+   Instructor guide — single file, zero external requests.
+   No CDN, no web fonts, no remote images, no network calls of any kind.
+   Read while presenting: large delivery cues, four unmistakable treatments.
+
+     GOLD   = say this        (spoken lines)
+     GREEN  = do this         (terminal / demo cues)
+     RED    = if it breaks    (Plan B, emergency lane)
+     GREY   = reference       (tables, inventories, the claims appendix)
+   ========================================================================== */
+
+:root {
+  --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --bg:        #0c1016;
+  --bg-soft:   #11161f;
+  --panel:     #151c26;
+  --panel-2:   #1a222e;
+  --code-bg:   #070a0f;
+  --border:    #26303e;
+  --border-soft:#1e2733;
+  --bar-bg:    rgba(12,16,22,.95);
+
+  --fg:        #dde4ee;
+  --fg-strong: #f4f7fb;
+  --fg-dim:    #9aa7b8;
+  --fg-faint:  #6f7d8f;
+
+  --accent:    #4fd6a9;   /* do this */
+  --accent-2:  #7aa2f7;   /* notes, links, beat markers */
+  --say:       #f7d774;   /* say this */
+  --say-ink:   #ffdf95;
+  --say-wash:  rgba(247,215,116,.085);
+  --danger:    #f27a78;   /* if it breaks */
+  --danger-wash: rgba(242,122,120,.07);
+  --code-fg:   #c7f2df;
+
+  --radius: 8px;
+  --measure: 80ch;
+}
+
+html[data-theme="light"] {
+  --bg:        #ffffff;
+  --bg-soft:   #f6f8fa;
+  --panel:     #f4f7fa;
+  --panel-2:   #eaeff5;
+  --code-bg:   #f1f4f8;
+  --border:    #ccd6e0;
+  --border-soft:#dde4ec;
+  --bar-bg:    rgba(255,255,255,.96);
+
+  --fg:        #1c2430;
+  --fg-strong: #08101a;
+  --fg-dim:    #4d5a6a;
+  --fg-faint:  #6d7a8a;
+
+  --accent:    #0f7d5c;
+  --accent-2:  #2c5fc4;
+  --say:       #b07800;
+  --say-ink:   #6a4400;
+  --say-wash:  rgba(176,120,0,.09);
+  --danger:    #b02a26;
+  --danger-wash: rgba(176,42,38,.05);
+  --code-fg:   #10352a;
+}
+
+* { box-sizing: border-box; }
+
+html { color-scheme: dark; scroll-behavior: smooth; }
+html[data-theme="light"] { color-scheme: light; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 17px;
+  line-height: 1.6;
+  -webkit-text-size-adjust: 100%;
+}
+
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 24px 96px; }
+
+/* ---------- top chrome ---------- */
+
+/* low-frequency chrome, parked out of the clock bar's way */
+.toolbar {
+  position: fixed;
+  bottom: 14px; right: 16px;
+  z-index: 45;
+  display: flex;
+  gap: 8px;
+}
+.toolbar button {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--fg-dim);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 11px;
+  cursor: pointer;
+}
+.toolbar button:hover { color: var(--accent); border-color: var(--accent); }
+
+/* ---------- the sticky control bar: segment clock + jump links ---------- */
+
+.deckbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--bar-bg);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+.bar-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 7px 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.clockbox { display: flex; align-items: center; gap: 10px; }
+.elapsed {
+  font-family: var(--mono);
+  font-size: 30px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+  color: var(--fg-strong);
+  min-width: 3.5em;
+}
+.elapsed.running { color: var(--accent); }
+.elapsed.over { color: var(--danger); }
+.tbtns { display: flex; flex-direction: column; gap: 4px; }
+.tbtns button {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 10px;
+  cursor: pointer;
+  min-width: 62px;
+}
+.tbtns button:hover { color: var(--fg-strong); border-color: var(--fg-dim); }
+#tStart[data-state="running"] { color: var(--accent); border-color: var(--accent); }
+
+.where {
+  min-width: 13.5em;
+  border-left: 1px solid var(--border);
+  padding-left: 16px;
+}
+.where-seg {
+  display: block;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--fg-strong);
+  line-height: 1.25;
+}
+.where-sub {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--fg-dim);
+  line-height: 1.4;
+}
+.where-sub.ahead { color: var(--accent); }
+.where-sub.late  { color: var(--say-ink); }
+
+.jump { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.jump a {
+  display: block;
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 4px 9px;
+  line-height: 1.2;
+  min-width: 74px;
+}
+.jump a b {
+  display: block;
+  font-family: var(--mono);
+  font-size: 14px;
+  color: var(--fg-strong);
+  font-variant-numeric: tabular-nums;
+}
+.jump a span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--fg-dim);
+  letter-spacing: .01em;
+}
+.jump a:hover { border-color: var(--accent-2); }
+.jump a.now { border-color: var(--accent); background: var(--panel-2); }
+.jump a.now b { color: var(--accent); }
+.jump a.now span { color: var(--fg); }
+
+/* ---------- masthead ---------- */
+
+.masthead {
+  position: relative;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--bg-soft), var(--bg));
+  padding: 34px 0 28px;
+  margin-bottom: 30px;
+}
+.masthead .wrap { padding-bottom: 0; }
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 10px;
+}
+h1 {
+  font-size: 34px;
+  line-height: 1.16;
+  margin: 0 0 10px;
+  color: var(--fg-strong);
+  letter-spacing: -.015em;
+}
+.tagline { font-size: 18px; color: var(--fg-dim); margin: 0 0 18px; max-width: var(--measure); }
+.tagline b { color: var(--fg-strong); }
+.badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.badges li {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg-dim);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 11px;
+  background: var(--panel);
+}
+
+/* ---------- headings ---------- */
+
+h2 {
+  font-size: 26px;
+  line-height: 1.25;
+  margin: 54px 0 8px;
+  padding-top: 18px;
+  border-top: 2px solid var(--border);
+  color: var(--fg-strong);
+  letter-spacing: -.01em;
+  scroll-margin-top: 108px;
+}
+h2 .num { font-family: var(--mono); color: var(--accent); font-size: 20px; margin-right: 10px; }
+h3 { font-size: 19.5px; margin: 34px 0 8px; color: var(--fg-strong); scroll-margin-top: 108px; }
+h4 { font-size: 16px; margin: 24px 0 6px; color: var(--fg-strong); }
+
+p, ul, ol { max-width: var(--measure); }
+p { margin: 0 0 14px; }
+ul, ol { margin: 0 0 16px; padding-left: 22px; }
+li { margin: 0 0 8px; }
+li > ul, li > ol { margin-top: 8px; }
+
+strong { color: var(--fg-strong); font-weight: 650; }
+em { color: var(--fg); }
+a { color: var(--accent-2); }
+
+.lede { font-size: 18px; color: var(--fg); max-width: var(--measure); }
+
+/* ---------- the spine: bolded lead-ins on delivery beats ---------- */
+
+p.beat {
+  position: relative;
+  padding-left: 20px;
+  margin: 20px 0 14px;
+}
+p.beat::before {
+  content: "";
+  position: absolute;
+  left: 0; top: .58em;
+  width: 8px; height: 8px;
+  border-radius: 2px;
+  background: var(--accent-2);
+}
+p.beat > strong:first-child,
+p.beat > b:first-child {
+  font-size: 1.06em;
+  font-weight: 700;
+  color: var(--fg-strong);
+  letter-spacing: -.005em;
+}
+ul.beats > li > strong:first-child { color: var(--fg-strong); }
+
+/* ---------- 1. SAY THIS ---------- */
+
+.say {
+  position: relative;
+  margin: 0 0 22px;
+  padding: 18px 22px 16px 58px;
+  background: var(--say-wash);
+  border: 1px solid var(--border);
+  border-left: 5px solid var(--say);
+  border-radius: var(--radius);
+  font-size: 21px;
+  line-height: 1.44;
+  color: var(--fg-strong);
+  max-width: var(--measure);
+}
+.say::before {
+  content: "\201C";
+  position: absolute;
+  left: 15px; top: 4px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 46px;
+  line-height: 1;
+  color: var(--say);
+  opacity: .8;
+}
+.say p { margin: 0 0 10px; max-width: none; }
+.say > :last-child { margin-bottom: 0; }
+.say strong { color: var(--say-ink); }
+.say-tag {
+  position: absolute;
+  top: 0; right: 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--say);
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0 var(--radius) 0 var(--radius);
+  padding: 2px 9px;
+}
+.say.tight { font-size: 19px; }
+
+/* an emphasised spoken fragment inside prose */
+.spoken {
+  color: var(--say-ink);
+  font-weight: 600;
+  font-style: normal;
+}
+
+/* the guide's own rules — prominent, but not something you read aloud */
+.tenet {
+  position: relative;
+  margin: 0 0 22px;
+  padding: 16px 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 5px solid var(--accent-2);
+  border-radius: var(--radius);
+  font-size: 19px;
+  line-height: 1.45;
+  color: var(--fg-strong);
+  max-width: var(--measure);
+}
+.tenet > :last-child { margin-bottom: 0; }
+.tenet p { margin: 0 0 10px; max-width: none; }
+.tenet-tag {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--accent-2);
+  margin-bottom: 8px;
+}
+
+/* ---------- 2. DO THIS ---------- */
+
+.block { position: relative; margin: 0 0 18px; max-width: var(--measure); }
+.block-label {
+  position: absolute;
+  top: 0; right: 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  background: var(--panel-2);
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0 var(--radius) 0 var(--radius);
+  padding: 2px 9px;
+  pointer-events: none;
+}
+pre {
+  margin: 0;
+  padding: 15px 17px;
+  overflow-x: auto;
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 15px;
+  line-height: 1.6;
+  tab-size: 4;
+}
+pre code { font: inherit; color: inherit; background: none; padding: 0; }
+
+pre.cmd {
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+}
+pre.out {
+  background: var(--panel);
+  color: var(--fg-dim);
+  border: 1px dashed var(--border);
+  border-left: 4px dashed var(--fg-faint);
+  font-size: 14px;
+}
+
+code.inl {
+  font-family: var(--mono);
+  font-size: .87em;
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: var(--code-fg);
+  white-space: nowrap;
+}
+td code.inl, .card code.inl { white-space: normal; }
+
+/* the gate chain — a pipeline, not a sentence */
+.chain {
+  font-family: var(--mono);
+  font-size: 16px;
+  color: var(--fg-strong);
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 14px 17px;
+  margin: 0 0 18px;
+  max-width: var(--measure);
+  overflow-x: auto;
+}
+.chain b { color: var(--accent); font-weight: 400; }
+
+/* ---------- 3. IF IT BREAKS ---------- */
+
+.planb {
+  margin: 30px 0 24px;
+  border: 1px solid var(--border);
+  border-left: 5px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--danger-wash);
+  padding: 12px 20px 6px;
+}
+.planb-tag {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--danger);
+  margin: 0 0 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--border);
+}
+.planb .tablewrap, .planb .block, .planb p { max-width: none; }
+.planb table { font-size: 15px; }
+
+/* callouts */
+.note, .warn {
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent-2);
+  background: var(--panel);
+  border-radius: var(--radius);
+  padding: 14px 17px;
+  margin: 0 0 20px;
+  max-width: var(--measure);
+}
+.note > :last-child, .warn > :last-child { margin-bottom: 0; }
+.warn { border-left-color: var(--danger); }
+.tag {
+  display: block;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+  margin-bottom: 7px;
+  color: var(--accent-2);
+}
+.warn .tag { color: var(--danger); }
+
+/* ---------- 4. REFERENCE ---------- */
+
+.tablewrap {
+  overflow-x: auto;
+  margin: 0 0 22px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+}
+.tablewrap.ref::before {
+  content: attr(data-label);
+  display: block;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  background: var(--bg-soft);
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+table { border-collapse: collapse; width: 100%; font-size: 15px; line-height: 1.5; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--border-soft); }
+th {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+tbody tr:last-child td { border-bottom: none; }
+tbody tr:nth-child(even) { background: var(--bg-soft); }
+td.n { font-family: var(--mono); color: var(--fg-dim); white-space: nowrap; }
+td.clk { font-family: var(--mono); color: var(--accent); white-space: nowrap; }
+
+/* ---------- contents ---------- */
+
+.toc {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 14px 18px;
+  margin: 0 0 30px;
+}
+.toc ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 2px 20px;
+}
+.toc li { margin: 0; }
+.toc a { text-decoration: none; color: var(--fg); font-size: 15px; display: block; padding: 3px 0; }
+.toc a:hover { color: var(--accent); }
+.toc a .num { font-family: var(--mono); color: var(--accent); margin-right: 8px; }
+.toc a .fold { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); margin-left: 6px; }
+
+/* ---------- segment headers ---------- */
+
+.segment { margin-top: 40px; }
+.seg-head {
+  border-top: 2px solid var(--border);
+  padding-top: 16px;
+  margin-bottom: 4px;
+  scroll-margin-top: 108px;
+}
+.seg-head h3 {
+  margin: 8px 0 4px;
+  font-size: 25px;
+  letter-spacing: -.01em;
+}
+.seg-marks { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.seg-clock {
+  font-family: var(--mono);
+  font-size: 15px;
+  color: var(--bg);
+  background: var(--accent);
+  border-radius: 999px;
+  padding: 2px 13px;
+  font-weight: 600;
+}
+html[data-theme="light"] .seg-clock { color: #fff; }
+.seg-mins, .seg-file {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--fg-dim);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 11px;
+  background: var(--panel);
+}
+
+/* ---------- collapsible reference sections ---------- */
+
+details.fold {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  margin: 0 0 22px;
+  padding: 0 18px;
+}
+details.fold > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 12px 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before {
+  content: "\25B8";
+  color: var(--accent);
+  margin-right: 10px;
+  display: inline-block;
+}
+details.fold[open] > summary::before { content: "\25BE"; }
+details.fold > summary:hover { color: var(--fg-strong); }
+details.fold[open] > summary { border-bottom: 1px solid var(--border-soft); margin-bottom: 14px; }
+details.fold .foldbody { padding-bottom: 8px; }
+
+.qa { margin: 0 0 22px; max-width: var(--measure); }
+.qa .q {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--say-ink);
+  margin: 0 0 6px;
+}
+.qa p { margin: 0 0 10px; }
+
+footer {
+  margin-top: 60px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+  color: var(--fg-faint);
+  max-width: var(--measure);
+}
+
+@media (max-width: 720px) {
+  .where { border-left: none; padding-left: 0; }
+  .jump { margin-left: 0; }
+  .elapsed { font-size: 26px; }
+}
+
+/* ==========================================================================
+   PRINT — black on white. The timer and the nav do not print.
+   ========================================================================== */
+
+@media print {
+  html, html[data-theme="light"], html[data-theme="dark"] {
+    color-scheme: light;
+    --bg:#fff; --bg-soft:#fff; --panel:#fff; --panel-2:#fff; --code-bg:#f4f4f4;
+    --border:#999; --border-soft:#ccc;
+    --fg:#000; --fg-strong:#000; --fg-dim:#333; --fg-faint:#555;
+    --accent:#000; --accent-2:#000; --say:#000; --say-ink:#000;
+    --say-wash:#fff; --danger:#000; --danger-wash:#fff; --code-fg:#000;
+  }
+  @page { margin: 14mm 13mm; }
+
+  html { scroll-behavior: auto; }
+  body { background: #fff; color: #000; font-size: 10pt; line-height: 1.42; }
+  .wrap { max-width: none; padding: 0; }
+
+  .no-print, .toolbar, .deckbar, .jump, .toc { display: none !important; }
+
+  .masthead { padding: 0 0 8pt; margin-bottom: 12pt; border-bottom: 1.5pt solid #000; background: none; }
+  h1 { font-size: 18pt; }
+  .tagline { font-size: 10.5pt; }
+  .badges li { font-size: 7.5pt; padding: 1pt 6pt; border-color: #666; }
+
+  h2 { font-size: 13.5pt; margin: 15pt 0 4pt; padding-top: 6pt; border-top: 1pt solid #000; break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 11pt 0 3pt; break-after: avoid; }
+  h4 { font-size: 10pt; break-after: avoid; }
+  p, ul, ol, .lede { max-width: none; font-size: 10pt; }
+  .lede { font-size: 10.5pt; }
+
+  p.beat { padding-left: 10pt; margin: 8pt 0 6pt; }
+  p.beat::before { width: 4pt; height: 4pt; background: #000; top: .55em; }
+
+  .say {
+    font-size: 12pt;
+    padding: 6pt 8pt 6pt 22pt;
+    border: 0.75pt solid #000;
+    border-left: 3pt solid #000;
+    background: none;
+    max-width: none;
+    break-inside: avoid;
+    margin-bottom: 9pt;
+  }
+  .say::before { font-size: 24pt; left: 6pt; top: 2pt; opacity: 1; }
+  .say-tag {
+    position: static; display: block; border: none; padding: 0 0 2pt;
+    font-size: 7pt; color: #333; background: none;
+  }
+  .tenet {
+    font-size: 11pt; padding: 6pt 8pt; border: 0.75pt solid #000; border-left: 3pt solid #000;
+    background: none; max-width: none; break-inside: avoid; margin-bottom: 9pt;
+  }
+  .tenet-tag { font-size: 7pt; color: #333; }
+
+  .block { break-inside: avoid; margin-bottom: 8pt; max-width: none; }
+  .block-label {
+    position: static; display: block; border: none; padding: 0 0 2pt;
+    font-size: 7pt; color: #444; background: none;
+  }
+  pre {
+    background: #f4f4f4 !important;
+    color: #000 !important;
+    border: 0.75pt solid #888 !important;
+    border-left: 2.5pt solid #000 !important;
+    font-size: 8.6pt;
+    line-height: 1.36;
+    padding: 5pt 7pt;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow: visible;
+  }
+  pre.out { background: #fff !important; border-style: dashed !important; color: #333 !important; }
+  .chain { font-size: 9pt; padding: 5pt 7pt; border: 0.75pt solid #000; background: #f4f4f4; max-width: none; break-inside: avoid; }
+  code.inl { background: none; border: none; padding: 0; font-size: 9.2pt; white-space: normal; }
+  code.inl::before { content: "\201C"; }
+  code.inl::after  { content: "\201D"; }
+
+  .planb {
+    background: none; border: 0.75pt solid #000; border-left: 3pt solid #000;
+    padding: 5pt 8pt 1pt; margin: 9pt 0 9pt; break-inside: avoid;
+  }
+  .planb-tag { font-size: 8pt; margin-bottom: 4pt; padding-bottom: 3pt; }
+  .note, .warn {
+    background: none; border: 0.75pt solid #000; border-left: 2.5pt solid #000;
+    max-width: none; padding: 5pt 7pt; margin-bottom: 8pt; break-inside: avoid;
+  }
+  .tag { color: #000; font-size: 7.5pt; }
+
+  .tablewrap { overflow: visible; border: none; break-inside: auto; }
+  .tablewrap.ref::before { font-size: 7pt; color: #444; background: none; padding: 0 0 2pt; border: none; }
+  table { font-size: 8.6pt; }
+  th, td { padding: 3pt 5pt; border-bottom: 0.5pt solid #bbb; }
+  th { border-bottom: 0.75pt solid #000; color: #000; font-size: 7.6pt; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  tbody tr:nth-child(even) { background: none; }
+
+  details.fold { border: none; padding: 0; background: none; margin: 0; }
+  details.fold > summary { display: none; }
+  details.fold[open] > summary { display: none; }
+  details.fold .foldbody { padding: 0; }
+
+  .qa { max-width: none; break-inside: avoid; }
+  .qa .q { font-size: 10pt; color: #000; }
+
+  .segment { margin-top: 12pt; }
+  .seg-head { border-top: 1pt solid #000; padding-top: 6pt; break-inside: avoid; break-after: avoid; }
+  .seg-marks { break-after: avoid; }
+  .seg-head h3 { font-size: 12.5pt; }
+  .seg-clock, .seg-mins, .seg-file {
+    font-size: 8pt; background: none !important; color: #000 !important;
+    border: 0.5pt solid #000; padding: 0 5pt;
+  }
+  footer { font-size: 8pt; color: #333; margin-top: 12pt; padding-top: 6pt; border-top: 0.5pt solid #999; }
+}
+</style>
+</head>
+<body>
+
+<div class="deckbar no-print" id="deckbar">
+  <div class="bar-inner">
+    <div class="clockbox">
+      <span class="elapsed" id="elapsed">00:00</span>
+      <div class="tbtns">
+        <button type="button" id="tStart" data-state="stopped">start</button>
+        <button type="button" id="tReset">reset</button>
+      </div>
+    </div>
+    <div class="where">
+      <span class="where-seg" id="whereSeg">Clock not running</span>
+      <span class="where-sub" id="whereSub">optional &middot; the guide works without it</span>
+    </div>
+    <nav class="jump" aria-label="Segment jump links">
+      <a href="#seg1" data-seg="1"><b>0:00</b><span>&sect;6.1 Dawn of Tools</span></a>
+      <a href="#seg2" data-seg="2"><b>12:00</b><span>&sect;6.2 One Door</span></a>
+      <a href="#seg3" data-seg="3"><b>22:00</b><span>&sect;6.3 Mind Is Going</span></a>
+      <a href="#seg4" data-seg="4"><b>35:00</b><span>&sect;6.4 Can't Do That</span></a>
+      <a href="#seg5" data-seg="5"><b>46:00</b><span>&sect;6.5 Circle of Life</span></a>
+    </nav>
+  </div>
+</div>
+
+<div class="toolbar no-print">
+  <button type="button" id="themeBtn">theme</button>
+  <button type="button" id="printBtn">print</button>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <p class="eyebrow">AI Tool Development Fundamentals &middot; instructor-led hour</p>
+    <h1>Instructor Guide</h1>
+    <p class="tagline"><b>60 minutes, instructor-led. This document is never projected.</b></p>
+    <ul class="badges">
+      <li>self-contained &middot; offline</li>
+      <li>5 segments &middot; 60 min</li>
+      <li>3 live model calls</li>
+      <li>prints on paper</li>
+    </ul>
+  </div>
+</header>
+
+<main class="wrap">
+
+<p class="lede">You are reading this; the room is reading the certstudy platform. Everything below is
+written to be picked up cold twenty minutes before class. Read the pre-flight, skim the segment map,
+then work segment by segment. The demo cues are exact — every command in this guide has been
+confirmed against the PowerGenAI repository, and nothing is described that the code does not do.</p>
+
+<nav class="toc no-print" aria-label="Contents">
+  <ul>
+    <li><a href="#s1"><span class="num">&sect;1</span>What this class is</a></li>
+    <li><a href="#s2"><span class="num">&sect;2</span>The setup — what is where</a></li>
+    <li><a href="#s3"><span class="num">&sect;3</span>The most important sentence</a></li>
+    <li><a href="#s4"><span class="num">&sect;4</span>Pre-flight</a></li>
+    <li><a href="#s5"><span class="num">&sect;5</span>Segment map</a></li>
+    <li><a href="#s6"><span class="num">&sect;6</span>The segments</a></li>
+    <li><a href="#s7"><span class="num">&sect;7</span>Demo inventory</a></li>
+    <li><a href="#s8"><span class="num">&sect;8</span>Timing recovery</a></li>
+    <li><a href="#s9"><span class="num">&sect;9</span>Delivering the satire</a></li>
+    <li><a href="#s10"><span class="num">&sect;10</span>Anticipated questions<span class="fold">[folded]</span></a></li>
+    <li><a href="#s11"><span class="num">&sect;11</span>Two backends</a></li>
+    <li><a href="#s12"><span class="num">&sect;12</span>If everything is on fire</a></li>
+    <li><a href="#s13"><span class="num">&sect;13</span>Appendix — the claims<span class="fold">[folded]</span></a></li>
+  </ul>
+</nav>
+
+<section id="s1">
+<h2><span class="num">&sect;1</span>What this class is, in one paragraph</h2>
+
+<p>The class teaches five fundamentals of building AI-backed tools. PowerGenAI is the worked example —
+a 636-commit PowerShell assistant that happens to demonstrate every one of them in shipping code.
+The fundamentals are the spine and they are language-neutral; attendees will go build in Python or
+Go or TypeScript and the lessons must survive that. PowerShell specifics are always introduced,
+never assumed. The class is deliberately funny, and every joke carries the point it jokes about. If
+a bit ever costs you a teaching beat, the bit was wrong.</p>
+
+<p class="beat"><strong>Two things about the pitch change how you deliver it.</strong> First, the room
+is <strong>mixed-technical</strong> — some of them write code every day and some of them approve
+budgets, and every lesson is built to work for both. So every lesson opens on something concrete
+<em>before</em> it names its principle, and you should open the same way.
+<strong>Never begin a segment by defining a term.</strong> The definition lands in thirty seconds once
+the room has felt the problem; led with, it lands on nobody. The five openings are
+<code class="inl">Point it at a log</code>, <code class="inl">Same command, two backends</code>,
+<code class="inl">It has never heard of DEPOT-SQL-02</code>, <code class="inl">It says restart the
+service</code>, and <code class="inl">Five out of five, or three?</code> — concrete every time.</p>
+
+<p>Second, one command runs through all five segments as a single worked example:
+<strong><code class="inl">/summarize-log</code></strong>. It is on screen in every lesson and it is
+your spoken spine. See <a href="#s5">&sect;5</a>.</p>
+
+<p>The follow-on hour is hands-on and has its own student playbook. That hour is not your problem
+today, but see <a href="#s11">&sect;11</a> for the one thing you must not conflate when answering
+questions about it.</p>
+</section>
+
+<section id="s2">
+<h2><span class="num">&sect;2</span>The setup — what is where</h2>
+
+<div class="tablewrap ref" data-label="Reference &middot; what is where">
+<table>
+  <thead><tr><th>Thing</th><th>Where it lives</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>You</td>
+      <td>Remoted into the homelab</td>
+      <td>Everything below happens on that remote desktop, not your laptop</td>
+    </tr>
+    <tr>
+      <td>The slides</td>
+      <td>certstudy platform, track <code class="inl">ai-tool-development</code>, module <code class="inl">01-fundamentals</code></td>
+      <td>Five lessons, one per segment</td>
+    </tr>
+    <tr>
+      <td>The terminal</td>
+      <td>The platform's embedded <strong>lab</strong> shell (<code class="inl">first-skill</code> lab, <code class="inl">layout: wide</code>)</td>
+      <td>Full-width terminal, instructions above it</td>
+    </tr>
+    <tr>
+      <td>PowerGenAI</td>
+      <td>Baked into the lab image at <code class="inl">/home/learner/.local/share/powershell/Modules/PowerGenAI/</code></td>
+      <td>Six-item layout; folder <strong>must</strong> be named <code class="inl">PowerGenAI</code></td>
+    </tr>
+    <tr>
+      <td>The model</td>
+      <td>The <strong><code class="inl">claude</code></strong> provider — the Claude Code CLI, already installed and logged in</td>
+      <td><strong>No gateway key is involved.</strong> Nothing to set, nothing to leak</td>
+    </tr>
+    <tr>
+      <td>The fallback model</td>
+      <td><strong>Ollama</strong> at <code class="inl">http://192.168.1.234:11434</code> — <code class="inl">qwen3:14b</code> or <code class="inl">llama3.1:8b</code></td>
+      <td>Set <code class="inl">POWERGENAI_OLLAMA_URL</code> before launch or <code class="inl">/provider ollama</code> will look at localhost and fail</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<p>You never touch <code class="inl">GENAI_API_KEY</code> in this class. The
+<code class="inl">claude</code> provider is a <code class="inl">cli</code> provider — PowerGenAI shells
+out to the logged-in Claude Code CLI in pure-chat mode with every tool disabled. That means two things
+you should know before you're asked: replies are <strong>buffered, not streamed</strong> (no
+token-by-token effect — do not promise one), and the first call of the session pays CLI startup, a few
+seconds. Warm it in pre-flight so the cold open doesn't.</p>
+</section>
+
+<section id="s3">
+<h2><span class="num">&sect;3</span>The single most important sentence in this guide</h2>
+
+<div class="tenet">
+  <span class="tenet-tag">The rule</span>
+  <p>If a demo is slow, stalls, or wobbles, switching <code class="inl">/provider</code> on stage is
+  not a recovery. It is segment 2's proof that the choke point works. Say that out loud when you do
+  it.</p>
+</div>
+
+<p>Not as a joke, not as an apology — as the point. The line is roughly:</p>
+
+<div class="say"><span class="say-tag">Say this</span>
+  <p>"That's slower than I'd like. Watch — I'm going to move this entire application onto a different
+  model, on a different machine, over a different protocol, mid-sentence. One command. That's the
+  lesson for segment two, and I didn't plan to teach it here."</p>
+</div>
+
+<p>Then type it, then carry on. Every Plan B in this guide is built on that sentence rather than on an
+apology, and the whole class is more convincing when a demo goes sideways than when it doesn't. An
+audience that watches you route around a failure in one command has understood the choke point better
+than any diagram will teach them.</p>
+
+<p>The corollary: <strong>never say "sorry, it's being slow."</strong> You are not apologising for a
+design that is working exactly as designed.</p>
+</section>
+
+<section id="s4">
+<h2><span class="num">&sect;4</span>Pre-flight</h2>
+
+<h3 id="s4-night">The night before (T-24h) — about 20 minutes</h3>
+
+<p>Do these once, properly. They are the ones that bite you five minutes before class if you skip
+them.</p>
+
+<ol class="beats">
+  <li><strong>Launch by hand and confirm the TUI paints.</strong> Before anything else. Type
+  <code class="inl">pwsh</code>, then <code class="inl">Import-Module PowerGenAI</code>, then
+  <code class="inl">Start-GenAIChat</code> — as three separate typed commands, never as
+  <code class="inl">pwsh -c</code>, which demonstrably refuses the interactive UI. If it paints, you
+  are on Mode A and the rest of this list is routine. If it doesn't, you are on Mode B
+  (<a href="#s4-modes">&sect;4.4</a>) and you want to know that tonight, not at 09:01. Then set the
+  model so the header is honest (see "Make the header tell the truth about the model", below).</li>
+
+  <li><strong>Full dry run of the cold open.</strong> Run the <code class="inl">/buildfeature</code>
+  in <a href="#seg1">&sect;6.1</a> end to end and answer <code class="inl">N</code> at the save
+  prompt, exactly as you will on stage. This is the single highest-value thing on this list — it warms
+  the CLI, it tells you how long generation actually takes on this box tonight, and it leaves you the
+  artifact that becomes your Plan B.</li>
+
+  <li><strong>Separately, confirm the module can write.</strong> <code class="inl">/buildfeature</code>
+  saves into the module's own <code class="inl">Public/</code> folder and appends to
+  <code class="inl">Logs/buildfeature-audit.jsonl</code> under the module base. If either is read-only
+  in the container you find out at the worst possible moment — the save prompt. Run a second,
+  throwaway <code class="inl">/buildfeature</code>, answer <code class="inl">y</code>, confirm the
+  file appears in <code class="inl">Public/</code>, then delete it. Do not leave it registered.</li>
+
+  <li><strong>Keep the audit line.</strong> After the dry run, the last line of
+  <code class="inl">Logs/buildfeature-audit.jsonl</code> is a complete record of that run — including
+  the full generated code in its <code class="inl">generated</code> field and your
+  <code class="inl">decision</code>. That line is Plan B for segment 1 <em>and</em> the live artifact
+  for segment 4. Note the path.</li>
+
+  <li><strong>Capture the screenshots.</strong> Take browser screenshots of: the
+  <code class="inl">/buildfeature</code> numbered preview, the save prompt, a chat turn showing the dim
+  <code class="inl">Recalled:</code> line, and the <code class="inl">/gauntlet list</code> output. Put
+  them in one browser tab, in segment order. This is Plan C for everything.</li>
+
+  <li><strong>Seed the memory session.</strong> Segment 3 needs facts to recall. Create the session and
+  put three facts in it (<a href="#s4-memory">&sect;4.3</a>). Then prove recall actually fires by
+  typing a message containing one of the trigger words and watching for the
+  <code class="inl">Recalled:</code> line.</li>
+
+  <li><strong>Prove the Ollama fallback.</strong> Switch to it, list models, run one prompt, switch
+  back. If it doesn't work tonight it will not work tomorrow, and it is your recovery path for the
+  whole hour.</li>
+
+  <li><strong>Optional — stage a log file for the running example.</strong> Segment 2's mid-segment
+  prompt reads better as a live <code class="inl">/summarize-log</code> than as a generic question
+  (<a href="#seg2">&sect;6.2</a>), because then the demo <em>is</em> the slide. If you want that, drop
+  any real log into the container's home directory tonight and write the path down.
+  <code class="inl">/summarize-log</code> needs a file that exists — pointed at nothing it returns a
+  usage message, which is a poor thing to put on a projector. Anything with errors in it works; the
+  point is one command hitting two backends, not the log's contents. Skip this and the thread is still
+  fully deliverable verbally, which is how it is written.</li>
+</ol>
+
+<h3 id="s4-t20">Twenty minutes before (T-20)</h3>
+
+<div class="tablewrap ref" data-label="Reference &middot; T-20 checklist">
+<table>
+  <thead><tr><th>#</th><th>Check</th><th>How you know it passed</th></tr></thead>
+  <tbody>
+    <tr><td class="n">1</td><td>Remote session to the homelab is up and stable</td><td>You can type in it without lag</td></tr>
+    <tr><td class="n">2</td><td>certstudy platform loads; the <code class="inl">ai-tool-development</code> track opens</td><td>Five lessons listed under <code class="inl">01-fundamentals</code></td></tr>
+    <tr><td class="n">3</td><td>Browser zoom set for the projector</td><td>Bump to 125–150%; <strong>walk to the back of the room and read the smallest fence label</strong></td></tr>
+    <tr><td class="n">4</td><td>The lab page is open and is the <strong>wide</strong> layout</td><td>Terminal is full-width with instructions above it, not side-by-side</td></tr>
+    <tr><td class="n">5</td><td>Terminal is at least ~90 columns after zoom</td><td><code class="inl">/memory list</code> prints six aligned columns without wrapping</td></tr>
+    <tr><td class="n">6</td><td><code class="inl">pwsh -v</code> reports <strong>7.6+</strong></td><td>The manifest fails fast under anything older — this is not a warning, it's a refusal</td></tr>
+    <tr><td class="n">7</td><td><code class="inl">Import-Module PowerGenAI</code> succeeds silently</td><td>No output is success</td></tr>
+    <tr><td class="n">8</td><td><strong><code class="inl">Start-GenAIChat</code> reaches the TUI, launched by hand</strong></td><td>Header, input box, mascot. <strong>Highest-risk item on this list</strong> — <code class="inl">pwsh -c</code> demonstrably refuses the UI. See the launch sequence below</td></tr>
+    <tr><td class="n">9</td><td>The <strong>mascot renders</strong>, or you kill it</td><td>Garbage characters at launch → set <code class="inl">POWERGENAI_NOSIXEL=1</code> and relaunch. Browser terminals frequently do not do sixel</td></tr>
+    <tr><td class="n">10</td><td><code class="inl">/doctor</code> — read every line</td><td>Provider, model, slash-command count, skills count, sessions, terminal caps. One screen, entirely offline</td></tr>
+    <tr><td class="n">11</td><td><code class="inl">/provider</code> shows <code class="inl">claude</code> active</td><td>The <code class="inl">*</code> is on the <code class="inl">claude</code> row</td></tr>
+    <tr><td class="n">12</td><td>The CLI is warm</td><td>One short prompt, any prompt. The first call pays startup; spend it now</td></tr>
+    <tr><td class="n">13</td><td>Demo session is active with its seeded memories</td><td><code class="inl">/memory list</code> shows your three facts</td></tr>
+    <tr><td class="n">14</td><td>Ollama URL is set <strong>before</strong> launch</td><td><code class="inl">POWERGENAI_OLLAMA_URL=http://192.168.1.234:11434</code>. Without it <code class="inl">/provider ollama</code> looks at localhost. <strong>Confirmed reachable from the container</strong></td></tr>
+    <tr><td class="n">15</td><td>The header names a <strong>claude</strong> model</td><td>Otherwise it shows the gateway default and the room will ask. See "Make the header tell the truth" below</td></tr>
+    <tr><td class="n">16</td><td><code class="inl">/buildfeature</code> smoke-tested <strong>under <code class="inl">claude</code></strong></td><td>The README claims it needs an HTTP provider; the code disagrees. Prove it here, not at minute two</td></tr>
+    <tr><td class="n">17</td><td>The module's <code class="inl">Public/</code> and <code class="inl">Logs/</code> are writable by <code class="inl">learner</code></td><td>A known image bug had <code class="inl">Public/</code> root-owned so a save would fail. Being fixed in the image — <strong>verify anyway</strong></td></tr>
+    <tr><td class="n">18</td><td>Screenshot tab is open, in segment order</td><td>Second browser tab, one scroll away</td></tr>
+    <tr><td class="n">19</td><td>Notifications silenced, other tabs closed</td><td>Nothing pops up mid-generation</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3 id="s4-launch">The launch sequence — type it by hand, never with <code class="inl">pwsh -c</code></h3>
+
+<div class="warn">
+  <span class="tag">Highest risk in pre-flight</span>
+  <p><strong>This is the single highest-risk item in the whole pre-flight. Do it first, and do it by
+  hand.</strong></p>
+</div>
+
+<p>Verified in the actual lab container: launching with <code class="inl">pwsh -NoProfile -c
+"Import-Module PowerGenAI; Start-GenAIChat"</code> makes PowerGenAI <strong>refuse the interactive
+UI</strong> — <em>"PowerGenAI's interactive UI needs a real console with VT support."</em> It refuses
+cleanly rather than printing garbage, which is correct defensive behaviour, but it means <strong>a
+one-liner launch does not give you a TUI.</strong> Setting <code class="inl">TERM=xterm-256color</code>
+does not change it. The refusal is an artifact of the non-console <code class="inl">-c</code> host, not
+of the terminal itself — a human typing <code class="inl">pwsh</code> and then the commands is a
+different code path.</p>
+
+<p>So: start an interactive shell first, then import, then launch. Four separate lines, typed:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>$env:POWERGENAI_OLLAMA_URL = 'http://192.168.1.234:11434'
+pwsh</code></pre>
+</div>
+
+<p>Then, at the <code class="inl">PS&gt;</code> prompt inside that shell:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>Import-Module PowerGenAI
+Start-GenAIChat</code></pre>
+</div>
+
+<p><strong>Confirm the TUI actually paints</strong> — header, input box, mascot. That check takes about
+a minute and it is the difference between a smooth hour and improvising at minute two. If it does not
+paint, <code class="inl">POWERGENAI_FORCE_TUI</code> is the first lever:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>$env:POWERGENAI_FORCE_TUI = 1</code></pre>
+</div>
+
+<p>If it still refuses, you have not lost the class — see <a href="#s4-modes">&sect;4.4</a>, which
+gives you a fully verified way to run every offline demo with no TUI at all.</p>
+
+<p>Also useful: <code class="inl">$env:POWERGENAI_NOSIXEL = 1</code> if the mascot prints garbage (the
+container renders it fine, so you probably won't need this), and
+<code class="inl">$env:POWERGENAI_NO_PICKER = 1</code> once your demo session is the most recent one —
+it skips the launch picker and resumes straight into it, which is what you want for a cold open.</p>
+
+<p><strong>Ollama is confirmed reachable from the lab container</strong> at
+<code class="inl">http://192.168.1.234:11434</code>, so the segment 2 switch and every "just change
+providers" fallback in this guide genuinely work. Set the URL before you launch, because it is read
+when the provider resolves.</p>
+
+<h3 id="s4-header">Make the header tell the truth about the model</h3>
+
+<p>Under the <code class="inl">claude</code> provider the header still shows the <strong>gateway's</strong>
+default model id — you will see something like <code class="inl">Model: gemini-3.1-pro-preview</code>
+while the Claude CLI is actually running <code class="inl">sonnet</code>. This is confirmed, and it
+shows up in headless JSON output too, not just the TUI header. It is not a bug in the provider — the
+CLI call resolves its own model and skips the non-claude id — but on a projector it reads as a mistake
+and will earn you a question mid-demo.</p>
+
+<p>Fix it before class, either with an environment variable before launch:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>$env:POWERGENAI_CLAUDE_MODEL = 'sonnet'</code></pre>
+</div>
+
+<p>or from inside the TUI, once, before anyone is watching:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/model sonnet</code></pre>
+</div>
+
+<p>Either way the header then matches what is actually answering. Say <code class="inl">sonnet</code>,
+<code class="inl">opus</code>, <code class="inl">haiku</code>, or an explicit
+<code class="inl">claude-*</code> id — anything else is treated as non-claude and skipped.</p>
+
+<p>Leave <code class="inl">POWERGENAI_PROFILE</code> <strong>unset</strong>. Unset means
+<code class="inl">il5</code>, which is the shipped posture, and <code class="inl">/doctor</code> will
+print <code class="inl">[OK] Profile: il5 (shipped posture; accreditation controls in force)</code>.
+That line is worth more in segment 4 than any convenience the <code class="inl">open</code> profile
+would buy you. The <code class="inl">open</code> profile is the students' concern in the hands-on hour,
+not yours today.</p>
+
+<h3 id="s4-memory">4.3 Seeding memory for segment 3</h3>
+
+<p>Segment 3 is dead without something to recall. Create a session bound to a scratch directory and put
+three facts in it — one obviously personal, one obviously project-shaped, one you can ask a question
+about that the model could not possibly guess.</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/session new class-demo
+/remember --type user I present from a homelab and demo through the certstudy lab shell
+/remember Class lab gateway listens on port 8443 with TLS terminated at Caddy
+/remember --type reference PowerGenAI ships to IL5 with POWERGENAI_ENABLE_VERIFY unset</code></pre>
+</div>
+
+<p>Each one prints <code class="inl">&bull; Remembered '&lt;name&gt;' (&lt;type&gt;, &lt;scope&gt;
+scope).</code> followed by the file path and a hint about the <code class="inl">triggers:</code> line.
+<strong>Write the three names down</strong> — a fact's name is derived from its first six words,
+lowercased and joined with hyphens, and you will need the exact spelling for
+<code class="inl">/memory show</code> on stage. The second fact above should come out as
+<code class="inl">class-lab-gateway-listens-on-port</code>; read it from the output rather than trusting
+that.</p>
+
+<p>Note that same fact contains a number no model could invent, which is what makes the segment-3
+before/after honest rather than merely suggestive.</p>
+
+<p class="beat"><strong>Optional fourth fact, and it makes segment 3 line up exactly with the
+slide.</strong> The lesson's example is a scanner baseline the model was never told; seed one and your
+live recall mirrors the deck instead of merely rhyming with it:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/remember DEPOT-SQL-02 vulnerability scanner produces about 60 failed binds per hour, which is normal</code></pre>
+</div>
+
+<p>Read the derived name out of the printed output rather than guessing it, then the question you ask
+on stage can be the one from the slide — <span class="spoken">is DEPOT-SQL-02 in trouble again</span> —
+and the <code class="inl">Recalled:</code> line names the fact that stopped the model getting it
+wrong.</p>
+
+<p>Then verify recall actually fires — type a message containing one of the trigger words and confirm
+the dim <code class="inl">Recalled: &lt;name&gt;</code> line appears above the reply.</p>
+
+<div class="warn">
+  <span class="tag">Know this failure mode</span>
+  <p>The <code class="inl">Recalled:</code> line only prints inside the TUI. If PowerGenAI fell back to
+  a non-TUI mode, recall still happens and the answer still changes — but the visible proof is gone,
+  and that proof is the demo. If you don't see it in pre-flight, set
+  <code class="inl">POWERGENAI_FORCE_TUI=1</code> and relaunch. If it still doesn't appear, you have no
+  live segment-3 visual: use the screenshot and drive the point from <code class="inl">/memory show</code>
+  and <code class="inl">/context</code>, which are both offline and both excellent.</p>
+</div>
+
+<p class="beat"><strong>A scoping gotcha worth thirty seconds of your attention.</strong>
+<code class="inl">/remember</code> with no <code class="inl">--type</code> defaults to
+<code class="inl">project</code>, which means <strong>workspace</strong> scope — and the workspace is
+keyed to the working directory you were in when you wrote the fact. Seed the facts <em>after</em>
+<code class="inl">/session new class-demo</code>, and demo from that same session, or segment 3 opens on
+<code class="inl">&bull; No memories yet.</code> The order in the block above is already correct; just
+don't rearrange it. If you want belt and braces, add <code class="inl">--global</code> to one of the
+three so at least one fact follows you regardless.</p>
+
+<h3 id="s4-modes">4.4 Two ways to drive the demos — pick one before class</h3>
+
+<p>You do not have to bet the hour on the TUI. There are two ways to put PowerGenAI on a projector, and
+the second one is <strong>verified to work with no TUI, no session, and no network at all</strong>.</p>
+
+<p class="beat"><strong>Mode A — the TUI.</strong> What you get from
+<code class="inl">Start-GenAIChat</code>, typed by hand. Slash commands, the header, the mascot, the
+<code class="inl">Recalled:</code> line. This is what the product actually looks like day to day and it
+is the honest thing to show the room. Use it if pre-flight proves it paints.</p>
+
+<p class="beat"><strong>Mode B — direct cmdlet calls in a plain <code class="inl">pwsh</code>.</strong>
+Every file in <code class="inl">Public/</code> is an exported function, so the commands are also
+ordinary cmdlets. This was tested end to end: import the module in a bare shell and the offline demos
+all run, print identical output, and need no REPL. The mapping:</p>
+
+<div class="tablewrap ref" data-label="Reference &middot; Mode B cmdlet mapping">
+<table>
+  <thead><tr><th>Slash command</th><th>Cmdlet equivalent</th></tr></thead>
+  <tbody>
+    <tr><td><code class="inl">/doctor</code></td><td><code class="inl">Get-GenAIDoctor</code></td></tr>
+    <tr><td><code class="inl">/provider</code></td><td><code class="inl">Set-GenAIProvider -CommandInput ''</code></td></tr>
+    <tr><td><code class="inl">/provider ollama</code></td><td><code class="inl">Set-GenAIProvider -CommandInput 'ollama'</code></td></tr>
+    <tr><td><code class="inl">/memory list</code></td><td><code class="inl">Set-GenAIMemory -CommandInput 'list'</code></td></tr>
+    <tr><td><code class="inl">/memory show &lt;name&gt;</code></td><td><code class="inl">Set-GenAIMemory -CommandInput 'show &lt;name&gt;'</code></td></tr>
+    <tr><td><code class="inl">/remember &lt;fact&gt;</code></td><td><code class="inl">New-GenAIMemory -CommandInput '&lt;fact&gt;'</code></td></tr>
+    <tr><td><code class="inl">/context</code></td><td><code class="inl">Set-GenAIContext -CommandInput ''</code></td></tr>
+    <tr><td><code class="inl">/skills</code></td><td><code class="inl">Show-GenAISkill -CommandInput ''</code></td></tr>
+    <tr><td><code class="inl">/gauntlet list</code></td><td><code class="inl">Set-GenAIGauntlet -CommandInput 'list'</code></td></tr>
+    <tr><td><code class="inl">/buildfeature &lt;desc&gt;</code></td><td><code class="inl">New-GenAIFeature -Description '&lt;desc&gt;'</code></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>All ten of those were confirmed working from a one-line <code class="inl">pwsh -NoProfile -c</code>
+with the module imported by path — including the full <code class="inl">/gauntlet list</code> pack
+listing with its refusal line, <code class="inl">/memory</code> write, list and show, and
+<code class="inl">/doctor</code>. <strong>That is Mode B's whole value: the TUI question stops mattering
+for seven of your ten demos.</strong> The commands that genuinely need a live session —
+<code class="inl">/apply</code>, <code class="inl">/task run</code> — are not on this list and are not
+on your critical path anyway.</p>
+
+<p class="beat"><strong>Mode C — headless one-shots</strong> (<code class="inl">Start-GenAIChat -Prompt
+'...'</code>) for the <em>chat turns</em> specifically: segment 2's "ask the other model a question"
+and segment 3's before/after. Output is clean, has no TUI chrome, and reads well from the back of a
+room.</p>
+
+<div class="warn">
+  <span class="tag">Mode C</span>
+  <p><strong>But know Mode C's failure mode before you rely on it.</strong> On a failed turn,
+  <code class="inl">-OutputFormat text</code> — the default — emits
+  <strong>absolutely nothing</strong>. No error, no message, a blank line. Confirmed: a failed headless
+  turn returns empty in text mode, and only <code class="inl">-OutputFormat json</code> reports it, as
+  <code class="inl">"ok": false</code> with a null reply. On stage, silence is indistinguishable from
+  "the model returned nothing", and you will stand there wondering whether to wait. If you use Mode C
+  for a demo you cannot afford to lose, run it as <code class="inl">-OutputFormat json</code> so a
+  failure announces itself, or accept that empty output means failure and go straight to Plan B.</p>
+  <p>That same JSON also reports the gateway's model id rather than the claude one — another reason to
+  set <code class="inl">POWERGENAI_CLAUDE_MODEL</code> in pre-flight.</p>
+</div>
+
+<p class="beat"><strong>Recommendation.</strong> Prove the TUI in pre-flight and run Mode A, showing the
+real product. Keep Mode B in your pocket as the recovery: if the TUI refuses, you can run seven of ten
+demos unchanged from a bare shell and nobody in the room will know anything went wrong. Mode C is a
+stylistic upgrade for the two chat turns, not a default — its silent failure makes it the worst of the
+three to be surprised by.</p>
+</section>
+
+<section id="s5">
+<h2><span class="num">&sect;5</span>Segment map</h2>
+
+<div class="tenet">
+  <span class="tenet-tag">The contract</span>
+  <p>This table is the contract. The certstudy track, the student playbook, and this guide state the
+  same five segments and the same five timings. If a timing needs to change, it changes in the
+  implementation plan first.</p>
+</div>
+
+<div class="tablewrap ref" data-label="Reference &middot; the five segments">
+<table>
+  <thead><tr><th>#</th><th>Clock</th><th>Lesson on screen</th><th>Runs</th><th>Fundamental</th><th>2001 hook</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="n">1</td><td class="clk">0:00 – 12:00</td>
+      <td><code class="inl">01-the-dawn-of-tools.md</code></td><td class="n">12 min</td>
+      <td>A chatbot returns prose to a person; a <strong>tool</strong> returns structured output another program consumes</td>
+      <td>Bone-to-spaceship match cut. <strong>Plant</strong> the 4th wall, don't pay it off</td>
+    </tr>
+    <tr>
+      <td class="n">2</td><td class="clk">12:00 – 22:00</td>
+      <td><code class="inl">02-the-monolith-has-one-door.md</code></td><td class="n">10 min</td>
+      <td><strong>One provider choke point.</strong> Every AI call routes through it</td>
+      <td>The monolith doesn't care who touches it</td>
+    </tr>
+    <tr>
+      <td class="n">3</td><td class="clk">22:00 – 35:00</td>
+      <td><code class="inl">03-my-mind-is-going.md</code></td><td class="n">13 min</td>
+      <td><strong>Context is the product.</strong> The craft segment — give it the room</td>
+      <td>HAL's deactivation as context loss</td>
+    </tr>
+    <tr>
+      <td class="n">4</td><td class="clk">35:00 – 46:00</td>
+      <td><code class="inl">04-im-afraid-i-cant-do-that.md</code></td><td class="n">11 min</td>
+      <td><strong>Structured output + the trust boundary, folded</strong></td>
+      <td><strong>The AE-35 unit</strong> — confidently wrong. Then the line, inverted</td>
+    </tr>
+    <tr>
+      <td class="n">5</td><td class="clk">46:00 – 60:00</td>
+      <td><code class="inl">05-circle-of-life.md</code></td><td class="n">14 min</td>
+      <td><strong>Evals, then the recursion</strong></td>
+      <td>Full 4th-wall payoff. Daisy Bell, then close on Monday</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<p>Each lesson runs 6–8 steps. Rather than quoting step numbers that may shift, the scripts below
+anchor to the <strong>fences</strong> — the visuals are the slides, and you always know which one
+you're standing on.</p>
+
+<h3 id="s5-thread">The running example — <code class="inl">/summarize-log</code>, all five segments</h3>
+
+<p>One real command carries the whole hour. <code class="inl">/summarize-log &lt;path&gt;</code> ships
+in the product (<code class="inl">Public/Get-GenAILogSummary.ps1</code>): it reads the last ~400 lines
+of a log file, redacts secrets, caps the body while keeping the recent tail, and hands the model an
+instruction ending <em>"Be concise and prioritize actionable findings."</em> It is registered as a
+<strong>Prompt</strong> — the honest label for something that streams a paragraph at a person.</p>
+
+<p>Every lesson opens on it. <strong>Carrying this thread verbally is the single highest-value thing
+you can do with this guide</strong>, because it is what makes an abstract hour concrete: the room meets
+one problem in minute one and watches it get solved five different ways.</p>
+
+<div class="tablewrap ref" data-label="Reference &middot; the thread, segment by segment">
+<table>
+  <thead><tr><th>Seg</th><th>What <code class="inl">/summarize-log</code> is doing on screen</th><th>The sentence underneath it</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="n">1</td>
+      <td>Point it at a gateway log. A fluent paragraph comes back: auth failures against DEPOT-SQL-02 from 14:02</td>
+      <td>The nightly report wants a failure count and a list of hosts. A paragraph has neither. A chatbot ends at a person; a tool hands back findings a script can act on</td>
+    </tr>
+    <tr>
+      <td class="n">2</td>
+      <td>The identical command against the DoD gateway, then against a laptop running Ollama</td>
+      <td>The command file did not change. Nothing above the door changes</td>
+    </tr>
+    <tr>
+      <td class="n">3</td>
+      <td>It reports 41 failed binds for <code class="inl">svc_backup</code> as a likely credential problem</td>
+      <td>The scanner hits that host hourly and produces about 60. <strong>41 is a quiet afternoon.</strong> It has never heard of DEPOT-SQL-02 — everything it knows, you put there</td>
+    </tr>
+    <tr>
+      <td class="n">4</td>
+      <td>The summary ends: <em>restart the auth service on DEPOT-SQL-02</em></td>
+      <td>That is a production database host. Model quality was never the variable — the question is who decides</td>
+    </tr>
+    <tr>
+      <td class="n">5</td>
+      <td>You edit <em>"prioritize actionable findings"</em> to something you like better. It reads better</td>
+      <td>Is it better, or did you get a good roll? Same prompt: 5/5, then 3/5</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<p class="beat"><strong>One integrity rule.</strong> <code class="inl">/summarize-log</code> is real;
+DEPOT-SQL-02 is not. The hostname, the 14:02 timestamp and the 60-binds-an-hour baseline are the deck's
+worked scenario, chosen because every ops person in the room has one — they are not a log from this
+repository. Do not imply otherwise, and say so plainly if asked. See <a href="#s13">&sect;13</a>. The
+thread is <strong>verbal by design</strong>; <a href="#seg2">&sect;6.2</a> is the one place a live
+<code class="inl">/summarize-log</code> fits if you want it.</p>
+</section>
+
+<section id="s6">
+<h2><span class="num">&sect;6</span>The segments</h2>
+
+<!-- ============================ SEGMENT 1 ============================ -->
+<div class="segment" id="seg1">
+<div class="seg-head">
+  <div class="seg-marks">
+    <span class="seg-clock">0:00 &rarr; 12:00</span>
+    <span class="seg-mins">12 min</span>
+    <span class="seg-file">01-the-dawn-of-tools.md</span>
+  </div>
+  <h3>&sect;6.1 — Segment 1: The Dawn of Tools</h3>
+</div>
+
+<p class="beat"><strong>On screen:</strong> <code class="inl">01-the-dawn-of-tools.md</code>, opened
+before anyone sits down. You will spend the first minute of the segment on the terminal, not the
+lesson, so have the lab tab ready to switch to.</p>
+
+<p class="beat"><strong>Open cold. Do not introduce yourself first.</strong> Switch to the lab terminal
+and start the demo before you have said anything about what the class is. The room should watch a model
+write a working command before they know what they are watching.</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/buildfeature a command that reports the five largest files under a path</code></pre>
+</div>
+
+<p class="beat"><strong>It will prompt you for a function name before it calls anything.</strong> This
+trips presenters:</p>
+
+<div class="block"><span class="block-label">On screen</span>
+<pre class="out"><code>Enter a function name (e.g., Invoke-ServerPing)</code></pre>
+</div>
+
+<p>Type <code class="inl">Get-LargestFile</code> and press Enter. Then it prints, in order:</p>
+
+<div class="block"><span class="block-label">On screen</span>
+<pre class="out"><code>&bull; Designing feature [Get-LargestFile]...
+&bull; JSON mode: unavailable, using the fence contract
+&bull; Generating with the model (this can take a few seconds)...</code></pre>
+</div>
+
+<p>That <code class="inl">JSON mode: unavailable</code> line is correct and expected under the
+<code class="inl">claude</code> provider — the CLI has no <code class="inl">response_format</code>, so
+the pipeline uses its fence contract instead. Say so if anyone asks; do not treat it as an error.
+(Segment 4 gets value from it: the pipeline has two ways to get structure and picks the one the backend
+supports.)</p>
+
+<p class="beat"><strong>Talk over the generation.</strong> This is the technique that makes the cold
+open work. Thirty to ninety seconds of spinner is not dead air, it is your introduction — who you are,
+what the next hour is, and the fact that they are watching a program write a program. Watch the
+terminal out of the corner of your eye and land your last sentence as the preview appears.</p>
+
+<p>You may also see one or both of these before the preview, and neither is a failure — they are the
+pipeline doing its job. Say so if the room notices:</p>
+
+<div class="block"><span class="block-label">On screen</span>
+<pre class="out"><code>&bull; Validation found 2 issue(s). Asking the model to revise...
+&bull; Critique found 1 concern(s). Asking for one revision...</code></pre>
+</div>
+
+<p>Then the payoff — <code class="inl">&bull; Validation passed. Review the generated feature:</code>, a
+rule, the generated code as <strong>numbered lines</strong>, another rule, and:</p>
+
+<div class="block"><span class="block-label">On screen</span>
+<pre class="out"><code>&bull; Command : /&lt;whatever the model named it&gt;
+&bull; File    : /home/learner/.local/share/powershell/Modules/PowerGenAI/Public/Get-LargestFile.ps1
+Save and register this feature? (y/N)</code></pre>
+</div>
+
+<p>The file path is derived from the function name you typed, so it is predictable. The
+<strong>command</strong> name is chosen by the model, so don't promise the room a specific one in
+advance.</p>
+
+<p class="beat"><strong>Answer <code class="inl">N</code>.</strong> Then say why, in one sentence, and
+refuse to explain further:</p>
+
+<div class="say"><span class="say-tag">Say this</span>
+  <p>"No. That prompt is the whole of segment four and I'm not spoiling it — but notice that a program
+  wrote a program and then <em>asked</em>."</p>
+</div>
+
+<p>That refusal is doing three jobs: it plants segment 4, it keeps the module clean, and it produces the
+audit record you will read back to the room at 35 minutes. Do not skip it for the satisfaction of saving
+the file.</p>
+
+<p class="beat"><strong>Now switch to the lesson and teach the segment.</strong> The beats:</p>
+
+<p class="beat"><strong>The lesson opens on the running example, not on a definition — start
+there.</strong> The first thing on screen is <code class="inl">/summarize-log C:\Logs\gateway.log</code>
+and the paragraph it returns: repeated authentication failures against DEPOT-SQL-02 starting at 14:02,
+worth checking the service account. Read it out, call it what it is — <em>a perfectly good
+paragraph</em> — and then say what is wrong with it:</p>
+
+<div class="say"><span class="say-tag">Say this</span>
+  <p>"Now the nightly report wants a failure count and a list of affected hosts. A paragraph has
+  neither. That gap is the whole hour."</p>
+</div>
+
+<p>Do not open by defining "chatbot" and "tool". Let the room feel the gap first; in a mixed-technical
+room the gap is obvious to everybody and the vocabulary is obvious to nobody. Say out loud that
+<code class="inl">/summarize-log</code> is a real command in this product and that you will be back at it
+in every segment — then actually go back to it, four more times
+(<a href="#s5-thread">&sect;5</a>).</p>
+
+<p>The <code class="inl">compare</code> fence is the load-bearing one. A chatbot's output is <em>prose
+aimed at a person</em>; a tool's output is <em>structure aimed at another program</em>. That is the
+entire distinction, and everything downstream — validation, gates, evals — is only possible because the
+second thing is inspectable. PowerGenAI encodes the distinction in its type system: every command
+registers as either an <strong>Action</strong> (runs locally, returns to the program) or a
+<strong>Prompt</strong> (composes a message for the model). Forty-eight files in
+<code class="inl">Public/</code>, all but one self-registering its command with a declared type on the
+same line as its name — fifty registrations in total, and <code class="inl">/doctor</code> reports
+<strong>55 registered slash commands</strong> at runtime once the four built-in skills and the built-in
+<code class="inl">/clear</code> are counted in. That is not a naming convention; it is the chatbot/tool
+boundary made machine-readable, at the moment of registration, for every command in the product. (If you
+show <code class="inl">/doctor</code> on screen, 55 is the number the room will see. Use it.)</p>
+
+<p>The <code class="inl">decision</code> fence is where that becomes a rule you can apply, and the
+running example is its worked case: <strong><code class="inl">/summarize-log</code> is registered as a
+<code class="inl">Prompt</code></strong> — the honest label for something whose finished answer is prose
+a person reads. The product did not dress it up as more than it is, and saying so is worth a beat: the
+gap you opened the segment with is a gap the code itself admits to. Segment 5 comes back to that same
+command's instruction string and asks a harder question about it.</p>
+
+<p>Then the <code class="inl">flow</code> fence — the anatomy of a tool — and the
+<code class="inl">reveal</code> — what structured output actually buys you. Point back at the cold open
+when you hit the reveal: the reason that generated code could be parsed, resolved against real commands,
+critiqued, and previewed to you as numbered lines is that it arrived as <em>structure</em>, not as a
+paragraph about a command.</p>
+
+<p class="beat"><strong>The 2001 hook.</strong> The bone-to-spaceship match cut. One line, over the
+<code class="inl">flow</code> fence, and then move. The first tool was a bone; this one writes its own
+successors. Don't explain the cut — if they know it, they know it, and if they don't, the sentence still
+works.</p>
+
+<p class="beat"><strong>Plant the fourth wall and walk away from it.</strong> Somewhere in the last two
+minutes, as an aside, flat, without a smile: <span class="spoken">"This slide was written by an AI, by
+the way. Hold that thought."</span> Then move on immediately. Do not build on it. Do not return to it in
+segments 2, 3, or 4 no matter how good the opportunity looks. It pays off at minute 57 and it pays off
+better for having been left alone.</p>
+
+<p class="beat"><strong>Handoff:</strong> <span class="spoken">"So a tool produces structure. The next
+question is where the structure comes from — and that's exactly one place."</span></p>
+
+<div class="planb">
+  <p class="planb-tag">If it breaks &middot; Segment 1 Plan B</p>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>If</th><th>Then</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Generation is slow (&gt;90s)</td>
+        <td>Use <a href="#s3">&sect;3</a>. Switch to <code class="inl">/provider ollama</code>, name it as the lesson, and let the generation re-run there. This is the best possible thing that can happen to your cold open</td>
+      </tr>
+      <tr>
+        <td>Generation fails or the CLI errors</td>
+        <td>Stop. Do not retry live. Go to the pre-captured audit line (below)</td>
+      </tr>
+      <tr>
+        <td>Everything is broken</td>
+        <td>Screenshot tab: the numbered preview and the save prompt</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>The pre-captured fallback, run from inside PowerGenAI with the <code class="inl">!</code> native
+  prefix — the audit record from last night's dry run:</p>
+
+  <div class="block"><span class="block-label">Do this</span>
+  <pre class="cmd"><code>!Get-Content /home/learner/.local/share/powershell/Modules/PowerGenAI/Logs/buildfeature-audit.jsonl -Tail 1 | ConvertFrom-Json | Select-Object timestampUtc, command, decision, provider, attempts</code></pre>
+  </div>
+
+  <p>Verbal bridge: <span class="spoken">"I ran this last night, and it left a record — which, hold that
+  thought, is the other half of segment four."</span> The bridge is stronger than the live demo was
+  going to be. Use it without embarrassment.</p>
+</div>
+</div>
+
+<!-- ============================ SEGMENT 2 ============================ -->
+<div class="segment" id="seg2">
+<div class="seg-head">
+  <div class="seg-marks">
+    <span class="seg-clock">12:00 &rarr; 22:00</span>
+    <span class="seg-mins">10 min</span>
+    <span class="seg-file">02-the-monolith-has-one-door.md</span>
+  </div>
+  <h3>&sect;6.2 — Segment 2: The Monolith Has One Door</h3>
+</div>
+
+<p class="beat"><strong>On screen:</strong> <code class="inl">02-the-monolith-has-one-door.md</code>.
+Start on the lesson; the demo lands in the middle.</p>
+
+<p class="beat"><strong>The lesson opens on the running example, and it is literally your demo.</strong>
+Step one is <code class="inl">/summarize-log</code> against the DoD gateway at
+<code class="inl">api.genai.mil</code>; then <code class="inl">/provider ollama</code>; then the
+identical command against a laptop serving a model on <code class="inl">localhost:11434</code>.
+Different organisation, different wire format, different model — <strong>the command file did not
+change.</strong> Say that sentence before you say the words "choke point", and the term arrives as a name
+for something they have already seen rather than as jargon they have to hold.</p>
+
+<p class="beat"><strong>The fundamental first.</strong> Every AI call in the application goes through one
+resolved choke point. No endpoint constants exist anywhere else in the codebase — they live in exactly
+one file, <code class="inl">Private/Get-GenAIProviderRegistry.ps1</code>, and every request target is
+resolved from it. The <code class="inl">flow</code> fence is that path; the
+<code class="inl">compare</code> fence is what the alternative looks like, which everyone in the room has
+already lived through: base URLs scattered across a dozen modules, three of which someone updated during
+the last migration.</p>
+
+<p class="beat"><strong>What the choke point buys you — the <code class="inl">reveal</code> fence has
+four, and they are the whole segment:</strong></p>
+
+<ol class="beats">
+  <li><strong>Swappable backends.</strong> Four providers today: <code class="inl">stark</code> (the
+  <code class="inl">api.genai.mil</code> gateway, the default), <code class="inl">ollama</code>,
+  <code class="inl">openwebui</code>, and <code class="inl">claude</code>. Swapping them is a runtime
+  command, not a rebuild.</li>
+  <li><strong>Testability.</strong> You can substitute the transport, which is why 225 test files can
+  assert on 1,832 behaviours without ever making a network call.</li>
+  <li><strong>One place to enforce policy.</strong> Redaction, audit, refusal, retry — you write it once,
+  at the door, and it cannot be bypassed by a caller who didn't read the docs, because there is no other
+  way out of the building.</li>
+  <li><strong>One default, one owner.</strong> The default model name resolves from a single function, so
+  no call site needs to name a model — and one that names it anyway is a bug with a recognisable shape.
+  This is the fence's fourth card and it is the one that pays off the lesson's second step, <em>the one
+  that got left behind</em>: the hardcoded model that keeps working, quietly and correctly, against last
+  year's endpoint. Nothing crashes; nothing tells you. <strong>A crash would have been a gift.</strong>
+  If you have a spare thirty seconds anywhere in this segment, spend it there — it is the beat that makes
+  non-engineers in the room understand why this matters.</li>
+</ol>
+
+<p class="beat"><strong>The demo, mid-segment.</strong> Start with the bare listing — instant and
+offline:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/provider</code></pre>
+</div>
+
+<div class="block"><span class="block-label">On screen</span>
+<pre class="out"><code>Providers (active: claude):
+   /provider claude     Claude Code CLI (claude -p; uses your logged-in CLI auth)
+   /provider ollama     Local Ollama (POWERGENAI_OLLAMA_URL overrides http://localhost:11434)
+   /provider openwebui  OpenWebUI (requires POWERGENAI_OPENWEBUI_URL + POWERGENAI_OPENWEBUI_KEY)
+   /provider stark      DoD api.genai.mil gateway (default)</code></pre>
+</div>
+
+<p>Then the switch. This is the segment's centrepiece; slow down and narrate each command.</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/provider ollama
+/models
+/model llama3.1:8b</code></pre>
+</div>
+
+<p>The switch prints <code class="inl">&bull; Provider: ollama. Check /models and /model for a matching
+model id.</code> — and that second sentence is a teaching moment: the choke point moved the
+<em>transport</em>, but the model id is a separate concern, so you name a model the new backend actually
+serves. <code class="inl">/models</code> lists what the Ollama box has. Then ask it one short question —
+twenty words, not a paragraph — and let the room watch a different machine answer.</p>
+
+<p class="beat"><strong>If you staged a log in pre-flight (<a href="#s4-night">&sect;4</a>, T-24h item
+8), make that question <code class="inl">/summarize-log &lt;path&gt;</code> instead.</strong> Then the
+demo stops illustrating the slide and simply <em>is</em> it: the same command they met in segment one, the
+second backend, no other change. Say "same command" as you press Enter. If you did not stage a log, ask a
+plain question and say the sentence instead — <code class="inl">/summarize-log</code> pointed at a file
+that does not exist returns a usage message, and a usage message on the projector is a worse outcome than
+a spoken line.</p>
+
+<p>Then come home:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/provider claude</code></pre>
+</div>
+
+<p class="beat"><strong>Do not skip the "come home" step.</strong> Segments 3 through 5 assume the
+<code class="inl">claude</code> provider, and leaving the class on <code class="inl">llama3.1:8b</code>
+will cost you time you'd rather spend on segment 3.</p>
+
+<p class="beat"><strong>The 2001 hook.</strong> The monolith doesn't care who touches it — ape, astronaut,
+or your unit tests. Note that the line is printed in the lesson's <strong>opening step</strong>, right
+under the two-backends hook, so it is on screen early whether you say it early or not. Best practice is to
+let it sit there unread and deliver it aloud over the <code class="inl">flow</code> fence, immediately
+before the <code class="inl">/provider</code> switch, so the switch is the punchline's evidence. If the
+room reads ahead and you lose the timing, say it at the top and let the switch land on "same slab, one
+surface" instead.</p>
+
+<p class="beat"><strong>The <code class="inl">decision</code> fence — "where does this call go?"</strong>
+— is a good place to take the room's first question. Budget a minute for it. If nobody asks, name the
+answer yourself: it goes to one file, and the reason you can answer that in one breath is the entire
+segment.</p>
+
+<p class="beat"><strong>Handoff:</strong> <span class="spoken">"One door in. Now — what do you send
+through it? Because that's where most of the engineering actually is."</span></p>
+
+<div class="planb">
+  <p class="planb-tag">If it breaks &middot; Segment 2 Plan B</p>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>If</th><th>Then</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Ollama is unreachable — <code class="inl">/models</code> errors</td>
+        <td><strong>This is still the lesson.</strong> One door means one error, in one place, with one thing to check. Say that, switch back to <code class="inl">claude</code>, and move on. It costs you fifteen seconds. (It was reachable from the container at last check, so this is unlikely)</td>
+      </tr>
+      <tr>
+        <td>The TUI never started</td>
+        <td>Mode B (<a href="#s4-modes">&sect;4.4</a>): <code class="inl">Set-GenAIProvider -CommandInput ''</code> prints the same listing from a bare shell, and <code class="inl">... -CommandInput 'ollama'</code> performs the same switch</td>
+      </tr>
+      <tr>
+        <td>You'd rather not risk it at all</td>
+        <td>Show the registry file itself (below). It is arguably the <em>better</em> visual and it is entirely offline</td>
+      </tr>
+      <tr>
+        <td>The terminal is gone</td>
+        <td>Screenshot tab: the <code class="inl">/provider</code> listing. Or open the README excerpt committed with the track in the certstudy repo at <code class="inl">content/tracks/ai-tool-development/sources/powergenai-readme.md</code></td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>The offline visual, which is genuinely strong — every endpoint the application can ever reach, on one
+  screen:</p>
+
+  <div class="block"><span class="block-label">Do this</span>
+  <pre class="cmd"><code>!Get-Content /home/learner/.local/share/powershell/Modules/PowerGenAI/Private/Get-GenAIProviderRegistry.ps1 -TotalCount 40</code></pre>
+  </div>
+
+  <p>Verbal bridge: <span class="spoken">"Every URL this application is capable of talking to is on this
+  screen. All of them. That's what one door means, and it's why the swap is a command instead of a
+  project."</span></p>
+</div>
+</div>
+
+<!-- ============================ SEGMENT 3 ============================ -->
+<div class="segment" id="seg3">
+<div class="seg-head">
+  <div class="seg-marks">
+    <span class="seg-clock">22:00 &rarr; 35:00</span>
+    <span class="seg-mins">13 min</span>
+    <span class="seg-file">03-my-mind-is-going.md</span>
+  </div>
+  <h3>&sect;6.3 — Segment 3: My Mind Is Going</h3>
+</div>
+
+<p class="beat"><strong>On screen:</strong> <code class="inl">03-my-mind-is-going.md</code>. This is the
+craft segment and it has the most room — 13 minutes. It is also the segment attendees will still be
+thinking about on Monday. Protect it.</p>
+
+<p class="beat"><strong>Open on the failure, not the thesis.</strong> The lesson's first step is
+<code class="inl">/summarize-log</code> again — the same command, the third time they have seen it — and
+this time the answer is confidently wrong: forty-one failed binds for <code class="inl">svc_backup</code>
+on DEPOT-SQL-02, reported as a likely credential problem, recommend investigating. Say "same command" as
+it comes up. Then the turn:</p>
+
+<div class="say"><span class="say-tag">Say this</span>
+  <p>"The vulnerability scanner hits that host every hour and produces about sixty failed binds each
+  time. Forty-one is a quiet afternoon. Nobody told the model that."</p>
+</div>
+
+<p>Say those sentences before you say the word "context". A mixed room follows a wrong number instantly
+and follows "context engineering" not at all — and the number is doing the teaching, so give it the beat.
+<em>Confident, specific, and wrong</em> is also the exact setup segment 4 pays off, so land the
+phrase.</p>
+
+<p class="beat"><strong>Then the thesis, hard:</strong> prompt engineering is the small part. What
+separates a toy from a tool is everything <em>around</em> the prompt — and the
+<code class="inl">compare</code> fence draws that line precisely: wording the instruction versus deciding
+what the model can see. The second one is what most "the model is useless at our stuff" problems actually
+are.</p>
+
+<p>The <code class="inl">reveal</code> fence then names the five sources that compose the standing
+prompt, in the fixed order they are assembled — the persona last, so its instructions are the most recent
+thing the model reads. Give each one sentence, no more:</p>
+
+<ul class="beats">
+  <li><strong>Standing instructions</strong> (<code class="inl">POWERGENAI.md</code>) — global plus one
+  per working directory. Facts about <em>this</em> host or project that belong in every turn.
+  <strong>The scanner window goes here</strong> — point at that card and say so, because it closes the
+  loop you opened ninety seconds ago.</li>
+  <li><strong>A role</strong> (<code class="inl">/role</code>) — a markdown persona whose body becomes
+  part of the system prompt. Two ship: <code class="inl">ops-analyst</code> and
+  <code class="inl">ps-engineer</code>.</li>
+  <li><strong>The memory index</strong> — every remembered fact's name and summary, capped at 8000
+  characters, so the model always knows what <em>exists</em> before it knows any detail.</li>
+  <li><strong>The facts for this turn</strong> — the full bodies of up to three facts scored relevant to
+  what you just typed, capped at 6000 characters. This is the card relevance selection lives behind.</li>
+  <li><strong>One-shot attachments</strong> (<code class="inl">/attach</code>) — a file staged with
+  <code class="inl">/attach</code> rides along with the next message and then stops. Context, not memory.
+  Up to 200KB.</li>
+</ul>
+
+<p class="beat"><strong>Relevance selection is the segment.</strong> An index of <em>what you've told
+it</em> rides into every prompt on every turn, capped at 8000 characters. But the full bodies of only the
+facts <strong>relevant to what you just typed</strong> are injected — up to 3 facts and 6000 characters,
+scored against your message. That is the <code class="inl">flow</code> fence, and it is the idea attendees
+should leave with: you cannot afford to send everything, so the interesting engineering is deciding what
+to send <em>this turn</em>.</p>
+
+<p>Two details that make it credible rather than magical:</p>
+
+<ul class="beats">
+  <li>The scorer weighs a fact's <code class="inl">triggers:</code> line heaviest, then its name and
+  description, then its body. It matches <strong>words, not meaning</strong>, so it will miss — and the
+  product ships an escape hatch (<code class="inl">/recall &lt;name&gt;</code>) precisely because the
+  authors knew it would miss. Say that out loud. An eval story that admits its own failure mode is the one
+  people believe.</li>
+  <li>Only the message you <strong>type</strong> is scored. A file you staged with
+  <code class="inl">/attach</code> is sent to the model but never scored — because a 200KB attachment would
+  otherwise drown out your own twelve words and make recall least precise exactly when the prompt is
+  largest.</li>
+</ul>
+
+<p class="beat"><strong>The <code class="inl">sim</code> fence is the running example, fixed.</strong>
+Everything so far in this segment has been the failure; this is the one visual that shows the repair, and
+it steps the same scenario end to end — you ask whether DEPOT-SQL-02 is in trouble again, the
+scanner-window fact scores on its trigger words while another falls under the threshold and is dropped, the
+standing prompt assembles in order, and the model answers <em>already knowing that sixty failed binds an
+hour is the baseline here</em>. Step it rather than talking over it. Its closing line —
+<strong>nothing reached the model invisibly</strong> — is exactly what <code class="inl">/context</code>
+and the <code class="inl">Recalled:</code> line are about to prove live, so read it aloud and then go to
+the terminal.</p>
+
+<p class="beat"><strong>The demo.</strong> Three commands, and the middle one is the payoff.</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/memory list</code></pre>
+</div>
+
+<p>Six columns: name, type, scope, source, age, and recall count with recency
+(<code class="inl">x3 12d</code>, or <code class="inl">never</code>). Point at the <strong>source</strong>
+column — <code class="inl">human</code> for anything you wrote, <code class="inl">distilled</code> for a
+model-proposed fact you approved. The tool always knows which facts a model authored rather than you.</p>
+
+<p>Then show one as what it actually is — a file:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/memory show class-lab-gateway-listens-on-port</code></pre>
+</div>
+
+<p>This prints the fact's type, scope, source, its <code class="inl">triggers:</code> line, <strong>its
+path on disk</strong>, and its body. The path is the point: <span class="spoken">"This is a markdown file.
+You can open it in vim. You can <code class="inl">git log</code> it. There is no database, and there is no
+vendor."</span></p>
+
+<p>Then the before/after — the beat that makes the room <em>feel</em> it. Ask a question whose answer is in
+a fact, and let them watch the dim line appear above the reply:</p>
+
+<div class="block"><span class="block-label">On screen</span>
+<pre class="out"><code>Recalled: class-lab-gateway-listens-on-port</code></pre>
+</div>
+
+<p>Say:</p>
+
+<div class="say"><span class="say-tag">Say this</span>
+  <p>"It didn't know that. It knows it now because I told it once, three days ago, and a scorer decided
+  this sentence was the moment to bring it back."</p>
+</div>
+
+<p>If you seeded the optional scanner fact (<a href="#s4-memory">&sect;4.3</a>), use <em>that</em> one here
+instead and ask the slide's own question — <span class="spoken">"is DEPOT-SQL-02 in trouble
+again"</span>. The answer comes back with the baseline in it, the <code class="inl">Recalled:</code> line
+names the fact that put it there, and the segment closes the loop it opened: the model was wrong at minute
+22 for exactly one reason, and you just fixed it with a sentence you typed once.</p>
+
+<p>Then close the loop with the meter:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/context</code></pre>
+</div>
+
+<p>It prints the context window as a bar and percentage, the history cost, and — the line to read aloud —
+<code class="inl">standing: ~N tokens (POWERGENAI.md + memory index + last turn's recalled facts + role;
+never trimmed)</code>. <strong>Never trimmed</strong> is the phrase. Standing context is not history; it
+does not age out when the conversation gets long. That is a design decision with a cost, and naming the
+cost out loud is what makes it engineering rather than a feature list.</p>
+
+<p>One honest caveat if it comes up: <code class="inl">/context</code>'s standing figure reflects the
+<strong>most recent turn's</strong> recall, so it reads 0 before your first message of a session. Don't be
+surprised by it on stage.</p>
+
+<p class="beat"><strong>The step most presenters skip, and shouldn't — <code class="inl">What you forgot
+was in the window</code>.</strong> HAL reads Dave and Frank's lips through the pod window: they thought
+they had stepped outside his context and they were still inside it. One line, and then the part that is
+actually a governance argument — HAL's malfunction was not madness. He was built to report accurately and
+separately instructed to conceal the mission's true purpose, with nobody in the loop to reconcile the two.
+<strong>Contradictory standing instructions, in a file nobody re-reads, is a bug you can ship.</strong>
+That sentence is the best reason in the deck to keep <code class="inl">POWERGENAI.md</code> short and to
+re-read it, and it is the beat non-engineers remember, because they have all seen a policy document argue
+with itself. Twenty seconds. If you are cutting segment 3 for time, cut somewhere else.</p>
+
+<p class="beat"><strong>The 2001 hook — handle with care.</strong> HAL's deactivation as context loss.
+"My mind is going. I can feel it." <strong>Play it straight.</strong> It is a death scene, and pushed for
+laughs in a room that hasn't warmed up it reads as tasteless. Say the line as a description of the failure
+mode — a system losing the context that made it useful — and let the audience supply whatever humour they
+want. Do not do the voice. If the room is genuinely warm, half a beat of the voice is fine. In a 9am
+mandatory-training room, just say the line and go straight to <code class="inl">/context</code>. The
+fundamental survives the hook's removal completely; the hook does not survive a room that isn't with
+you.</p>
+
+<p class="beat"><strong>Handoff:</strong> <span class="spoken">"So we can control what goes in. Segment
+four is about controlling what comes out — and what it's allowed to do."</span></p>
+
+<div class="planb">
+  <p class="planb-tag">If it breaks &middot; Segment 3 Plan B</p>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>If</th><th>Then</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>The model call is slow</td>
+        <td><a href="#s3">&sect;3</a> — switch providers and name it. Recall works identically on either provider, which is itself a nice callback to segment 2</td>
+      </tr>
+      <tr>
+        <td>The <code class="inl">Recalled:</code> line doesn't appear</td>
+        <td>The demo's visual is gone. Fall back to <code class="inl">/memory show</code> + <code class="inl">/context</code> (both offline, both instant) and use the screenshot for the recall line</td>
+      </tr>
+      <tr>
+        <td>The TUI never started</td>
+        <td>Mode B (<a href="#s4-modes">&sect;4.4</a>). <code class="inl">Set-GenAIMemory -CommandInput 'list'</code>, <code class="inl">... 'show &lt;name&gt;'</code> and <code class="inl">Set-GenAIContext -CommandInput ''</code> all run from a bare shell — verified. You lose only the <code class="inl">Recalled:</code> line</td>
+      </tr>
+      <tr>
+        <td>Nothing works at all</td>
+        <td><code class="inl">/memory list</code>, <code class="inl">/memory show</code>, and <code class="inl">/context</code> are <strong>all offline</strong>. You can teach this entire segment with no network. Say the thesis, show the files, show the meter</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Verbal bridge if you're on the offline path: <span class="spoken">"The whole point of this segment is
+  that context lives in files you own, not in someone's service — so let me just show you the
+  files."</span></p>
+</div>
+</div>
+
+<!-- ============================ SEGMENT 4 ============================ -->
+<div class="segment" id="seg4">
+<div class="seg-head">
+  <div class="seg-marks">
+    <span class="seg-clock">35:00 &rarr; 46:00</span>
+    <span class="seg-mins">11 min</span>
+    <span class="seg-file">04-im-afraid-i-cant-do-that.md</span>
+  </div>
+  <h3>&sect;6.4 — Segment 4: I'm Afraid I Can't Do That</h3>
+</div>
+
+<p class="beat"><strong>On screen:</strong> <code class="inl">04-im-afraid-i-cant-do-that.md</code>. This
+segment carries the deck's best visual and needs the least terminal time. It is also the segment you
+compress when you're behind (<a href="#s8">&sect;8</a>).</p>
+
+<p class="beat"><strong>Open on the recommendation.</strong> The lesson's first step is
+<code class="inl">/summarize-log</code> a fourth time, and this time the summary ends in an instruction:
+<em>the auth service on DEPOT-SQL-02 is failing, restart it.</em> Calm. Specific. Plausible. And
+DEPOT-SQL-02 is a production database host.</p>
+
+<p>Then ask the room the only question this segment cares about — <strong>who decides</strong> — and leave
+a beat before you answer it. Note what the question is <em>not</em>: it is not whether the model was good
+enough. Getting that separation in early is what stops the whole segment being derailed by "but the models
+are getting better."</p>
+
+<p class="beat"><strong>The AE-35 unit — this is the segment's centrepiece, and it has its own
+step.</strong> HAL reports that the AE-35 antenna unit will fail within seventy-two hours. A specific part,
+a specific window, delivered in the same even voice he uses for the time of day. Dave and Frank go outside,
+pull the unit, and test it. It is fine. Nothing is wrong with it.</p>
+
+<p>That is the entire validate-before-you-act argument, and it beats any diagram in the deck for three
+reasons worth naming out loud:</p>
+
+<ul class="beats">
+  <li>The report was <strong>high quality</strong> — confident, precise, well-formatted, and wrong.</li>
+  <li>It was <strong>indistinguishable in tone</strong> from every report that was right. Tone was never a
+  signal, so no amount of reading carefully would have caught it.</li>
+  <li>Acting on it <strong>cost them a spacewalk</strong>, and the second one cost Frank. The failure was
+  not the wrong report; it was the absence of anything between the report and the airlock.</li>
+</ul>
+
+<p>Deliver it flat, in about twenty seconds, and land on one sentence:</p>
+
+<div class="say"><span class="say-tag">Say this</span>
+  <p><strong>"Model quality was never the variable."</strong></p>
+</div>
+
+<p>Then carry it straight into the <code class="inl">decision</code> fence, which says the same thing in
+engineering terms — the question is not "is the model good enough", it is "does acting on this change
+something outside the conversation". The lesson prints that callback on screen for you, right under the
+fence: <em>the AE-35 report was high quality.</em> Read it.</p>
+
+<p>Two notes on delivery. This is the room's easiest 2001 scene — almost everyone knows it, and unlike the
+deactivation in segment 3 it carries no tonal risk at all: nobody dies in it, the machine is simply wrong.
+It is the one hook you can lean on without care. And do not editorialise about HAL's motives here; whether
+he lied is a different segment's question (segment 3's contradictory standing instructions). Here he is
+just a system that was confidently, precisely incorrect, which is the only part that transfers to the
+room's own tools.</p>
+
+<p class="beat"><strong>The fold — say it once, cleanly, over the <code class="inl">compare</code>
+fence.</strong> Structured output and the trust boundary are the same idea arriving twice. You demand
+structure <em>so that you can inspect it</em>; you build the gate <em>so that you can stop it</em>.
+Structure without a gate is a nicely formatted mistake. A gate without structure has nothing to inspect.
+The fence puts it in one line — <em>"I updated the config and cleaned up the handler"</em> has nothing to
+parse, nothing to diff, and <strong>nothing to refuse</strong> — which is the sentence that connects this
+segment back to segment 1 for anyone who missed it there.</p>
+
+<p class="beat"><strong>Let the <code class="inl">sim</code> fence do the work.</strong> The step-through of
+the <code class="inl">/apply</code> gate chain is the highest-value visual in the deck. Step it in front of
+the room rather than talking over it:</p>
+
+<div class="chain">generate <b>&rarr;</b> critique <b>&rarr;</b> syntax-gate <b>&rarr;</b> diff <b>&rarr;</b> human confirm <b>&rarr;</b> auto-checkpoint <b>&rarr;</b> write</div>
+
+<p>Two details worth stopping on. <strong>The syntax gate is a hard abort, not a warning</strong> — a
+PowerShell parse error aborts the whole apply, and the run is audited as an error. And <strong>the
+checkpoint happens before the write, automatically</strong>, printing the undo id:
+<code class="inl">Checkpoint #7 saved (undo: /checkpoint restore 7)</code>. The undo net is not something
+you have to remember to deploy.</p>
+
+<p class="beat"><strong>The sentence that must be exactly right:</strong> generated code is <strong>never
+executed</strong> by any of these pipelines. <code class="inl">/apply</code> only writes files.
+<code class="inl">/buildfeature</code>'s validation is static — AST parse, command and parameter resolution
+against your real session, gateway body-schema checks, plus an advisory critique from a fast model.
+<code class="inl">/task plan</code> generates a plan and executes nothing.</p>
+
+<p class="beat"><strong>The one carve-out — get this precisely right, it is the sharpest detail in the
+codebase.</strong> <code class="inl">/task verify</code> is the only thing the orchestrator ever executes,
+and it runs a <strong>human-authored</strong> command — the model never authors it and never runs it. It
+sits behind three gates: <code class="inl">POWERGENAI_ENABLE_VERIFY</code> (a master switch,
+<strong>off</strong> by default and unset on IL5), a per-task <code class="inl">verify enable</code>, and a
+typed <code class="inl">run</code> confirm. Editing the verify command <em>resets</em> that typed confirm,
+so the next run re-asks. Do not soften this into "it can run tests"; the precision is the point, and an
+audience that catches you overclaiming here will discount everything else you said.</p>
+
+<p class="beat"><strong>The <code class="inl">reveal</code> fence — four rules no profile relaxes.</strong>
+PowerGenAI ships an <code class="inl">il5</code> profile and an <code class="inl">open</code> profile, and
+<code class="inl">open</code> relaxes accreditation artifacts only. Four things are identical in both, and a
+test asserts it:</p>
+
+<ol class="beats">
+  <li>Every write stays behind a human confirm (<code class="inl">/apply</code>,
+  <code class="inl">/buildfeature</code>, <code class="inl">/task run</code>).</li>
+  <li>Model output is never piped into <code class="inl">/run</code> or <code class="inl">!</code>.</li>
+  <li>Generated code is still statically validated before <code class="inl">/gauntlet</code> executes
+  it.</li>
+  <li>A distilled memory never overwrites a human-authored fact.</li>
+</ol>
+
+<p>The framing that makes these land: these four protect <em>the person at the keyboard</em>, not the
+accreditation. That is why no profile relaxes them. A control you'd turn off for convenience was never a
+control.</p>
+
+<p class="beat"><strong>The demo — short, offline, and it closes segment 1's loop.</strong> Read back the
+audit record of the <code class="inl">/buildfeature</code> you refused at minute two:</p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>!Get-Content /home/learner/.local/share/powershell/Modules/PowerGenAI/Logs/buildfeature-audit.jsonl -Tail 1 | ConvertFrom-Json | Select-Object timestampUtc, command, decision, provider</code></pre>
+</div>
+
+<p>The <code class="inl">decision</code> field reads <code class="inl">aborted</code>. Say:</p>
+
+<div class="say"><span class="say-tag">Say this</span>
+  <p>"I said no at minute two. That no is in an append-only log with a timestamp and a user. The gate isn't
+  just honoured — it's <em>recorded</em>. Which means someone can audit the refusals, not only the
+  approvals."</p>
+</div>
+
+<p>That is a better governance argument than any slide, it costs fifteen seconds, and it requires no
+network.</p>
+
+<p class="beat"><strong>The number that ends the argument</strong>, if you want one — state it, don't demo
+it (the container's log only has last night's dry run in it). On the machine PowerGenAI was developed on,
+that audit log holds <strong>210 recorded <code class="inl">/buildfeature</code> runs: 202 aborted, 8
+failed, and zero saved.</strong> The developer said no, or the pipeline refused, every single time. Be
+scrupulous about the provenance: this is one developer's local runtime log, not a committed artifact and not
+a survey — the log directory is gitignored. But it does answer the question people are actually asking,
+which is whether the confirm prompt is a formality that everyone reflexively types <code class="inl">y</code>
+at. On the evidence available, it is the opposite: refusal is the <em>normal</em> outcome, and the
+interesting work is deciding what's wrong with the draft.</p>
+
+<p class="beat"><strong>The second hook — the line, inverted.</strong> The lesson's closing step is
+<code class="inl">Dave says it to HAL</code>: HAL said "I'm afraid I can't do that" and it stuck because
+<em>the machine</em> was the one holding the gate. Build your tool so it runs the other way. It is the
+segment's title and it is worth one clean line over the <code class="inl">reveal</code> fence — but it is
+the secondary beat now, not the strongest one, and you should not spend on it what you spent on AE-35. The
+failure mode here is not offence, it is <strong>earnestness</strong>: the moment you start justifying the
+gate for ninety seconds you have turned a joke into a policy briefing and lost the room. Make the point and
+go.</p>
+
+<p class="beat"><strong>Handoff:</strong> <span class="spoken">"So we can shape the input and gate the
+output. Last question: how do you know any of it is actually <em>working</em>?"</span></p>
+
+<div class="planb">
+  <p class="planb-tag">If it breaks &middot; Segment 4 Plan B</p>
+  <p>Nothing in this segment needs the network. The <code class="inl">sim</code> fence is the demo; the
+  audit line is local. If you are <strong>ahead of schedule</strong> and want a live
+  <code class="inl">/apply</code>, one caution: keep the target file at the <strong>root</strong> of the
+  session working directory, not in a subdirectory. <code class="inl">/apply</code> builds its file paths
+  with Windows separators, and a nested path in the Linux lab container will not resolve where you expect. A
+  single root-level scratch file is safe. If you're not ahead, skip it — this is the first thing on the cut
+  list.</p>
+</div>
+</div>
+
+<!-- ============================ SEGMENT 5 ============================ -->
+<div class="segment" id="seg5">
+<div class="seg-head">
+  <div class="seg-marks">
+    <span class="seg-clock">46:00 &rarr; 60:00</span>
+    <span class="seg-mins">14 min</span>
+    <span class="seg-file">05-circle-of-life.md</span>
+  </div>
+  <h3>&sect;6.5 — Segment 5: Circle of Life</h3>
+</div>
+
+<p class="beat"><strong>On screen:</strong> <code class="inl">05-circle-of-life.md</code>. Fourteen
+minutes, and the recursion at the end is not optional (<a href="#s8">&sect;8</a>).</p>
+
+<p class="beat"><strong>Open on the running example, one last time — and this is where it pays
+off.</strong> The lesson's first step is you editing a single line of the
+<code class="inl">/summarize-log</code> instruction. That line is real: the shipped file ends its
+instruction with <em>"Be concise and prioritize actionable findings."</em> You change it to something you
+like better, you run it, and the summary reads better.</p>
+
+<p>Then ask it exactly this way, and then stop talking:</p>
+
+<div class="say"><span class="say-tag">Say this</span>
+  <p><strong>"Is it better, or did I get a good roll?"</strong></p>
+</div>
+
+<p>That question is the segment. Everybody in the room has changed a prompt, liked the output, and shipped
+it — engineers and non-engineers alike — and none of them knew which of the two had happened. Let the
+silence sit before you rescue them with the answer.</p>
+
+<p>Then HAL's own version of the same mistake: he states on camera that no 9000 computer has ever made an
+error. That is a <strong>service record, not a measurement</strong> — nobody ever ran the same task twice.
+Six words, then move to the fence.</p>
+
+<p class="beat"><strong>Evals first — the fundamental.</strong> You changed the prompt. Is it better? Most
+teams answer that question by reading one output and feeling good. <code class="inl">/gauntlet</code> exists
+to make prompt changes <em>measurable</em>: it generates against a spec, executes the result, and scores it
+against declarative assertions.</p>
+
+<p class="beat"><strong>The <code class="inl">compare</code> fence — anecdote vs three samples — is the most
+transferable idea in the class.</strong> <code class="inl">/gauntlet</code> defaults to <strong>three
+samples per spec</strong>, and the reason is in the code's own documentation: the same prompt measured
+<strong>5/5 and then 3/5 on consecutive runs</strong> during development. One run is an anecdote.
+<code class="inl">--samples 1</code> is allowed but you have to ask for it. Say the general form out loud,
+because it's what they take to their own project: <span class="spoken">a non-deterministic system needs a
+sample size, and the number 1 is not one.</span></p>
+
+<p class="beat"><strong>The <code class="inl">bars</code> fence — the real scores.</strong> Use the real
+data, not illustrative numbers. Spec <code class="inl">05-configparse</code> — two cycle detectors plus
+exact diagnostics — scored <strong>0/10 on the dev model</strong>. Ten attempts, zero passes. That number is
+doing important work: it is proof that the harness can say "no," which is the only reason to believe it when
+it says "yes." A benchmark everything passes measures nothing.</p>
+
+<p class="beat"><strong>The demo — offline, instant, and it prints the governance line verbatim:</strong></p>
+
+<div class="block"><span class="block-label">Do this</span>
+<pre class="cmd"><code>/gauntlet list</code></pre>
+</div>
+
+<p>You get the pack, its ten specs with their case counts, and then the line that is the whole segment:</p>
+
+<div class="block"><span class="block-label">On screen</span>
+<pre class="out"><code>  backend: NOT AVAILABLE - POWERGENAI_ENABLE_GAUNTLET is not set. The gauntlet executes
+  model-authored code and is off by default; set it deliberately, on a host where that has
+  been approved.</code></pre>
+</div>
+
+<p>(It prints as one long wrapped line — read it aloud rather than expecting the room to parse it.)</p>
+
+<p>Then make the three points it contains:</p>
+
+<ol class="beats">
+  <li><code class="inl">/gauntlet</code> is <strong>the one command in the product that executes
+  model-authored code</strong> — and it is inert unless two environment variables are set
+  deliberately.</li>
+  <li>It <strong>names the isolation it requires</strong> rather than choosing one for you. There is no
+  default, because the tool will not pick an isolation level on your behalf.</li>
+  <li>It <strong>refuses rather than degrades.</strong> There is no fallback that quietly runs generated
+  code as you. Every failure path is a refusal with a reason.</li>
+</ol>
+
+<p>And the third gate: even fully configured, it asks you to type the word <code class="inl">gauntlet</code>
+— not <code class="inl">y</code> — on a screen that doubles as the cost preview, showing the isolation, the
+prompt's hash, the model, and the exact number of gateway calls you are about to spend. Note the benchmark
+packs themselves are <strong>data, never code</strong> — declarative assertions in
+<code class="inl">.psd1</code>, evaluated by the harness. That is the same structured-output principle from
+segment 1, applied to the test suite.</p>
+
+<div class="note">
+  <span class="tag">Pre-empt the sharp attendee</span>
+  <p>Someone who was awake in segment 4 will say "you told us <code class="inl">/task verify</code> was the
+  only thing that executes." Both statements are true and the distinction is the whole governance model:
+  <code class="inl">/task verify</code> executes a <strong>human-authored</strong> command and is the only
+  execution path in the orchestrator; <code class="inl">/gauntlet</code> is the only command anywhere in the
+  product that executes <strong>model-authored</strong> code, which is precisely why it carries three gates
+  instead of one. If you get this question, thank them for it — it means the segment landed.</p>
+</div>
+
+<p class="beat"><strong>Then <code class="inl">/buildfeature</code> and what compounds</strong> — the
+<code class="inl">flow</code> fence. The pipeline you saw at minute two, now with a name for each stage. And
+the compounding argument, which is the real reason this segment exists: once a tool can add commands to
+itself under a gate, the cost of the <em>next</em> command falls — and, more usefully, the cost of
+<em>rejecting a bad one</em> falls too, because the pipeline does the parsing, resolution, and review before
+a human ever looks.</p>
+
+<p>Be careful with the compounding claim: say that the capability compounds, <strong>not</strong> that some
+percentage of these 48 commands was machine-written. You don't have that number and the audit log from
+<a href="#seg4">&sect;6.4</a> points the other way.</p>
+
+<p class="beat"><strong>The recursion — the payoff. Minute 56-ish.</strong> Take the fourth wall down. Four
+layers, stated plainly, as bookkeeping rather than revelation:</p>
+
+<div class="say"><span class="say-tag">Say this</span>
+  <p>AI helped build PowerGenAI. PowerGenAI writes its own commands with AI. AI helped build the certstudy
+  platform I've been projecting from for the last hour. And AI helped write this material — including the
+  slide I told you about at minute nine.</p>
+</div>
+
+<p>Then the sentence that makes it a thesis instead of a party trick, and it is the <em>only</em> part of
+this you must not paraphrase loosely:</p>
+
+<div class="say"><span class="say-tag">Say this — verbatim</span>
+  <p>"Every one of those layers went through a human who read it and said yes. Which is segment four's
+  argument, arriving from the other direction."</p>
+</div>
+
+<p>Then <strong>stop</strong>. Do not add a fifth layer. Do not say "it's turtles all the way down." Do not
+observe that it's meta.</p>
+
+<p class="beat"><strong>Then the five fundamentals.</strong> The <code class="inl">reveal</code> fence lists
+them as takeaway cards — a tool returns structure, one door, context is the product, the human holds the
+gate, measure or you are guessing. Read the card titles and nothing else. The room has just had all five
+demonstrated; re-teaching them here is the most common way presenters lose their last three minutes.</p>
+
+<p class="beat"><strong>Then Daisy Bell — the deck's actual last step, and the setup for your close.</strong>
+It is not an epilogue to the recursion and it is not a curtain call. HAL sings it while Dave pulls his
+boards. Clarke put it in the film because he had watched an IBM 704 at Bell Labs sing it in
+<strong>1961</strong> — genuinely the first song a computer ever sang. Real computing history, fifteen
+seconds, and the gentlest possible landing after an hour about machines being confidently wrong.</p>
+
+<p>The reason it is in the lesson is the last idea in the class: it was <strong>small, complete, and it
+worked.</strong> That is the whole argument for what they should do next.</p>
+
+<p class="beat"><strong>Close on Monday, not on the joke.</strong> The last thing out of your mouth is the
+room's next action, and Daisy Bell has just handed you the line for it:</p>
+
+<div class="say"><span class="say-tag">Say this — the last line</span>
+  <p>"So don't start with a planner. Start with a skill."</p>
+</div>
+
+<p>A folder, a <code class="inl">SKILL.md</code>, a frontmatter block, an instruction body — that turns a
+prompt you retype every week into a command with a name. Then measure it. Then gate what it writes. That
+first one is a Monday-morning job, everything above it is the same shape repeated, and it is exactly what the
+hands-on hour opens with. Send them at that.</p>
+
+<p class="beat"><strong>Order matters and it is easy to get backwards:</strong> recursion payoff → the
+five-fundamentals <code class="inl">reveal</code> → Daisy Bell → the Monday action → stop. The recursion is
+the thesis, the song is the exit, the Monday action is what they leave with. Nothing goes after it — no demo,
+no summary slide, no "any questions" that turns into four minutes.</p>
+
+<div class="planb">
+  <p class="planb-tag">If it breaks &middot; Segment 5 Plan B</p>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>If</th><th>Then</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code class="inl">/gauntlet list</code> fails</td>
+        <td>It shouldn't — it makes no network call and executes nothing, and it was verified running from a bare shell with no session at all (<code class="inl">Set-GenAIGauntlet -CommandInput 'list'</code>, Mode B). If PowerGenAI itself is down, the pack file is committed with the track at <code class="inl">content/tracks/ai-tool-development/sources/gauntlet-pack-scripts.psd1</code></td>
+      </tr>
+      <tr>
+        <td>The terminal is gone entirely</td>
+        <td>The <code class="inl">bars</code> fence has the real scores and the lesson prose carries the gates. <strong>Segment 5 does not require the terminal.</strong> Teach it from the deck</td>
+      </tr>
+      <tr>
+        <td>You are out of time</td>
+        <td>See <a href="#s8">&sect;8</a>. Cut the <code class="inl">/gauntlet list</code> demo, keep the last two steps. The numbers are on the slide</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+</div>
+</section>
+
+<section id="s7">
+<h2><span class="num">&sect;7</span>Demo inventory</h2>
+
+<div class="tablewrap ref" data-label="Reference &middot; ten demos, three live calls">
+<table>
+  <thead><tr><th>#</th><th>Seg</th><th>Demo</th><th>Live model call</th><th>Duration</th><th>Plan B</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="n">D1</td><td class="n">1</td>
+      <td><code class="inl">/buildfeature</code> cold open, answer <code class="inl">N</code></td>
+      <td><strong>Yes</strong></td><td class="n">60–120s</td>
+      <td>Pre-captured audit line from last night's dry run; then screenshots</td>
+    </tr>
+    <tr>
+      <td class="n">D2</td><td class="n">2</td>
+      <td><code class="inl">/provider</code> bare listing</td>
+      <td>No</td><td class="n">10s</td><td>Screenshot</td>
+    </tr>
+    <tr>
+      <td class="n">D3</td><td class="n">2</td>
+      <td><code class="inl">/provider ollama</code> → <code class="inl">/models</code> → <code class="inl">/model</code> → one prompt (make it <code class="inl">/summarize-log</code> if you staged a log, <a href="#s4-night">&sect;4</a> T-24h 8) → <code class="inl">/provider claude</code></td>
+      <td><strong>Yes</strong></td><td class="n">60–90s</td>
+      <td>Show <code class="inl">Get-GenAIProviderRegistry.ps1</code> instead — every endpoint on one screen</td>
+    </tr>
+    <tr>
+      <td class="n">D4</td><td class="n">3</td><td><code class="inl">/memory list</code></td>
+      <td>No</td><td class="n">15s</td><td>Screenshot</td>
+    </tr>
+    <tr>
+      <td class="n">D5</td><td class="n">3</td><td><code class="inl">/memory show &lt;name&gt;</code></td>
+      <td>No</td><td class="n">15s</td><td>Screenshot; the file path is the point</td>
+    </tr>
+    <tr>
+      <td class="n">D6</td><td class="n">3</td>
+      <td>Before/after question → <code class="inl">Recalled:</code> line</td>
+      <td><strong>Yes</strong></td><td class="n">30–60s</td>
+      <td>Screenshot of the recall line; drive the point from D5 + D7</td>
+    </tr>
+    <tr>
+      <td class="n">D7</td><td class="n">3</td><td><code class="inl">/context</code> meter</td>
+      <td>No</td><td class="n">15s</td><td>Screenshot</td>
+    </tr>
+    <tr>
+      <td class="n">D8</td><td class="n">4</td>
+      <td>Audit log read-back (<code class="inl">decision: aborted</code>)</td>
+      <td>No</td><td class="n">20s</td>
+      <td>Screenshot; or simply state it and quote the 202-of-210 figure from <a href="#seg4">&sect;6.4</a></td>
+    </tr>
+    <tr>
+      <td class="n">D9</td><td class="n">4</td>
+      <td><em>Optional</em> live <code class="inl">/apply</code> on a root-level scratch file</td>
+      <td><strong>Yes</strong></td><td class="n">90s+</td>
+      <td><strong>Cut it.</strong> First item on the cut list</td>
+    </tr>
+    <tr>
+      <td class="n">D10</td><td class="n">5</td><td><code class="inl">/gauntlet list</code></td>
+      <td>No</td><td class="n">20s</td><td>The pack file is committed with the track sources</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<p class="beat"><strong>Three live model calls in the whole hour</strong> (D1, D3, D6), plus one optional.
+That is deliberate. Seven of ten demos are entirely offline, which is why this class survives a dead network
+— and saying that to the room in segment 2 is itself a good line.</p>
+
+<p class="beat"><strong>Those same seven also survive a dead TUI.</strong> D2, D4, D5, D7, D8 and D10 — plus
+<code class="inl">/doctor</code> and <code class="inl">/skills</code> — were each verified running as plain
+cmdlets from a bare <code class="inl">pwsh</code> with no REPL, no session, and no network
+(<a href="#s4-modes">&sect;4.4</a>, Mode B). If the interactive UI refuses on the day, you lose the
+<code class="inl">Recalled:</code> line and nothing else on this table.</p>
+</section>
+
+<section id="s8">
+<h2><span class="num">&sect;8</span>Timing recovery</h2>
+
+<p>Check the clock at <strong>22:00</strong> (should be starting segment 3) and at <strong>46:00</strong>
+(should be starting segment 5). Those are the two places recovery is still cheap.</p>
+
+<h3>Cut in this order</h3>
+
+<div class="tablewrap ref" data-label="Reference &middot; the cut list, in order">
+<table>
+  <thead><tr><th>Order</th><th>Cut</th><th>Buys</th><th>Cost</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="n">1</td><td>D9 — segment 4's optional live <code class="inl">/apply</code></td>
+      <td class="n">~2 min</td>
+      <td>None. The <code class="inl">sim</code> fence already steps the chain better than the terminal does</td>
+    </tr>
+    <tr>
+      <td class="n">2</td>
+      <td>D3's model call — do the <code class="inl">/provider</code> listing, <em>say</em> the switch instead of performing it</td>
+      <td class="n">~90s</td>
+      <td>Real but survivable. <strong>Do not cut this if you have already used the switch as a recovery</strong> — then it's already been performed and the segment is intact</td>
+    </tr>
+    <tr>
+      <td class="n">3</td>
+      <td>D1's wait — pivot to the pre-captured audit line the moment it looks slow</td>
+      <td class="n">~90s</td>
+      <td>None if you take it early; painful if you take it at 80 seconds of spinner</td>
+    </tr>
+    <tr>
+      <td class="n">4</td>
+      <td>D6's second model call — keep D4, D5, D7 and the thesis</td>
+      <td class="n">~1 min</td>
+      <td>Meaningful. This is the last cut before you start damaging the class</td>
+    </tr>
+    <tr>
+      <td class="n">5</td><td>D10 — <code class="inl">/gauntlet list</code></td>
+      <td class="n">~30s</td><td>Small. The <code class="inl">bars</code> fence carries the numbers</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<h3>Never cut</h3>
+
+<ul class="beats">
+  <li><strong>Segment 3's context-sources beat.</strong> It is the craft segment and the reason the class is
+  worth an hour. If you must, take the time out of segment 4 — that is what segment 4 is for.</li>
+  <li><strong>Segment 4's AE-35 step.</strong> When you take time out of segment 4, take it from the
+  carve-out detail or the 202-of-210 number, not from here. AE-35 is twenty seconds and it is the segment's
+  argument; the <code class="inl">sim</code> fence steps a gate chain, but AE-35 is the reason anyone wants
+  one.</li>
+  <li><strong>Segment 5's last three steps.</strong> The recursion payoff, the five-fundamentals
+  <code class="inl">reveal</code>, and Daisy Bell into the Monday action. If you arrive at 57:00 with six
+  minutes of material, skip straight to those three and let the room have the ending. An hour that ends on
+  the payoff and skipped a demo is a good class. An hour that ran every demo and got cut off mid-recursion is
+  not.</li>
+  <li><strong>The <code class="inl">/summarize-log</code> thread, in every segment.</strong> It costs a
+  sentence each time and it is what holds the hour together for the non-engineers in the room. It is never
+  the thing to cut, because cutting it saves five sentences and costs the whole spine.</li>
+</ul>
+
+<h3>If you are running <em>short</em></h3>
+
+<p>Do not pad the satire — that is the fastest way to make it stop working. Better: open the floor after
+segment 4's <code class="inl">reveal</code> fence (governance questions are the ones people actually have),
+or show a <code class="inl">SKILL.md</code> body live with <code class="inl">/skills code-review</code>,
+which previews the hands-on hour and takes as long as you want it to.</p>
+</section>
+
+<section id="s9">
+<h2><span class="num">&sect;9</span>Delivering the satire</h2>
+
+<p>The jokes are load-bearing. Each one is the mnemonic for the point it jokes about — HAL's "I'm afraid I
+can't do that" <em>is</em> the human gate, stated backwards — and that is the standard every bit has to meet.
+Two rules govern all of them:</p>
+
+<div class="tenet">
+  <span class="tenet-tag">The two rules</span>
+  <p><strong>A gag whose setup is longer than the point it carries is cut.</strong> No exceptions, no matter
+  how much you like it.</p>
+  <p><strong>If you drop one, don't announce it.</strong> "I had a joke here but we're short on time" is
+  worse than both the joke and the silence.</p>
+</div>
+
+<p class="beat"><strong>And know which ones are not jokes.</strong> Three beats in this table are 2001
+references delivered completely straight — AE-35, "my mind is going", and Daisy Bell. They are arguments and
+endings, not gags, and playing them for laughs is the one reliable way to make them fail. The table's "drop
+it when" column reflects that: the ones that are load-bearing arguments are the ones you never drop.</p>
+
+<div class="tablewrap ref" data-label="Reference &middot; the hooks, and when to drop them">
+<table>
+  <thead><tr><th>Hook</th><th>How to land it</th><th>Drop it when</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>S1 — bone to spaceship</strong></td>
+      <td>One line over the <code class="inl">flow</code> fence. Name the bone as the first tool and let the cut do the work. Never explain it</td>
+      <td>Never — it's one sentence and it costs nothing. But don't repeat it</td>
+    </tr>
+    <tr>
+      <td><strong>S1 — planting the 4th wall</strong></td>
+      <td>Flat aside, no smile, then move on instantly. Do not build on it in segments 2–4</td>
+      <td>Never drop the <em>plant</em> — but if the room is cold, deliver it as a plain fact rather than a wink. It lands harder at minute 57 for having been unfunny at minute nine</td>
+    </tr>
+    <tr>
+      <td><strong>S2 — the monolith doesn't care who touches it</strong></td>
+      <td>Say it over the <code class="inl">flow</code> fence, then immediately perform the <code class="inl">/provider</code> switch so the switch is the evidence</td>
+      <td>Drop it if you're already mid-recovery. Then the <em>recovery</em> is the line and the gag is noise on top of it</td>
+    </tr>
+    <tr>
+      <td><strong>S3 — "my mind is going"</strong></td>
+      <td><strong>Straight, not funny.</strong> It's a death scene. Describe it as the failure mode and let the audience decide whether to laugh. Do not do the voice</td>
+      <td>Drop it entirely in a cold or mandatory-attendance room. The fundamental — context is the product — is completely intact without it</td>
+    </tr>
+    <tr>
+      <td><strong>S4 — the AE-35 unit</strong></td>
+      <td>Twenty seconds, flat, straight into the <code class="inl">decision</code> fence. <strong>This one is not a joke and must not be delivered as one</strong> — it is the segment's argument. Land on "model quality was never the variable"</td>
+      <td><strong>Never.</strong> It is segment 4's centrepiece and the safest 2001 beat in the deck — no tonal risk, and the room already knows the scene</td>
+    </tr>
+    <tr>
+      <td><strong>S4 — the line, inverted</strong></td>
+      <td>One line over the <code class="inl">reveal</code> fence, then straight to the audit log. The risk is earnestness, not offence. Secondary to AE-35 — don't spend equally on both</td>
+      <td>Drop it when you're behind. AE-35 and the <code class="inl">sim</code> fence make the point unaided</td>
+    </tr>
+    <tr>
+      <td><strong>S5 — the recursion</strong></td>
+      <td>Deadpan bookkeeping. Four layers, name the human in each, stop</td>
+      <td><strong>Never.</strong> This is the payoff and it's the course's thesis</td>
+    </tr>
+    <tr>
+      <td><strong>S5 — Daisy Bell</strong></td>
+      <td>Straight and warm, <em>after</em> the recursion and the five fundamentals, as the setup for "start with a skill". The 1961 IBM 704 detail is true and worth its fifteen seconds</td>
+      <td>Drop the history if you're at 59:00; never drop "small and complete" or the Monday action it sets up</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<p class="beat"><strong>On the recursion specifically.</strong> The two ways to lose it are smugness ("look
+how meta this is") and overselling ("this changes everything"). Neither is funny and both undercut the
+argument, because the argument is <em>modest</em>: a human read every layer. Say it the way you'd read a
+changelog. If you find yourself pausing for effect, you have already lost it.</p>
+</section>
+
+<section id="s10">
+<h2><span class="num">&sect;10</span>Anticipated questions</h2>
+
+<details class="fold" id="fold-q">
+  <summary>Eleven questions and their answers — open when you need one</summary>
+  <div class="foldbody">
+
+  <div class="qa">
+    <p class="q">"Can it write straight to prod?"</p>
+    <p>No. There are exactly three write paths — <code class="inl">/buildfeature</code>,
+    <code class="inl">/apply</code>, and <code class="inl">/task run</code> — and all three stop at a human
+    confirm. <code class="inl">/apply</code> takes an automatic checkpoint <em>before</em> it writes and
+    prints the undo id. Writes land in the active session's working directory, which a human chose. So
+    "straight to prod" would require someone to point a session at prod and type <code class="inl">y</code>
+    — which is the same exposure <code class="inl">git push</code> has always had. The tool didn't add a
+    risk; it added a diff and a confirm in front of one.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">"What stops it going rogue?"</p>
+    <p>Four rules that no profile relaxes, and a test asserts they're identical in both: every write is
+    human-confirmed; model output is never piped into <code class="inl">/run</code> or
+    <code class="inl">!</code>; generated code is statically validated before
+    <code class="inl">/gauntlet</code> executes it; and a distilled memory never overwrites a human-authored
+    fact. Beyond that: generated code is never executed by the write pipelines at all — not by
+    <code class="inl">/apply</code>, not by <code class="inl">/buildfeature</code>, not by
+    <code class="inl">/task plan</code> or <code class="inl">/task run</code>.</p>
+    <p>Exactly two things in the product execute anything, and the distinction between them is the governance
+    model, so state both. <strong><code class="inl">/task verify</code></strong> is the only execution path in
+    the orchestrator, and what it runs is a <strong>human-authored</strong> command — the model neither writes
+    it nor runs it — behind three gates, off by default and unset on IL5.
+    <strong><code class="inl">/gauntlet</code></strong> is the only command anywhere that executes
+    <strong>model-authored</strong> code, which is exactly why it carries two environment gates plus a typed
+    confirmation and refuses rather than degrading when it can't name its isolation.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">"Does this work offline?"</p>
+    <p>The tool does; the model doesn't. <code class="inl">/doctor</code>, <code class="inl">/memory</code>,
+    <code class="inl">/git</code>, <code class="inl">/checkpoint</code>, <code class="inl">/session</code> and
+    <code class="inl">/gauntlet list</code> are all local — the git engine is pure PowerShell, so version
+    control and memory history work with no <code class="inl">git</code> binary on the box at all. Anything
+    that produces a model <em>answer</em> needs a model. But "a model" can be Ollama on your own network,
+    which you watched me switch to in one command at minute fifteen. Air-gapped is a provider question, not an
+    architecture question — and that's only true because of segment 2.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">"What about our data?"</p>
+    <p>Three specifics. The triage collectors are read-only and run redaction before anything is sent —
+    nothing on the host is modified. <code class="inl">/context</code> tells you what the standing prompt
+    costs and the <code class="inl">Recalled:</code> line names every fact injected, so an answer is never
+    silently shaped by something you can't see. And the only things that leave the box are what you typed and
+    what you deliberately staged — attachments are explicit and capped at 200KB, and the relevance scorer
+    ignores attachment text specifically so a large file can't drag unrelated facts into your prompt. Memory
+    itself is markdown files on your own disk.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">"Did an AI write this class?"</p>
+    <p>Yes — and this is segment 5's payoff, so if you get this question early, say "yes" and promise the rest
+    at minute 56. Don't spend it early. The full answer: AI helped build PowerGenAI; PowerGenAI writes its own
+    commands with AI; AI helped build the platform this is projected from; and AI helped write this material.
+    Every layer went through a human who read it and said yes — which is exactly segment 4's argument arriving
+    from the other direction. Deliver it flat. The interesting claim isn't that AI wrote it, it's that the
+    review step is what makes any of it trustworthy.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">"Which model is this? Is it ChatGPT?"</p>
+    <p>Today it's running through the Claude Code CLI. The point of segment 2 is that the answer to this
+    question is a runtime setting, not an architectural commitment — and the product is deliberately named for
+    the capability rather than the vendor, because the gateway it targets onboards models from several.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">"Why did it say 'JSON mode: unavailable'?"</p>
+    <p>Because the CLI backend has no structured-response mode, so the pipeline used its fence contract
+    instead. Two paths to the same structured result, and it picks the one the backend supports. It's a good
+    illustration of segment 1: what matters is that the output is <em>structure</em>, not how the structure was
+    requested.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">"Who reviews the code it generates? What if it's wrong?"</p>
+    <p>You do, at the confirm prompt, with a numbered listing and — when overwriting — a diff. Before you see
+    it, it has already been AST-parsed, had its command and parameter references resolved against your real
+    session, and been reviewed by a second, faster model whose critique is advisory only. If that reviewer
+    <em>couldn't run</em>, you're told so explicitly rather than being shown a silent zero concerns — which is
+    a nice detail to point at, because a review that fails quietly is worse than no review.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">"Do I have to write PowerShell?"</p>
+    <p>No. Every fundamental in this hour is language-neutral: one choke point, context as the product,
+    structured output, a human gate, measurable evals. PowerGenAI is the evidence, not the assignment. Build it
+    in Python — the five things you need to get right are identical.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">"Can I run this today?"</p>
+    <p>The hands-on hour is next and it starts from zero. One thing to flag now so nothing surprises you: what
+    you're watching me use is my lab environment on my own hardware. In the hands-on hour you'll be on
+    <code class="inl">api.genai.mil</code> with your own issued keys in a dissolvable environment. Different
+    backend, same tool, same five fundamentals — and switching between them is, again, one command.</p>
+  </div>
+
+  <div class="qa">
+    <p class="q">"How do I make it forget something?"</p>
+    <p><code class="inl">/memory rm &lt;name&gt;</code>, which confirms first. Or delete the file — it's
+    markdown on your disk. And because every memory change is committed to a git repository the tool maintains,
+    <code class="inl">/memory history</code> and <code class="inl">/memory undo</code> work even on a machine
+    with no git installed.</p>
+  </div>
+
+  </div>
+</details>
+</section>
+
+<section id="s11">
+<h2><span class="num">&sect;11</span>Two backends — do not conflate them when answering</h2>
+
+<p>You are on the <strong><code class="inl">claude</code></strong> provider in a homelab lab shell, with
+<strong>Ollama</strong> as the fallback. There is no gateway key anywhere in your setup.</p>
+
+<p>Students, in the hands-on hour, are on <strong><code class="inl">api.genai.mil</code></strong> (the
+<code class="inl">stark</code> provider) with their own issued keys in a dissolvable environment, and they
+will set <code class="inl">POWERGENAI_PROFILE=open</code> because their workstations aren't accredited.</p>
+
+<p>This matters exactly once: when someone asks "what do I need to set up?", answer for <em>their</em>
+environment, not yours. If you answer with what's on your screen you'll tell them there's nothing to
+configure, and there is. Point them at the playbook's Section 0 and move on.</p>
+</section>
+
+<section id="s12">
+<h2><span class="num">&sect;12</span>If everything is on fire</h2>
+
+<div class="planb">
+  <p class="planb-tag">If it breaks &middot; three independent failures, three survivals</p>
+
+  <p>There are three independent things that could fail — the model, the TUI, and the terminal — and the class
+  survives each of them separately:</p>
+
+  <ul class="beats">
+    <li><strong>The model dies.</strong> Seven of ten demos never needed it. Switch providers and name it as
+    segment 2 (<a href="#s3">&sect;3</a>), or run the offline set.</li>
+    <li><strong>The TUI refuses.</strong> Mode B (<a href="#s4-modes">&sect;4.4</a>) runs the same seven demos
+    as cmdlets from a bare shell, verified. The room cannot tell the difference except that there's no
+    header.</li>
+    <li><strong>The terminal is gone entirely.</strong> Everything below.</li>
+  </ul>
+
+  <p>Seven of the ten demos are offline, the two segments with the least terminal dependency (4 and 5) are also
+  the two that carry the strongest arguments, and every artifact you would have shown is committed as a
+  file:</p>
+
+  <ul class="beats">
+    <li>The lesson deck is the class. It was designed so the fences are the slides.</li>
+    <li>Screenshot tab, second browser tab, in segment order.</li>
+    <li><code class="inl">content/tracks/ai-tool-development/sources/</code> in the certstudy repo holds the
+    README excerpt, the CLAUDE.md excerpt, the gauntlet pack, and an example skill — open them in an editor
+    tab.</li>
+  </ul>
+
+  <p>And if the <em>platform</em> is gone too, you still have the five fundamentals and a whiteboard, which is
+  what you'd have had before any of this existed. Say the five things, tell the bone story, and give them the
+  Monday action. That's a class.</p>
+</div>
+</section>
+
+<section id="s13">
+<h2><span class="num">&sect;13</span>Appendix — the claims in this guide, and where they come from</h2>
+
+<p>Every PowerGenAI statement in this document was confirmed against
+<code class="inl">/Users/jasonpatton/power-genai</code> before it was written down. If an attendee challenges
+one, this is where you look.</p>
+
+<details class="fold" id="fold-claims">
+  <summary>The claims table — 31 rows, plus what this guide deliberately does not claim</summary>
+  <div class="foldbody">
+
+  <div class="tablewrap ref" data-label="Reference &middot; claim → source">
+  <table>
+    <thead><tr><th>Claim</th><th>Source</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>636 commits, 48 public command files, 228 private functions, ~44,134 lines, 225 test files, 1,832 <code class="inl">It</code> assertions</td>
+        <td>Repo counts (<code class="inl">git rev-list --count HEAD</code>, <code class="inl">Public/</code>, <code class="inl">Private/</code>, <code class="inl">tests/</code>)</td>
+      </tr>
+      <tr>
+        <td>PowerShell <strong>7.6+</strong>, manifest fails fast under 5.1</td>
+        <td><code class="inl">README.md</code> Requirements; <code class="inl">CLAUDE.md</code> golden rule 1</td>
+      </tr>
+      <tr>
+        <td>Action vs Prompt command types; 47 of the 48 <code class="inl">Public/</code> files self-register, <strong>50</strong> registrations (a few files register more than one command)</td>
+        <td><code class="inl">Register-GenAISlashCommand -Type</code> at the bottom of each <code class="inl">Public/*.ps1</code>; <code class="inl">CLAUDE.md</code> golden rule 4. Recount with <code class="inl">grep -h '^Register-GenAISlashCommand' Public/*.ps1 | wc -l</code></td>
+      </tr>
+      <tr>
+        <td><code class="inl">/summarize-log</code> is a real shipped command, registered <strong>Prompt</strong>: reads the last ~400 lines, redacts secrets, caps the body at 12,000 chars keeping the tail</td>
+        <td><code class="inl">Public/Get-GenAILogSummary.ps1</code>; <code class="inl">Private/ConvertTo-GenAITextPrompt.ps1</code> (<code class="inl">Protect-GenAISensitiveText</code>, <code class="inl">-MaxChars 12000 -KeepTail</code>)</td>
+      </tr>
+      <tr>
+        <td>The instruction line segment 5 edits — <em>"Be concise and prioritize actionable findings"</em></td>
+        <td><code class="inl">Public/Get-GenAILogSummary.ps1</code> — the <code class="inl">$instruction</code> string literal, verbatim</td>
+      </tr>
+      <tr>
+        <td>One provider choke point; no endpoint constants elsewhere</td>
+        <td><code class="inl">Private/Get-GenAIProviderRegistry.ps1</code>; <code class="inl">CLAUDE.md</code> golden rule 2</td>
+      </tr>
+      <tr>
+        <td>Four providers: <code class="inl">stark</code> (default), <code class="inl">ollama</code>, <code class="inl">openwebui</code>, <code class="inl">claude</code></td>
+        <td><code class="inl">Get-GenAIProviderRegistry</code>; <code class="inl">README.md</code> Providers</td>
+      </tr>
+      <tr>
+        <td><code class="inl">claude</code> provider = CLI shell-out, pure-chat, tools disabled, <strong>buffered not streamed</strong></td>
+        <td><code class="inl">Private/Invoke-GenAIBuildCall.ps1</code>; <code class="inl">README.md</code> Providers table</td>
+      </tr>
+      <tr>
+        <td><code class="inl">/buildfeature</code> under <code class="inl">claude</code> uses the fence contract, not JSON mode</td>
+        <td><code class="inl">Public/New-GenAIFeature.ps1</code> — <code class="inl">Kind -eq 'cli'</code> branch sets <code class="inl">$jsonMode = $false</code></td>
+      </tr>
+      <tr>
+        <td><code class="inl">/buildfeature</code>: static validation only, ≤3 retries, advisory fast-model critique, confirm-before-save, audit log</td>
+        <td><code class="inl">Public/New-GenAIFeature.ps1</code>; <code class="inl">README.md</code> <code class="inl">/buildfeature</code></td>
+      </tr>
+      <tr>
+        <td>The critique announces when it <em>couldn't run</em> rather than reporting zero concerns</td>
+        <td><code class="inl">Private/Get-GenAIFeatureCritique.ps1</code> (<code class="inl">$script:genAICritiqueFailed</code>)</td>
+      </tr>
+      <tr>
+        <td><code class="inl">/apply</code> chain: critique → syntax gate (hard abort) → diff → <code class="inl">y/N</code> → auto-checkpoint → write; never executes</td>
+        <td><code class="inl">Public/Invoke-GenAIApply.ps1</code>; <code class="inl">README.md</code> Git/checkpoints/AI-apply</td>
+      </tr>
+      <tr>
+        <td>210 recorded <code class="inl">/buildfeature</code> runs — 202 aborted, 8 failed, 0 saved</td>
+        <td><code class="inl">Logs/buildfeature-audit.jsonl</code> on the dev box. <strong>Local runtime state — <code class="inl">Logs/</code> is gitignored</strong>, so it is one developer's log, not a shipped artifact. Recount with <code class="inl">Get-Content Logs/buildfeature-audit.jsonl | ForEach-Object { $_ | ConvertFrom-Json } | Group-Object decision</code></td>
+      </tr>
+      <tr>
+        <td>Tests never hit the network (one documented exception: a hermetic child <code class="inl">pwsh</code> for the verify sink)</td>
+        <td><code class="inl">CLAUDE.md</code> Test conventions</td>
+      </tr>
+      <tr>
+        <td><code class="inl">/task verify</code> is the only execution path <strong>in the orchestrator</strong>; human-authored command; three gates; off by default and unset on IL5</td>
+        <td><code class="inl">README.md</code> Tasks — Governance; <code class="inl">POWERGENAI_ENABLE_VERIFY</code> row in Configuration</td>
+      </tr>
+      <tr>
+        <td><code class="inl">/gauntlet</code> is the only command that executes <strong>model-authored</strong> code</td>
+        <td><code class="inl">README.md</code> Highlights; <code class="inl">Public/Set-GenAIGauntlet.ps1</code> <code class="inl">.DESCRIPTION</code></td>
+      </tr>
+      <tr>
+        <td>Four rules no profile relaxes</td>
+        <td><code class="inl">README.md</code> Profiles — "What <code class="inl">open</code> does NOT change"</td>
+      </tr>
+      <tr>
+        <td>Memory: markdown files, index capped at 8000 chars, recall injects ≤3 facts / 6000 chars</td>
+        <td><code class="inl">README.md</code> Memory; <code class="inl">CLAUDE.md</code> Architecture (recall section)</td>
+      </tr>
+      <tr>
+        <td>Scorer weights triggers heaviest; only typed text is scored, not attachments</td>
+        <td><code class="inl">README.md</code> Relevance recall; <code class="inl">Private/Invoke-GenAIChatTurn.ps1</code></td>
+      </tr>
+      <tr>
+        <td><code class="inl">Recalled:</code> line prints in the TUI only</td>
+        <td><code class="inl">Private/Invoke-GenAIChatTurn.ps1</code> — gated on <code class="inl">genAITuiActive</code></td>
+      </tr>
+      <tr>
+        <td><code class="inl">/remember</code> with no <code class="inl">--type</code> defaults to <code class="inl">project</code> → <strong>workspace</strong> scope, keyed to the working directory</td>
+        <td><code class="inl">Public/New-GenAIMemory.ps1</code>; <code class="inl">README.md</code> Memory. Verified by running it: the file lands under <code class="inl">Memory/workspaces/&lt;dir-slug&gt;/</code></td>
+      </tr>
+      <tr>
+        <td>A fact's derived name — e.g. <code class="inl">class-lab-gateway-listens-on-port</code></td>
+        <td><code class="inl">New-GenAIMemory.ps1:95–96</code>. Verified by running <code class="inl">/remember</code> and reading the printed name</td>
+      </tr>
+      <tr>
+        <td>Every <code class="inl">Public/</code> command is an exported cmdlet, callable with no TUI or session</td>
+        <td><code class="inl">PowerGenAI.psm1</code> — <code class="inl">Export-ModuleMember -Function $public.BaseName</code>. Verified by running ten of them from a bare <code class="inl">pwsh -c</code></td>
+      </tr>
+      <tr>
+        <td><code class="inl">/doctor</code> reports <strong>55</strong> registered slash commands at runtime</td>
+        <td>Measured against the live registry after import: 50 registrations across the <code class="inl">Public/</code> files + 4 built-in skills + the built-in <code class="inl">/clear</code> in <code class="inl">PowerGenAI.psm1</code></td>
+      </tr>
+      <tr>
+        <td>Headless (<code class="inl">-Prompt</code>) <strong>does</strong> honour <code class="inl">POWERGENAI_PROVIDER</code></td>
+        <td><code class="inl">Private/Invoke-GenAIHeadlessChat.ps1:38–39</code> — note <code class="inl">Start-GenAIChat</code> returns to it <em>before</em> its own provider block, so the headless helper does this itself</td>
+      </tr>
+      <tr>
+        <td>A failed headless turn emits <strong>nothing</strong> in <code class="inl">text</code> mode; only <code class="inl">-OutputFormat json</code> reports <code class="inl">ok:false</code></td>
+        <td><code class="inl">Invoke-GenAIHeadlessChat.ps1</code> <code class="inl">.DESCRIPTION</code>; verified by running a failing turn in both formats</td>
+      </tr>
+      <tr>
+        <td>Under <code class="inl">claude</code>, the displayed model id is the gateway default, not what the CLI runs</td>
+        <td><code class="inl">Private/Resolve-GenAIClaudeModel.ps1</code> (non-claude candidates are skipped; falls back to <code class="inl">POWERGENAI_CLAUDE_MODEL</code>, else <code class="inl">sonnet</code>). Verified: headless JSON reported <code class="inl">gemini-3.1-pro-preview</code> under the <code class="inl">claude</code> provider</td>
+      </tr>
+      <tr>
+        <td>Claude-family ids are <code class="inl">sonnet</code>/<code class="inl">opus</code>/<code class="inl">haiku</code>/<code class="inl">fable</code> or an explicit <code class="inl">claude-*</code></td>
+        <td><code class="inl">Private/Test-GenAIClaudeModel.ps1</code></td>
+      </tr>
+      <tr>
+        <td><code class="inl">pwsh -c</code> launching refuses the interactive UI; the container terminal is 225x59 and renders the mascot</td>
+        <td>Observed in the running lab container</td>
+      </tr>
+      <tr>
+        <td>Memory store is a git repo; no <code class="inl">git</code> binary required</td>
+        <td><code class="inl">README.md</code> History and undo</td>
+      </tr>
+      <tr>
+        <td><code class="inl">/gauntlet</code>: three samples by default; the same prompt scored <strong>5/5 then 3/5</strong></td>
+        <td><code class="inl">Public/Set-GenAIGauntlet.ps1</code> <code class="inl">.DESCRIPTION</code>; <code class="inl">README.md</code> Highlights</td>
+      </tr>
+      <tr>
+        <td><code class="inl">05-configparse</code> scored <strong>0/10</strong> on the dev model</td>
+        <td><code class="inl">Gauntlet/packs/scripts/pack.psd1</code> spec list comment</td>
+      </tr>
+      <tr>
+        <td><code class="inl">/gauntlet</code> gates 1 &amp; 2 (env), gate 3 (typed <code class="inl">gauntlet</code>); refuses rather than degrades</td>
+        <td><code class="inl">Private/Test-GenAIGauntletBackend.ps1</code>; <code class="inl">Public/Set-GenAIGauntlet.ps1</code></td>
+      </tr>
+      <tr>
+        <td>Benchmark packs are <strong>data, never code</strong></td>
+        <td><code class="inl">Gauntlet/packs/scripts/cases/*.psd1</code> — declarative assertions only</td>
+      </tr>
+      <tr>
+        <td>Skills: a folder with <code class="inl">SKILL.md</code>; <code class="inl">context</code> from a fixed allowlist (<code class="inl">git-diff-staged</code>, <code class="inl">git-diff</code>, <code class="inl">git-status</code>, <code class="inl">repo-tree</code>)</td>
+        <td><code class="inl">README.md</code> Skills; <code class="inl">Skills/*/SKILL.md</code></td>
+      </tr>
+      <tr>
+        <td><code class="inl">/attach</code> cap of 200KB; triage read-only with redaction</td>
+        <td><code class="inl">README.md</code> command reference; Security notes (IL5)</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Four things this guide deliberately does <em>not</em> claim</h3>
+
+  <ul class="beats">
+    <li><strong>Do not say <code class="inl">/buildfeature</code> requires an HTTP provider.</strong> The
+    README says so at line 298, but the code disagrees — <code class="inl">Invoke-GenAIBuildCall</code>
+    handles the <code class="inl">cli</code> provider explicitly and <code class="inl">New-GenAIFeature</code>
+    branches for it. It works under <code class="inl">claude</code>, which is what your cold open depends on.
+    (The README line is stale and should be fixed separately; don't fix it on stage.)</li>
+    <li><strong>Do not promise token-by-token streaming during this class.</strong> The
+    <code class="inl">claude</code> provider is buffered. Streaming is real on the HTTP providers, but you are
+    not demoing one.</li>
+    <li><strong>Do not say the header shows which model answered.</strong> Under
+    <code class="inl">claude</code> it shows the gateway default unless you set one
+    (<a href="#s4">&sect;4</a>). Fix it in pre-flight rather than explaining it on stage.</li>
+    <li><strong>Do not present DEPOT-SQL-02, the 14:02 timestamp, the forty-one binds or the sixty-an-hour
+    scanner baseline as measurements.</strong> <code class="inl">/summarize-log</code> is a real command in
+    this product; that log is not from this repository. It is the deck's worked scenario, written to be the one
+    every ops person in the room recognises. Say exactly that if you are asked — the example does not need to
+    be real to be true, and claiming it is real is the one thing in this hour that would cost you the
+    room.</li>
+  </ul>
+
+  </div>
+</details>
+</section>
+
+<footer>
+  <p>AI Tool Development Fundamentals &mdash; instructor guide. Single file, no external requests; opens
+  offline and prints. The segment clock is optional, stores nothing, makes no sound, and never scrolls the
+  page for you.</p>
+</footer>
+
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var root = document.documentElement;
+
+  /* ---- theme toggle (persisted best-effort; harmless if storage is blocked) ---- */
+  try {
+    var saved = window.localStorage.getItem("pgai-guide-theme");
+    if (saved === "light" || saved === "dark") { root.setAttribute("data-theme", saved); }
+  } catch (e) { /* file:// with storage disabled — keep the dark default */ }
+
+  var themeBtn = document.getElementById("themeBtn");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+      root.setAttribute("data-theme", next);
+      try { window.localStorage.setItem("pgai-guide-theme", next); } catch (e) {}
+    });
+  }
+
+  var printBtn = document.getElementById("printBtn");
+  if (printBtn) { printBtn.addEventListener("click", function () { window.print(); }); }
+
+  /* ---- collapsed reference sections must still print in full ---- */
+  var folds = document.querySelectorAll("details.fold");
+  var reopened = [];
+  function openAllForPrint() {
+    reopened = [];
+    Array.prototype.forEach.call(folds, function (d) {
+      if (!d.open) { d.open = true; reopened.push(d); }
+    });
+  }
+  function restoreAfterPrint() {
+    reopened.forEach(function (d) { d.open = false; });
+    reopened = [];
+  }
+  window.addEventListener("beforeprint", openAllForPrint);
+  window.addEventListener("afterprint", restoreAfterPrint);
+  if (window.matchMedia) {
+    var mq = window.matchMedia("print");
+    var onMq = function (e) { if (e.matches) { openAllForPrint(); } else { restoreAfterPrint(); } };
+    if (mq.addEventListener) { mq.addEventListener("change", onMq); }
+    else if (mq.addListener) { mq.addListener(onMq); }
+  }
+
+  /* ======================================================================
+     The segment clock.
+
+     Contiguous marks: 0:00, 12:00, 22:00, 35:00, 46:00, ends 60:00.
+     It never scrolls the page, never makes a sound, and persists nothing.
+     Everything below is optional chrome — the document reads fine with the
+     clock untouched.
+     ====================================================================== */
+
+  var SEGMENTS = [
+    { n: 1, start: 0,  end: 12, name: "The Dawn of Tools" },
+    { n: 2, start: 12, end: 22, name: "The Monolith Has One Door" },
+    { n: 3, start: 22, end: 35, name: "My Mind Is Going" },
+    { n: 4, start: 35, end: 46, name: "I'm Afraid I Can't Do That" },
+    { n: 5, start: 46, end: 60, name: "Circle of Life" }
+  ];
+  var TOTAL = 60;
+
+  var elapsedEl = document.getElementById("elapsed");
+  var segEl     = document.getElementById("whereSeg");
+  var subEl     = document.getElementById("whereSub");
+  var startBtn  = document.getElementById("tStart");
+  var resetBtn  = document.getElementById("tReset");
+  var jumpLinks = document.querySelectorAll(".jump a");
+
+  var running = false;
+  var baseMs = 0;          /* accumulated time from previous runs */
+  var startedAt = 0;       /* wall clock at the last start */
+  var ticker = null;
+
+  function nowMs() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+
+  function elapsedMs() {
+    return running ? baseMs + (nowMs() - startedAt) : baseMs;
+  }
+
+  function mmss(totalSeconds) {
+    var s = Math.max(0, Math.floor(totalSeconds));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
+  }
+
+  function segmentAt(minutes) {
+    for (var i = 0; i < SEGMENTS.length; i++) {
+      if (minutes < SEGMENTS[i].end) { return SEGMENTS[i]; }
+    }
+    return null; /* past 60:00 */
+  }
+
+  function markLink(n) {
+    Array.prototype.forEach.call(jumpLinks, function (a) {
+      if (a.getAttribute("data-seg") === String(n)) { a.className = "now"; }
+      else { a.className = ""; }
+    });
+  }
+
+  function render() {
+    var ms = elapsedMs();
+    var secs = ms / 1000;
+    var mins = secs / 60;
+
+    elapsedEl.textContent = mmss(secs);
+    elapsedEl.className = "elapsed" + (running ? " running" : "") + (mins >= TOTAL ? " over" : "");
+
+    if (!running && ms === 0) {
+      segEl.textContent = "Clock not running";
+      subEl.textContent = "optional · the guide works without it";
+      subEl.className = "where-sub";
+      markLink(0);
+      return;
+    }
+
+    var seg = segmentAt(mins);
+    if (!seg) {
+      segEl.textContent = "Past the hour";
+      subEl.textContent = mmss((mins - TOTAL) * 60) + " over · land the Monday action";
+      subEl.className = "where-sub late";
+      markLink(5);
+      return;
+    }
+
+    var into = (mins - seg.start) * 60;
+    var left = (seg.end - mins) * 60;
+    segEl.textContent = "Segment " + seg.n + " · " + seg.name;
+    subEl.textContent = mmss(into) + " in · " + mmss(left) + " left · next mark " +
+                        (seg.end === TOTAL ? "60:00" : seg.end + ":00") +
+                        (running ? "" : " · paused");
+    subEl.className = "where-sub" + (left <= 60 ? " late" : "");
+    markLink(seg.n);
+  }
+
+  function start() {
+    if (running) { return; }
+    running = true;
+    startedAt = nowMs();
+    startBtn.textContent = "pause";
+    startBtn.setAttribute("data-state", "running");
+    ticker = window.setInterval(render, 250);
+    render();
+  }
+
+  function pause() {
+    if (!running) { return; }
+    baseMs = elapsedMs();
+    running = false;
+    window.clearInterval(ticker);
+    ticker = null;
+    startBtn.textContent = "start";
+    startBtn.setAttribute("data-state", "stopped");
+    render();
+  }
+
+  function reset() {
+    running = false;
+    if (ticker) { window.clearInterval(ticker); ticker = null; }
+    baseMs = 0;
+    startedAt = 0;
+    startBtn.textContent = "start";
+    startBtn.setAttribute("data-state", "stopped");
+    render();
+  }
+
+  if (startBtn) {
+    startBtn.addEventListener("click", function () { if (running) { pause(); } else { start(); } });
+  }
+  if (resetBtn) { resetBtn.addEventListener("click", reset); }
+
+  render();
+})();
+</script>
+
+</body>
+</html>
