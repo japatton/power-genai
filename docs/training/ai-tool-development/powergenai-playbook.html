@@ -605,11 +605,37 @@ you were given into it. Set <code class="inl">$src</code> to the folder that <em
 <code class="inl">PowerGenAI.psd1</code>, then paste the whole block:</p>
 <div class="block">
   <span class="block-label">powershell</span>
-  <pre class="code"><code>$src  = 'C:\Lab\PowerGenAI'
+  <pre class="code"><code>$src  = "$HOME\LAB\PowerGenAI"
 $dest = "$HOME\Documents\PowerShell\Modules\PowerGenAI"
 New-Item -ItemType Directory -Path $dest -Force | Out-Null
-Copy-Item -Path (Join-Path $src '*') -Destination $dest -Recurse -Force</code></pre>
+Copy-Item -Path (Join-Path $src '*') -Destination $dest -Recurse -Force
+Get-ChildItem -Path $dest -Recurse -File | Unblock-File</code></pre>
 </div>
+<div class="warn">
+  <span class="tag">Why the last line matters</span>
+  <p>Files that arrived from a share, a zip or a download carry Windows' mark-of-the-web, and
+  PowerShell refuses to load blocked scripts under the usual <code class="inl">RemoteSigned</code>
+  policy. <code class="inl">Unblock-File</code> clears it. Skip it and
+  <code class="inl">Import-Module</code> fails for a reason the error text does not make obvious.</p>
+</div>
+
+<h3>0.3 &nbsp;If the module still will not import: execution policy</h3>
+<p>Most managed Windows builds set an execution policy by group policy. Check which scope is
+winning:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>Get-ExecutionPolicy -List</code></pre>
+</div>
+<p>If the effective policy is <code class="inl">Restricted</code> or <code class="inl">AllSigned</code>,
+allow scripts <em>for this session only</em> — no admin rights needed, and it disappears when you
+close the window:</p>
+<div class="block">
+  <span class="block-label">powershell</span>
+  <pre class="code"><code>Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass</code></pre>
+</div>
+<p>If <code class="inl">MachinePolicy</code> or <code class="inl">UserPolicy</code> is the scope
+setting it, process scope cannot override it — that is a group policy question for whoever built the
+image, not something to fight from the prompt.</p>
 <p>Confirm the layout. <strong>Six items</strong> — that is the complete deployment; nothing else from
 the repo is needed on a target box:</p>
 <div class="block">
