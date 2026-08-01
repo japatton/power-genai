@@ -106,6 +106,49 @@ Describe 'Import-GenAISkill' {
     }
 }
 
+Describe 'A registered skill actually FIRES when invoked' {
+
+    # The gap that let a real bug ship: the tests below assert a skill REGISTERS, which it always
+    # did. Nothing invoked its action, and the action threw on every call - Import-GenAISkill uses
+    # .GetNewClosure() to capture the per-skill variable, and that rebinds the scriptblock to a new
+    # dynamic module where the module's PRIVATE functions are invisible. Every skill returned an
+    # ErrorRecord instead of a prompt, and the TUI's Prompt branch silently does nothing when no
+    # string comes back. Registered, listed in /help, and completely inert.
+
+    It 'returns a non-empty PROMPT STRING, not an error record' {
+        InModuleScope PowerGenAI {
+            foreach ($name in @($script:GenAISkills.Keys)) {
+                $captured = @(& $script:GenAISlashCommands[$name].Action 'do the thing' *>&1)
+                $errors   = @($captured | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+                @($errors).Count | Should -Be 0 -Because "/$name threw: $(($errors | Select-Object -First 1).Exception.Message)"
+
+                $strings = @($captured | Where-Object { $_ -is [string] })
+                @($strings).Count | Should -BeGreaterThan 0 -Because "/$name produced no prompt string, so the TUI would silently do nothing"
+                ([string]($strings | Select-Object -Last 1)).Length | Should -BeGreaterThan 20 -Because "/$name's prompt should carry its instruction body"
+            }
+        }
+    }
+
+    It 'includes the user input and the skill body in the composed prompt' {
+        InModuleScope PowerGenAI {
+            $captured = @(& $script:GenAISlashCommands['oneshot-script'].Action 'count lines in a file' *>&1)
+            $prompt = @($captured | Where-Object { $_ -is [string] }) | Select-Object -Last 1
+            $prompt | Should -Match 'count lines in a file'
+            $prompt | Should -Match 'CmdletBinding' -Because "the skill's own instruction body must reach the model"
+        }
+    }
+
+    It 'survives the exact dispatch the TUI performs' {
+        InModuleScope PowerGenAI {
+            # Mirrors Invoke-GenAITuiLoop's Prompt branch: capture all streams, keep the last string,
+            # and fire only when it is non-blank. This is the predicate that was silently false.
+            $captured = @(& $script:GenAISlashCommands['oneshot-script'].Action 'x' *>&1)
+            $prompt   = @($captured | Where-Object { $_ -is [string] }) | Select-Object -Last 1
+            [string]::IsNullOrWhiteSpace([string]$prompt) | Should -BeFalse -Because 'a blank prompt is exactly how a skill fails to fire, with no message'
+        }
+    }
+}
+
 Describe 'Built-in skills' {
     It 'loads code-review, commit-msg, and readme on import' {
         InModuleScope PowerGenAI {
