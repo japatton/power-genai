@@ -33,10 +33,15 @@ function Invoke-Bootstrap {
     if ((Get-PSRepository -Name PSGallery).InstallationPolicy -ne 'Trusted') {
         Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
     }
-    $havePester5 = Get-Module -ListAvailable Pester | Where-Object { $_.Version -ge [version]'5.0.0' }
-    if (-not $havePester5) {
-        Write-Host 'Installing Pester 5.x...' -ForegroundColor Yellow
-        Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser -Force -SkipPublisherCheck
+    # Pester 6.x, bounded above so the next major can't arrive unannounced. Pester 6 changed mock
+    # semantics: a call matching no -ParameterFilter with no default mock now THROWS instead of
+    # invoking the original command. A box that only has Pester 5 installed (WIN-CI did) gets 6
+    # added alongside; Invoke-Test then loads 6 explicitly.
+    $havePester6 = Get-Module -ListAvailable Pester |
+        Where-Object { $_.Version -ge [version]'6.0.0' -and $_.Version -lt [version]'7.0.0' }
+    if (-not $havePester6) {
+        Write-Host 'Installing Pester 6.x...' -ForegroundColor Yellow
+        Install-Module Pester -MinimumVersion 6.0.0 -MaximumVersion 6.99.99 -Scope CurrentUser -Force -SkipPublisherCheck
     }
     if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) {
         Write-Host 'Installing PSScriptAnalyzer...' -ForegroundColor Yellow
@@ -71,7 +76,7 @@ function Invoke-Lint {
 function Invoke-Test {
     Write-Host '== Test ==' -ForegroundColor Cyan
     Get-Module Pester | Remove-Module -Force -ErrorAction SilentlyContinue
-    Import-Module Pester -MinimumVersion 5.0.0 -Force -ErrorAction Stop
+    Import-Module Pester -MinimumVersion 6.0.0 -MaximumVersion 6.99.99 -Force -ErrorAction Stop
     $config = New-PesterConfiguration
     $config.Run.Path = Join-Path $repoRoot 'tests'
     $config.Run.PassThru = $true

@@ -614,7 +614,7 @@ nothing.
 Dev tooling (tests, lint, CI) lives in the repo but is **not** part of the deployment:
 
 ```powershell
-./build.ps1 -Task Bootstrap   # install Pester 5 + PSScriptAnalyzer
+./build.ps1 -Task Bootstrap   # install Pester 6 + PSScriptAnalyzer
 ./build.ps1 -Task Test        # the Pester suite
 ./build.ps1 -Task Lint        # PSScriptAnalyzer (fails only on Error severity)
 ./build.ps1 -Task CI          # all of the above
