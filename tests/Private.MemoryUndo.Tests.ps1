@@ -293,6 +293,13 @@ Describe 'Restore-GenAIMemoryPrevious' {
             Set-Content -LiteralPath $p1 -Value 'hand-edited-content' -NoNewline -Encoding UTF8
 
             # Force the undo's OWN commit (not the checkpoint) to fail, leaving HEAD at the checkpoint.
+            # The checkpoint commit must still REALLY land, so every other call falls through to the
+            # real function. Pester 6 no longer does that for us: a call matching no -ParameterFilter
+            # with no default mock THROWS instead of invoking the original command, so the default
+            # mock below is load-bearing. The real function is captured before Mock shadows the name,
+            # into module script scope so the mock body (which runs in module scope) can see it.
+            $script:realSaveHistoryPoint = ${function:Save-GenAIMemoryHistoryPoint}
+            Mock Save-GenAIMemoryHistoryPoint -MockWith { & $script:realSaveHistoryPoint @PesterBoundParameters }
             Mock Save-GenAIMemoryHistoryPoint -ParameterFilter { $Message -like 'undo:*' } -MockWith { '' }
             $first = Restore-GenAIMemoryPrevious -Root $R
             $first.Undone | Should -BeTrue

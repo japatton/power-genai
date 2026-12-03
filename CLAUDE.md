@@ -418,9 +418,9 @@ PowerGenAI is a modular **PowerShell 7.6+** CLI (a Claude-Code-style REPL) for t
 ## Develop
 
 ```powershell
-./build.ps1 -Task Bootstrap   # install Pester 5 + PSScriptAnalyzer (online dev/CI; outside IL5)
+./build.ps1 -Task Bootstrap   # install Pester 6 + PSScriptAnalyzer (online dev/CI; outside IL5)
 ./build.ps1 -Task Lint        # PSScriptAnalyzer; build fails only on Error severity
-./build.ps1 -Task Test        # Pester 5 suite
+./build.ps1 -Task Test        # Pester 6 suite
 ./build.ps1 -Task CI          # Bootstrap + Lint + Test (what the workflow runs)
 ```
 
@@ -430,12 +430,16 @@ Pester/PSScriptAnalyzer into pwsh's module scope.
 Run a single test file (under pwsh):
 
 ```powershell
-pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0; Invoke-Pester -Path ./tests/Module.Tests.ps1 -Output Detailed"
+pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 6.0; Invoke-Pester -Path ./tests/Module.Tests.ps1 -Output Detailed"
 ```
 
 ## Test conventions
 
-- Pester 5. Reach module-private functions and inject mocks with `InModuleScope PowerGenAI`.
+- Pester 6 (`build.ps1` requires 6.x). Reach module-private functions and inject mocks with
+  `InModuleScope PowerGenAI`. **Pester 6 throws on a call that matches no `-ParameterFilter` when
+  there is no default mock** - Pester 5 silently ran the real command. To mock only some calls and
+  let the rest through, capture `${function:Name}` before mocking and add a default mock that
+  invokes it with `@PesterBoundParameters` (see `tests/Private.MemoryUndo.Tests.ps1`).
 - **Never hit the network or the real host.** Mock `Invoke-RestMethod` (for the gateway wrapper) or
   `Invoke-GenAIRestCall` (for anything above it). `tests/_helpers/TestHelpers.psm1` provides
   `Import-PowerGenAIForTest` and `New-GatewayResponse`.
