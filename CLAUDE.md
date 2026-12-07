@@ -440,6 +440,12 @@ pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 6.0; Invoke-Peste
   there is no default mock** - Pester 5 silently ran the real command. To mock only some calls and
   let the rest through, capture `${function:Name}` before mocking and add a default mock that
   invokes it with `@PesterBoundParameters` (see `tests/Private.MemoryUndo.Tests.ps1`).
+- `build.ps1` fails on ANY non-passing Pester result, not just `FailedCount` - a failure in
+  `BeforeAll`/`AfterAll`, TestDrive cleanup, or a whole container is counted separately and used to
+  pass CI silently. **A test that creates a directory symlink LOOP must delete the link itself (in a
+  `finally`) before its block ends**: Pester's TestDrive cleanup follows directory links on Windows,
+  so a surviving loop recurses until OutOfMemory (this cost every WIN-CI run 97-590s; Linux never
+  shows it). See the symlink fixture test in `tests/Private.GauntletBackend.Tests.ps1`.
 - **Never hit the network or the real host.** Mock `Invoke-RestMethod` (for the gateway wrapper) or
   `Invoke-GenAIRestCall` (for anything above it). `tests/_helpers/TestHelpers.psm1` provides
   `Import-PowerGenAIForTest` and `New-GatewayResponse`.

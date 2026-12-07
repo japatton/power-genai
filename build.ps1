@@ -90,6 +90,14 @@ function Invoke-Test {
     $config.Output.Verbosity = 'Detailed'
     $result = Invoke-Pester -Configuration $config
     if ($result.FailedCount -gt 0) { throw "$($result.FailedCount) test(s) failed." }
+    # FailedCount counts failed It blocks ONLY. A failure in BeforeAll/AfterAll, in TestDrive cleanup,
+    # or in a whole container is counted separately - and was invisible here: the gauntlet symlink
+    # loop crashed Clear-TestDrive with OutOfMemory on every WIN-CI run while CI stayed green.
+    $frameworkFailures = $result.FailedBlocksCount + $result.FailedContainersCount
+    if ($frameworkFailures -gt 0 -or $result.Result -ne 'Passed') {
+        throw ("Pester result '{0}': {1} block(s) and {2} container(s) failed outside any test." -f
+            $result.Result, $result.FailedBlocksCount, $result.FailedContainersCount)
+    }
     Write-Host ("All {0} test(s) passed." -f $result.PassedCount) -ForegroundColor Green
 }
 

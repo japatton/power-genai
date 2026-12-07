@@ -272,13 +272,27 @@ Describe 'New-GenAIGauntletFixture' {
                 parameters   = @{ Path = '{fx}\root' }
             }
             $fx = New-GenAIGauntletFixture -Case $case -Root $TestDrive
-            $a = Get-Item -LiteralPath (Join-Path $fx.Path 'root/a.txt')
-            $a.Length | Should -Be 10 -Because 'fixtureBytes must give an EXACT size; Set-Content would add a trailing newline'
-            (Get-Item -LiteralPath (Join-Path $fx.Path 'root/sub/c.txt')).Length | Should -Be 30
+            $loopPath = Join-Path $fx.Path 'root/sub/loop'
+            # The loop MUST be removed before the block ends. Pester's Clear-TestDrive enumerates
+            # TestDrive with GetFileSystemEntries(..., AllDirectories), which on Windows FOLLOWS a
+            # directory symlink - so a root\sub\loop -> root cycle recursed until OutOfMemory, after
+            # ~97s on Pester 5 and ~590s on Pester 6, on every WIN-CI run. Linux's enumeration does
+            # not follow the link, so only the Windows runner ever paid for it. Delete the LINK
+            # itself (non-recursive), never the target.
+            try {
+                $a = Get-Item -LiteralPath (Join-Path $fx.Path 'root/a.txt')
+                $a.Length | Should -Be 10 -Because 'fixtureBytes must give an EXACT size; Set-Content would add a trailing newline'
+                (Get-Item -LiteralPath (Join-Path $fx.Path 'root/sub/c.txt')).Length | Should -Be 30
 
-            $link = Get-Item -LiteralPath (Join-Path $fx.Path 'root/sub/loop') -Force
-            [bool]($link.Attributes -band [IO.FileAttributes]::ReparsePoint) | Should -BeTrue -Because 'the loop must be a real symlink or the spec cannot be tested'
-            $link.ResolvedTarget | Should -Be (Get-Item -LiteralPath (Join-Path $fx.Path 'root')).FullName
+                $link = Get-Item -LiteralPath $loopPath -Force
+                [bool]($link.Attributes -band [IO.FileAttributes]::ReparsePoint) | Should -BeTrue -Because 'the loop must be a real symlink or the spec cannot be tested'
+                $link.ResolvedTarget | Should -Be (Get-Item -LiteralPath (Join-Path $fx.Path 'root')).FullName
+            }
+            finally {
+                if (Test-Path -LiteralPath $loopPath) { [System.IO.Directory]::Delete($loopPath, $false) }
+            }
+            Test-Path -LiteralPath $loopPath | Should -BeFalse -Because 'a surviving loop hangs TestDrive cleanup on Windows'
+            Test-Path -LiteralPath (Join-Path $fx.Path 'root/a.txt') | Should -BeTrue -Because 'deleting the link must not touch its target'
         }
     }
 
