@@ -92,6 +92,14 @@ function Invoke-Test {
     $config.CodeCoverage.OutputPath = Join-Path $repoRoot 'coverage.xml'
     $config.Output.Verbosity = 'Detailed'
     $result = Invoke-Pester -Configuration $config
+    # What getting the module ready cost this run (tests/_helpers/TestHelpers.psm1 counts it).
+    # Printed before any failure is thrown: it is the number that says whether per-file overhead
+    # on a runner is the module import, and a failed run is exactly when someone looks.
+    $setup = $global:PowerGenAITestTiming
+    if ($setup) {
+        Write-Host ("Module set-up: {0} import(s) {1:N1}s, {2} state restore(s) {3:N1}s; suite {4:N1}s." -f
+            $setup.Imports, ($setup.ImportMs / 1000.0), $setup.Restores, ($setup.RestoreMs / 1000.0), $result.Duration.TotalSeconds) -ForegroundColor DarkGray
+    }
     if ($result.FailedCount -gt 0) { throw "$($result.FailedCount) test(s) failed." }
     # FailedCount counts failed It blocks ONLY. A failure in BeforeAll/AfterAll, in TestDrive cleanup,
     # or in a whole container is counted separately - and was invisible here: the gauntlet symlink

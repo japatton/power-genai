@@ -62,8 +62,41 @@ function Import-PowerGenAIForTest {
     }
     $env:APPDATA = $env:POWERGENAI_TEST_APPDATA
 
-    # Fresh import of the module under test, into the global session so Pester can see it.
+    # The module under test, in a known-fresh state, in the global session so Pester can see it.
+    #
+    # This used to be `Import-Module -Force` on every call - once per test file, 230+ times a run.
+    # Re-importing re-reads and re-compiles ~290 source files and throws away every compiled
+    # function body, so each file paid for it again on first use. Measured on Linux (direct
+    # Invoke-Pester, 2,129 tests): 43.9 s that way, 37.7 s importing once. The Windows runner is
+    # where it is expected to matter - every dot-sourced file is also scanned there, and per-file
+    # overhead was 357 of that run's 511 seconds - but that is an inference until a Windows run
+    # prints the "Module set-up" line build.ps1 now reports from $global:PowerGenAITestTiming.
+    #
+    # So: import ONCE, snapshot the module's script-scope variables, and on every later call put
+    # them back (Restore-PowerGenAITestState). What a test file is promised is unchanged - it
+    # starts from the state a fresh import leaves - without paying for the import.
+    #
+    # A fresh import still happens when it has to:
+    #   - the loaded module is not the instance that was snapshotted (a test imported the module
+    #     itself, possibly under a deliberately odd environment - that state is not canonical);
+    #   - $env:POWERGENAI_TEST_FRESH_IMPORT is set: the old behaviour, for bisecting a failure
+    #     that might be state leaking between files in a way the snapshot does not cover (it is
+    #     a SHALLOW copy: a test that mutates an object INSIDE a module collection in place, and
+    #     does not put it back, is the one thing that survives).
+    $loaded = Get-Module PowerGenAI
+    $reuse = [string]::IsNullOrWhiteSpace($env:POWERGENAI_TEST_FRESH_IMPORT) -and $loaded -and
+        $global:PowerGenAITestSnapshot -and [object]::ReferenceEquals($loaded, $global:PowerGenAITestSnapshot.Module)
+    if (-not $global:PowerGenAITestTiming) { $global:PowerGenAITestTiming = @{ Imports = 0; ImportMs = 0; Restores = 0; RestoreMs = 0 } }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    if ($reuse) {
+        Restore-PowerGenAITestState
+        $global:PowerGenAITestTiming.Restores++
+        $global:PowerGenAITestTiming.RestoreMs += $clock.ElapsedMilliseconds
+        return
+    }
     Import-Module (Join-Path $script:RepoRoot 'PowerGenAI.psd1') -Force -Global
+    $global:PowerGenAITestTiming.Imports++
+    $global:PowerGenAITestTiming.ImportMs += $clock.ElapsedMilliseconds
 
     # Module load calls Import-GenAIMemoryStore, which reads the REAL per-user memory store off
     # disk (Get-GenAIAppDataRoot\Memory) and populates $script:GenAIMemory/$script:GenAIMemoryIndex.
@@ -77,6 +110,58 @@ function Import-PowerGenAIForTest {
         $script:GenAIMemory = @()
         $script:GenAIMemoryIndex = ''
     }
+    Save-PowerGenAITestState
+}
+
+function Copy-PowerGenAITestValue {
+    # One level deep, which is what "a test added a key / appended an item / reassigned the
+    # variable" needs. Strings, numbers and $null are immutable and returned as they are.
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [hashtable]) { return , $Value.Clone() }
+    if ($Value -is [System.Collections.Specialized.OrderedDictionary]) {
+        $copy = [ordered]@{}
+        foreach ($k in $Value.Keys) { $copy[$k] = $Value[$k] }
+        return , $copy
+    }
+    if ($Value -is [array]) { return , $Value.Clone() }
+    if ($Value -is [System.ICloneable] -and $Value -isnot [string]) { return , $Value.Clone() }
+    $type = $Value.GetType()
+    if ($type.IsGenericType -and $type.GetConstructor(@($type))) { return , $type.GetConstructor(@($type)).Invoke(@(, $Value)) }   # List<T>, HashSet<T>, Queue<T>, Dictionary<,>...
+    return , $Value
+}
+
+function Get-PowerGenAITestVariable {
+    # The module's own script-scope variables: everything the loader and the dot-sourced files
+    # assigned, minus what PowerShell itself puts in every scope (those are Constant, ReadOnly or
+    # AllScope, or are the per-invocation automatics named here).
+    $automatic = @('PSScriptRoot', 'PSCommandPath', 'MyInvocation', 'PSBoundParameters', 'args', 'input', 'this', '_', 'PSItem',
+        'foreach', 'switch', 'Matches', 'LASTEXITCODE', 'StackTrace', 'Error', 'null', 'true', 'false', 'PSCmdlet')
+    $module = Get-Module PowerGenAI
+    @(& $module { Get-Variable -Scope Script }) | Where-Object { $_.Options -eq 'None' -and $_.Name -notin $automatic }
+}
+
+function Save-PowerGenAITestState {
+    $values = @{}
+    foreach ($v in Get-PowerGenAITestVariable) { $values[$v.Name] = Copy-PowerGenAITestValue -Value $v.Value }
+    $global:PowerGenAITestSnapshot = @{ Module = (Get-Module PowerGenAI); Values = $values }
+}
+
+function Restore-PowerGenAITestState {
+    # Put every module variable back to its post-import value, and remove any the previous test
+    # file created (a variable that does not exist reads as $null, which is what a fresh import
+    # would give). Each restore hands out a NEW copy, so the snapshot itself is never mutated.
+    $snapshot = $global:PowerGenAITestSnapshot.Values
+    $module = $global:PowerGenAITestSnapshot.Module
+    $current = @(Get-PowerGenAITestVariable | ForEach-Object { $_.Name })
+    $stale = @($current | Where-Object { -not $snapshot.ContainsKey($_) })
+    $fresh = @{}
+    foreach ($name in $snapshot.Keys) { $fresh[$name] = Copy-PowerGenAITestValue -Value $snapshot[$name] }
+    & $module {
+        param($Stale, $Fresh)
+        foreach ($name in $Stale) { Remove-Variable -Name $name -Scope Script -Force -ErrorAction SilentlyContinue }
+        foreach ($name in $Fresh.Keys) { Set-Variable -Name $name -Scope Script -Value $Fresh[$name] -Force }
+    } $stale $fresh
 }
 
 function New-GatewayResponse {
