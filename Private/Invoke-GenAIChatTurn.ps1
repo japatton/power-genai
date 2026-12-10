@@ -39,6 +39,7 @@ function Invoke-GenAIChatTurn {
     .NOTES
         PowerShell 7.6+. Private (not exported). Reads/writes the session script-scope chat state.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'OnPartial', Justification = 'OnPartial IS used - invoked inside the two -OnChunk scriptblocks handed to the stream transports; the analyzer does not trace usage into those nested closures.')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$UserInput,

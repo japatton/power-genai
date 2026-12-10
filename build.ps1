@@ -95,7 +95,7 @@ function Invoke-Test {
     # What getting the module ready cost this run (tests/_helpers/TestHelpers.psm1 counts it).
     # Printed before any failure is thrown: it is the number that says whether per-file overhead
     # on a runner is the module import, and a failed run is exactly when someone looks.
-    $setup = $global:PowerGenAITestTiming
+    $setup = Get-Variable -Name PowerGenAITestTiming -Scope Global -ValueOnly -ErrorAction Ignore
     if ($setup) {
         Write-Host ("Module set-up: {0} import(s) {1:N1}s, {2} state restore(s) {3:N1}s; suite {4:N1}s." -f
             $setup.Imports, ($setup.ImportMs / 1000.0), $setup.Restores, ($setup.RestoreMs / 1000.0), $result.Duration.TotalSeconds) -ForegroundColor DarkGray
