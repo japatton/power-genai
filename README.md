@@ -656,8 +656,8 @@ Dev tooling (tests, lint, CI) lives in the repo but is **not** part of the deplo
 
 `build.ps1` re-executes itself under pwsh if launched from Windows PowerShell. The TUI's
 brain (state machine, renderer math, encoders) is pure and fully unit-tested; only the thin
-console/native layers require a real terminal. See `CLAUDE.md` for architecture and
-contributor conventions.
+console/native layers require a real terminal. See `CLAUDE.md` for the rules and contributor
+conventions, and `docs/architecture.md` for how each part works and why.
 
 ---
 
