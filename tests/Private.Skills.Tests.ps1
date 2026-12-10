@@ -140,11 +140,11 @@ Describe 'A registered skill actually FIRES when invoked' {
 
     It 'survives the exact dispatch the TUI performs' {
         InModuleScope PowerGenAI {
-            # Mirrors Invoke-GenAITuiLoop's Prompt branch: capture all streams, keep the last string,
-            # and fire only when it is non-blank. This is the predicate that was silently false.
-            $captured = @(& $script:GenAISlashCommands['oneshot-script'].Action 'x' *>&1)
-            $prompt   = @($captured | Where-Object { $_ -is [string] }) | Select-Object -Last 1
-            [string]::IsNullOrWhiteSpace([string]$prompt) | Should -BeFalse -Because 'a blank prompt is exactly how a skill fails to fire, with no message'
+            # This used to MIRROR the TUI's Prompt branch by copying its predicate. The branch now
+            # calls Invoke-GenAIPromptCommand, so the test calls the same function the loop does.
+            $built = Invoke-GenAIPromptCommand -Name 'oneshot-script' -Action $script:GenAISlashCommands['oneshot-script'].Action -CommandArgs 'x'
+            $built.Failed | Should -BeFalse -Because "the skill reported: $($built.Message)"
+            [string]::IsNullOrWhiteSpace([string]$built.Prompt) | Should -BeFalse -Because 'a blank prompt is exactly how a skill fails to fire'
         }
     }
 }
