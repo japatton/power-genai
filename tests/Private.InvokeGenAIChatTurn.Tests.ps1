@@ -220,23 +220,29 @@ Describe 'Invoke-GenAIChatTurn' {
             } finally { $script:genAIProvider = $null }
         }
     }
-    It 'prepends the standing system prompt as the first outbound message' {
+    It 'prepends the system prompt as the first outbound message, base first and the standing prompt last' {
         InModuleScope PowerGenAI {
             $script:genAIStreamEnabled = $false
             $script:genAIActiveRole = @{ Name = 'r'; System = 'be terse' }
             Mock Invoke-GenAIRestCall {
-                if ($Body.messages[0].role -ne 'system' -or $Body.messages[0].content -ne 'be terse') { throw 'NO SYSTEM' }
+                $sys = [string]$Body.messages[0].content
+                if ($Body.messages[0].role -ne 'system') { throw 'NO SYSTEM' }
+                if (-not $sys.StartsWith('You are the assistant in PowerGenAI')) { throw 'BASE NOT FIRST' }
+                if (-not $sys.EndsWith("`n`nbe terse")) { throw 'STANDING NOT LAST' }
+                if (@($Body.messages | Where-Object { $_.role -eq 'system' }).Count -ne 1) { throw 'MORE THAN ONE SYSTEM' }
                 New-GatewayResponse -Content 'ok'
             }
             Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Should -Be 'ok'
             $script:genAIChatHistory[0].role | Should -Be 'user'   # standing system never enters history
         }
     }
-    It 'sends no system message when neither role nor context is set' {
+    It 'sends the base prompt alone when neither role nor context is set' {
         InModuleScope PowerGenAI {
             $script:genAIStreamEnabled = $false
             Mock Invoke-GenAIRestCall {
-                if ($Body.messages[0].role -eq 'system') { throw 'UNEXPECTED SYSTEM' }
+                if ($Body.messages[0].role -ne 'system') { throw 'NO BASE PROMPT' }
+                if ([string]$Body.messages[0].content -ne (Get-GenAIBasePrompt)) { throw 'NOT JUST THE BASE' }
+                if ($Body.messages[1].role -ne 'user') { throw 'USER TURN NOT SECOND' }
                 New-GatewayResponse -Content 'ok'
             }
             Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) } | Should -Be 'ok'

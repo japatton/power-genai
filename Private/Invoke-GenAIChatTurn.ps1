@@ -93,7 +93,7 @@ function Invoke-GenAIChatTurn {
         Write-GenAIOutput -Text ("  Recalled: " + (@($script:GenAIRecalledNames) -join ', ')) -Color 'notice-dim'
     }
 
-    $systemPrompt = Get-GenAISystemPrompt
+    $systemPrompt = Get-GenAIOutboundSystemPrompt
     if (-not [string]::IsNullOrWhiteSpace($systemPrompt)) {
         $sendMessages = @(@{ role = 'system'; content = $systemPrompt }) + $sendMessages
     }

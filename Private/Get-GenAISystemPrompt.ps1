@@ -4,7 +4,9 @@ function Get-GenAISystemPrompt {
         Composes the standing system prompt: project context (POWERGENAI.md), then the memory
         index, then the recalled-memory block for this turn, then the active role.
     .DESCRIPTION
-        Returns '' when none of the four sources are set. The standing prompt is prepended to
+        Returns '' when none of the four sources are set. This is the part the USER configured;
+        what is actually sent is Get-GenAIOutboundSystemPrompt, which puts Get-GenAIBasePrompt in
+        front of it. The standing prompt is prepended to
         OUTBOUND messages per turn (never trimmed, never stored in history) - distinct from
         /context, which appends system turns INTO history. The memory index and recalled block are
         inserted between project context and the role so remembered facts inform the persona rather

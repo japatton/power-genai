@@ -209,7 +209,7 @@ footer collapse back to the classic single-row input.)
 | `/stream` | Toggle token streaming |
 | `/theme [name]` | Show or switch the color theme (`default`, `mono`, `high-contrast`, `nord`, `solarized-dark`, + user themes) |
 | `/tokens` | Toggle per-reply token usage display |
-| `/usage`, `/cost` | Show the session token ledger (`/cost` adds a pricing note) |
+| `/usage`, `/cost` | Show the session token ledger, including how many prompt tokens the provider served from its cache when it reports that (`/cost` adds a pricing note) |
 | `/doctor` | Offline environment health check |
 | `/init` | Scaffold a `POWERGENAI.md` standing-instructions file in the current directory |
 | `/vimode [on\|off]` | Toggle vim keybindings (Normal/Insert/Visual) for the input line |

@@ -45,7 +45,7 @@ function Invoke-GenAIClaudeTurn {
     # the active /model selection wins, else the env/sonnet default (Resolve-GenAIClaudeModel).
     $baseArgs += @('--model', (Resolve-GenAIClaudeModel -Candidate @($script:genAIActiveModel)))
 
-    $sysText = Get-GenAISystemPrompt
+    $sysText = Get-GenAIOutboundSystemPrompt
 
     $flattenHistory = {
         $parts = [System.Collections.Generic.List[string]]::new()
