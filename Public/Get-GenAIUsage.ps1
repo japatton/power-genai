@@ -49,11 +49,9 @@ function Get-GenAIUsage {
 }
 
 Register-GenAISlashCommand -Name 'usage' -Description 'Show session token usage (turns + token totals)' -Type 'Action' -Action {
-    param($CommandInput)
     Get-GenAIUsage
 }
 
 Register-GenAISlashCommand -Name 'cost' -Description 'Show session token usage with a pricing note' -Type 'Action' -Action {
-    param($CommandInput)
     Get-GenAIUsage -Cost
 }

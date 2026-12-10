@@ -96,11 +96,22 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
        Public\
        Private\
        Skills\
+       Gauntlet\
        Roles\
    ```
 
-   Those six items are the complete deployment — nothing else from the repo is needed on a
-   target box.
+   Those seven items are the complete deployment — nothing else from the repo is needed on a
+   target box. Rather than copying them by hand, build the deployable from a checkout:
+
+   ```powershell
+   ./build.ps1 -Task Package     # -> dist\PowerGenAI-<version>.zip + .manifest.txt
+   ```
+
+   The zip holds exactly those seven items under one `PowerGenAI` folder, so it expands straight
+   into a `Modules` directory. The task proves the staged copy imports on its own before zipping
+   it, and the manifest lists a SHA-256 for every file and for the archive, plus the commit it was
+   built from — so what arrives on the far side of an air gap can be checked against what left.
+   On the target, `/doctor` warns if any dev-only file is sitting beside the module.
 
 2. Import and start:
 
@@ -135,6 +146,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 | `POWERGENAI_THEME` | Startup color theme: `default`, `mono`, `high-contrast`, `nord`, `solarized-dark`, or a user theme name |
 | `POWERGENAI_VIMODE` | Start with vim keybindings enabled (same as `/vimode on`) |
 | `POWERGENAI_NO_PICKER` | Skip the launch session picker and resume the most-recent session |
+| `POWERGENAI_NO_PASTE` | Turn off paste handling in the input row (pasted text then arrives as individual keystrokes, and each pasted line break sends) |
 | `POWERGENAI_NO_WELCOME` | Skip the first-run capability overview |
 | `POWERGENAI_NO_DISTILL` | Disable the automatic distillation offers before `/compact` and at exit (`/memory distill` still works) |
 | `POWERGENAI_NO_MEMORY_GIT` | Stop committing memory changes: `/memory undo` refuses (nothing trustworthy to revert to) and `/memory history` stops gaining new entries; reads, `/memory list`, and staleness are unaffected |
@@ -154,6 +166,14 @@ Type a message to chat; the reply streams in. Type `/help` (or `?`) for the comm
 Prefix a line with **`!`** to run native PowerShell, or **`#`** to remember the rest of the line as
 standing context. **Up/Down** recalls input
 history (persisted across sessions); **Ctrl+R** reverse-searches it; **Tab** completes `/commands`.
+
+**Enter** sends. **Shift+Enter** (or Ctrl+Enter, or Ctrl+J — terminals differ in which they pass
+through) starts a new line instead, so a message can run to several lines; the input box grows to
+five rows and scrolls with the cursor beyond that. **Pasting** inserts the whole clipboard as one
+block, line breaks included, and never sends by itself — you press Enter when it reads right.
+`!` and `/run` execute a single line only: a multi-line input there is refused rather than run,
+because the box cannot show all of a long paste. Set `POWERGENAI_NO_PASTE` to turn the paste
+handling off and have pasted text arrive as plain keystrokes, as it did before.
 
 Typing **`/`** opens a live command dropdown, and typing **`@`** opens a file-path dropdown
 (arrow keys to move, Tab/Enter to accept, Esc to dismiss; directories drill in).
@@ -277,8 +297,21 @@ Run a single turn non-interactively (no banner, TUI, or REPL) and write the resu
 ```powershell
 Start-GenAIChat -Prompt 'Summarize TLS 1.3 in two sentences.'                    # plain text
 Start-GenAIChat -Prompt 'List three IL5 logging tips' -OutputFormat markdown      # markdown
-Start-GenAIChat -Prompt 'What is STIG?' -OutputFormat json                         # { model, reply, usage, ok }
+Start-GenAIChat -Prompt 'What is STIG?' -OutputFormat json                         # { model, reply, usage, ok, error }
+Get-Content .\app.log -Tail 200 | Start-GenAIChat -Prompt 'What went wrong here?'   # piped text is attached
+Start-GenAIChat -Prompt '/summarize-log C:\logs\app.log'                            # a prompt-building command
 ```
+
+- **Piped input** is attached to the turn (same 200KB cap as `/attach`). With no `-Prompt`, the piped
+  text is the prompt.
+- **Slash commands:** only commands that *build a prompt* run headless — skills, the `/triage-*`
+  bundle, `/summarize-log`, `/explain-error`, `/vet-command`. Commands that change something
+  (`/remember`, `/session`, `/memory` …) and the interactive ones (`/buildfeature`, `/task`) are
+  refused with a reason, because headless input may come from a script rather than a person. A
+  mistyped `/command` is an error, not a message to the model.
+- **Failures** set `$LASTEXITCODE` to 1 and say why — the gateway's own error, or the reason a
+  command was refused — on the error stream for `text`/`markdown` and in `error` for `json`.
+  Standard output stays empty, so a failure never looks like an empty answer.
 
 ---
 
@@ -618,12 +651,13 @@ Dev tooling (tests, lint, CI) lives in the repo but is **not** part of the deplo
 ./build.ps1 -Task Test        # the Pester suite
 ./build.ps1 -Task Lint        # PSScriptAnalyzer (fails only on Error severity)
 ./build.ps1 -Task CI          # all of the above
+./build.ps1 -Task Package     # build the IL5 deployable into dist\ (see Installation)
 ```
 
 `build.ps1` re-executes itself under pwsh if launched from Windows PowerShell. The TUI's
 brain (state machine, renderer math, encoders) is pure and fully unit-tested; only the thin
-console/native layers require a real terminal. See `CLAUDE.md` for architecture and
-contributor conventions.
+console/native layers require a real terminal. See `CLAUDE.md` for the rules and contributor
+conventions, and `docs/architecture.md` for how each part works and why.
 
 ---
 

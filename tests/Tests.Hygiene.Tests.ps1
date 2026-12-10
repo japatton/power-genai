@@ -78,3 +78,36 @@ Describe 'Import-PowerGenAIForTest redirects the app-data root for the whole tes
         $redirectedFactPath | Should -Exist -Because 'the un-Rooted call should still land somewhere - the redirected scratch root'
     }
 }
+
+Describe 'no string swallows a variable into a trailing question mark' {
+    # "Delete checkpoint #$id? (y/N)" does not print the id. '?' is a legal variable-name character
+    # in PowerShell 7, so that is a lookup of a variable called 'id?', which does not exist, and the
+    # prompt reads "Delete checkpoint # (y/N)". It parses cleanly and no analyzer rule flags it; two
+    # confirm prompts shipped that way. Write "${id}?" instead.
+    It 'has no variable whose name ends in "?" anywhere in the shipped code' {
+        $offenders = [System.Collections.Generic.List[string]]::new()
+        $files = @(Get-ChildItem (Join-Path $script:repoRoot 'Public'), (Join-Path $script:repoRoot 'Private') -Filter '*.ps1' -Recurse) +
+                 @(Get-Item (Join-Path $script:repoRoot 'PowerGenAI.psm1'))
+        foreach ($f in $files) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
+            $vars = @($ast.FindAll({
+                param($n)
+                $n -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                $n.VariablePath.UserPath -ne '?' -and $n.VariablePath.UserPath.EndsWith('?')
+            }, $true))
+            foreach ($v in $vars) { $offenders.Add("$($f.Name):$($v.Extent.StartLineNumber) `$$($v.VariablePath.UserPath)") }
+        }
+        $offenders | Should -BeNullOrEmpty -Because "these read a variable whose name ends in '?', which is almost certainly `"`$name?`" meant as `"`${name}?`": $($offenders -join ', ')"
+    }
+
+    It 'the guard itself fires on the pattern it exists to catch' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput('"Delete #$id? (y/N)"; "ok ${id}? $?"', [ref]$null, [ref]$null)
+        $hits = @($ast.FindAll({
+            param($n)
+            $n -is [System.Management.Automation.Language.VariableExpressionAst] -and
+            $n.VariablePath.UserPath -ne '?' -and $n.VariablePath.UserPath.EndsWith('?')
+        }, $true))
+        $hits.Count | Should -Be 1
+        $hits[0].VariablePath.UserPath | Should -Be 'id?'
+    }
+}

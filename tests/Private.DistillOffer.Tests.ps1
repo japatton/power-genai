@@ -30,6 +30,20 @@ Describe 'Invoke-GenAIDistillOffer' {
             Should -Invoke Invoke-GenAIMemoryDistill -ParameterFilter { $Trigger -eq 'compact' } -Times 1
         }
     }
+    It 'names the moment in the question (<Trigger> -> "<Words>")' -ForEach @(
+        @{ Trigger = 'close'; Words = 'before exiting' }
+        @{ Trigger = 'compact'; Words = 'before compacting' }
+    ) {
+        # Regression: the prompt read "...worth remembering $when? (y/N)". '?' is a legal
+        # variable-name character in PowerShell 7, so that looked up a variable called 'when?' and
+        # the question was asked with the moment missing.
+        InModuleScope PowerGenAI -Parameters @{ Trigger = $Trigger; Words = $Words } {
+            param($Trigger, $Words)
+            Mock Read-GenAIPrompt { 'n' }
+            $null = Invoke-GenAIDistillOffer -Trigger $Trigger
+            Should -Invoke Read-GenAIPrompt -Times 1 -Exactly -ParameterFilter { $Prompt -match ([regex]::Escape($Words) + '\? \(y/N\)') }
+        }
+    }
     It 'does not distill on no, and asks only once' {
         InModuleScope PowerGenAI {
             Mock Read-GenAIPrompt { 'n' }

@@ -130,6 +130,25 @@ function Update-GenAITuiState {
             $State.Autocomplete = Get-GenAITuiCompletionState -Buffer ([string]$State.Input.Buffer) -Cursor ([int]$State.Input.Cursor) -CommandMeta $cmdMeta -Cwd ([string]$Context.Cwd)
             $State.Status = ''
         }
+        'EditorInsert' {
+            # Insert text at the cursor in ONE step: a paste, or the line break from Shift+Enter.
+            $ins = ConvertTo-GenAITuiInsertText -Text ([string]$Action.Text)
+            if ($ins.Text.Length -gt 0) {
+                $buf = [string]$State.Input.Buffer
+                $cur = [Math]::Max(0, [Math]::Min([int]$State.Input.Cursor, $buf.Length))
+                $State.Input.UndoBuffer = $buf
+                $State.Input.UndoCursor = $cur
+                $State.Input.Buffer = $buf.Substring(0, $cur) + $ins.Text + $buf.Substring($cur)
+                $State.Input.Cursor = $cur + $ins.Text.Length
+                $State.Input.Tabbed = $false
+                if ($ins.Truncated) {
+                    Add-GenAITuiLine -State $State -Text ('• That paste was cut at {0:N0} characters. Use /attach for a large file.' -f $ins.Text.Length) -Color 'notice-warn'
+                }
+                $cmdMeta = if ($Context.CommandMeta) { $Context.CommandMeta } else { @{} }
+                $State.Autocomplete = Get-GenAITuiCompletionState -Buffer ([string]$State.Input.Buffer) -Cursor ([int]$State.Input.Cursor) -CommandMeta $cmdMeta -Cwd ([string]$Context.Cwd)
+                $State.Status = ''
+            }
+        }
         'CompletionMove' {
             if ($State.Autocomplete -and $State.Autocomplete.Visible) {
                 $count = @($State.Autocomplete.Candidates).Count

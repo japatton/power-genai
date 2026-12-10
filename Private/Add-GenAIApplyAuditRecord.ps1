@@ -12,5 +12,6 @@ function Add-GenAIApplyAuditRecord {
         Add-Content -Path $Path -Value ($Record | ConvertTo-Json -Depth 6 -Compress) -Encoding utf8
     } catch {
         # Audit must never abort an apply.
+        Write-Verbose ('apply audit write failed: ' + $_.Exception.Message)
     }
 }

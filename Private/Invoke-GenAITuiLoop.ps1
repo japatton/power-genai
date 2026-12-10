@@ -104,6 +104,13 @@
         $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows @() -Frame (Get-GenAITuiFrame -State $state)
         & $emitLogo
         $dirty = $false
+        # Paste handling (Private/GenAITuiPaste.ps1). $pasteHold suppresses it for the read that
+        # follows a slow iteration: after a turn or a command, keys the human typed AHEAD are also
+        # "already waiting", and those must stay ordinary typing whose Enter submits.
+        $pasteEnabled = [string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_PASTE)
+        $pasteHold = $false
+        $pasteClock = [System.Diagnostics.Stopwatch]::new()
+        $pasteReader = { param($ms) Read-GenAITuiEvent -TimeoutMs $ms }
         while ($true) {
             if ($script:genAITuiForceRepaint) {
                 $script:genAITuiPrevRows = @()
@@ -121,7 +128,13 @@
                 $dirty = $false
             }
 
-            $ev = if ($state.PendingEvents -and $state.PendingEvents.Count -gt 0) { $state.PendingEvents.Dequeue() } else { Read-GenAITuiEvent -TimeoutMs 100 }
+            if ($pasteClock.IsRunning -and $pasteClock.ElapsedMilliseconds -gt 150) { $pasteHold = $true }
+            $evFromQueue = ($state.PendingEvents -and $state.PendingEvents.Count -gt 0)
+            $ev = if ($evFromQueue) { $state.PendingEvents.Dequeue() } else { Read-GenAITuiEvent -TimeoutMs 100 }
+            if ($null -eq $ev) { $pasteHold = $false; $pasteClock.Reset() } else { $pasteClock.Restart() }
+            if ($null -ne $ev -and $pasteEnabled -and -not $evFromQueue -and -not $pasteHold) {
+                $ev = Expand-GenAITuiPasteBurst -First $ev -Queue $state.PendingEvents -ReadEvent $pasteReader
+            }
             if ($null -eq $ev) {
                 $nowMin = (Get-Date).ToString('HH:mm')
                 if ($nowMin -ne $script:genAITuiClockMinute) {
@@ -193,12 +206,15 @@
                         if ($state.Lines.Count -gt 0 -and -not [string]::IsNullOrEmpty([string]$state.Lines[$state.Lines.Count - 1].Text)) {
                             Add-GenAITuiLine -State $state -Text '' -Color 'text'
                         }
-                        Add-GenAITuiLine -State $state -Text ([string][char]0x276F + ' ' + $userInput) -Color 'user-echo'
+                        foreach ($echoLine in @(Get-GenAITuiEchoLine -Text $userInput)) { Add-GenAITuiLine -State $state -Text $echoLine -Color 'user-echo' }
 
                         # --- Dispatch ---
-                        if ($userInput.StartsWith('#')) {
+                        # Get-GenAIDispatchRoute is the ONE place a line is classified (pure, unit-tested,
+                        # shared with the headless path). This loop only acts on the verdict.
+                        $route = Get-GenAIDispatchRoute -UserInput $userInput -Registry $script:GenAISlashCommands -InteractiveCommands @($script:genAIInteractiveCommands) -ModalCommands @($script:GenAITuiModalCommands)
+                        if ($route.Kind -eq 'Note') {
                             # '#' shortcut: remember the rest of the line as standing context (a system turn).
-                            $note = $userInput.Substring(1).Trim()
+                            $note = [string]$route.Args
                             if ($note) {
                                 $script:genAIChatHistory = @($script:genAIChatHistory) + @{ role = 'system'; content = "SYSTEM CONTEXT / MEMORY UPDATE: $note" }
                                 Add-GenAITuiLine -State $state -Text '• Noted to memory for this session.' -Color 'notice-info'
@@ -206,29 +222,28 @@
                                 Add-GenAITuiLine -State $state -Text '• Nothing after #; usage: # <note to remember>' -Color 'notice-warn'
                             }
                         }
-                        elseif ($userInput.StartsWith('!')) {
-                            $captured = @(Invoke-GenAINativeCommand -CommandLine $userInput.Substring(1) -WorkingDirectory $script:genAISessionWorkingDir *>&1)
+                        elseif ($route.Kind -eq 'Native') {
+                            $captured = @(Invoke-GenAINativeCommand -CommandLine ([string]$route.Args) -WorkingDirectory $script:genAISessionWorkingDir *>&1)
                             foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $captured)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
                         }
-                        elseif ($userInput.StartsWith('/') -or $userInput -eq '?') {
-                            $parts = $userInput -split ' ', 2
-                            $cmdName = $parts[0].Replace('/', '').Replace('?', 'help').ToLower()
-                            $cmdArgs = if ($parts.Length -gt 1) { $parts[1] } else { '' }
+                        elseif ($route.Kind -ne 'Chat') {
+                            $cmdName = [string]$route.Name
+                            $cmdArgs = [string]$route.Args
 
-                            if ($cmdName -match '^(exit|quit)$') {
+                            if ($route.Kind -eq 'Exit') {
                                 Invoke-GenAIDistillOffer -Trigger 'close' | Out-Null
                                 return $true
                             }
 
-                            if ($cmdName -eq 'help') {
+                            if ($route.Kind -eq 'Help') {
                                 Add-GenAITuiLine -State $state -Text 'Commands (Tab completes):' -Color 'notice-warn'
                                 Add-GenAITuiLine -State $state -Text '  /help ?   /exit /quit   !<cmd> native' -Color 'text'
                                 Add-GenAITuiLine -State $state -Text '  Ctrl+S session sidebar   Ctrl+T task panel' -Color 'notice-dim'
                                 Write-GenAIHelpRows -Rows (Format-GenAIHelpText -Categories (Get-GenAIHelpCategories) -Registry $script:GenAISlashCommands)
                             }
-                            elseif ($script:GenAISlashCommands.ContainsKey($cmdName)) {
+                            elseif ($route.Kind -ne 'Unknown') {
                                 $cmdInfo = $script:GenAISlashCommands[$cmdName]
-                                if (@($script:genAIInteractiveCommands) -contains $cmdName) {
+                                if ($route.Kind -eq 'Interactive') {
                                     # Uncaptured: the command renders itself live via Write-GenAIOutput
                                     # and prompts inline via Read-GenAIPrompt. No *>&1 buffering.
                                     if ($cmdName -eq 'task' -and (Test-GenAITaskRunArg -Arg $cmdArgs)) {
@@ -238,15 +253,20 @@
                                     catch { Write-GenAIOutput -Text ("Command failed: " + $_) -Color 'Red' }
                                     $script:genAITuiForceRepaint = $true
                                 }
-                                elseif (@($script:GenAITuiModalCommands) -contains $cmdName) {
+                                elseif ($route.Kind -eq 'Modal') {
                                     Invoke-GenAITuiModal -Script { & $cmdInfo.Action $cmdArgs | Out-Host }.GetNewClosure()
                                     $script:genAITuiPrevRows = @()
                                 }
-                                elseif ($cmdInfo.Type -eq 'Prompt') {
-                                    try { $captured = @(& $cmdInfo.Action $cmdArgs *>&1) } catch { $captured = @() }
-                                    $notices = @($captured | Where-Object { $_ -isnot [string] })
-                                    foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $notices)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
-                                    $prompt = @($captured | Where-Object { $_ -is [string] }) | Select-Object -Last 1
+                                elseif ($route.Kind -eq 'Prompt') {
+                                    # Invoke-GenAIPromptCommand never returns silence: a Prompt command
+                                    # that throws, or that emits nothing at all, comes back with a Message.
+                                    # (The old inline capture caught the throw into an EMPTY list, turning both into a no-op.)
+                                    $built = Invoke-GenAIPromptCommand -Name $cmdName -Action $cmdInfo.Action -CommandArgs $cmdArgs
+                                    foreach ($l in @(ConvertTo-GenAITuiCapturedLine -Captured $built.Notices)) { Add-GenAITuiLine -State $state -Text $l.Text -Color $l.Color }
+                                    if ($built.Message) {
+                                        Add-GenAITuiLine -State $state -Text ([string]$built.Message) -Color $(if ($built.Failed) { 'notice-error' } else { 'notice-warn' })
+                                    }
+                                    $prompt = [string]$built.Prompt
                                     if (-not [string]::IsNullOrWhiteSpace([string]$prompt)) {
                                         Add-GenAITuiLine -State $state -Text ('Processing /' + $cmdName + '...') -Color 'notice-info'
                                         $turnStart = Get-Date

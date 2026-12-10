@@ -1,7 +1,8 @@
 # PowerGenAI CI. Runs on the self-hosted 'windows' runner (WIN-CI: Windows Server 2025 VM on
 # TrueNAS, host-mode act_runner, pwsh 7.6 + git + node preinstalled). Live since 2026-07-19.
-# The suite is cross-platform (app-data root helper; Windows-only cmdlets stubbed in tests), so
-# it could also run on the Linux runner by changing runs-on — but Windows is the real target.
+# Windows is the real target, so this is the gate that matters. The suite is cross-platform and
+# also runs on the Linux container runner (ci-linux.yml), which keeps a signal alive when this VM
+# is down - Forgejo holds a job for an offline runner as "waiting", not failed.
 # Run `./build.ps1 -Task CI` locally for the same checks without pushing.
 name: CI
 

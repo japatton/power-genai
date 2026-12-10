@@ -23,6 +23,7 @@ function Get-GenAIDoctor {
         Get-GenAITerminalCapability. No model id is hardcoded - the default comes from
         (Get-GenAIDefaultModel).
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'CommandInput', Justification = 'Slash-command contract: the dispatcher always passes the argument text, even to a command that takes none.')]
     [CmdletBinding()]
     param([string]$CommandInput)
 
@@ -50,6 +51,21 @@ function Get-GenAIDoctor {
         Write-Host "  [--] Profile: open (non-accredited workstation)" -ForegroundColor Yellow
         Write-Host "         relaxed: PSScriptAnalyzer expected, gauntlet dev backend allowed on Windows, audit optional" -ForegroundColor Gray
         Write-Host "         UNCHANGED: writes still confirm, model output is still never executed directly" -ForegroundColor Gray
+    }
+
+    # The deploy boundary, where the profile enforces it (il5). Dev-only files beside the module
+    # are normal in a source checkout and a packaging mistake on a deployed box; /doctor cannot
+    # know which this is, so it reports what it sees and says how the two differ.
+    if ($prof.EnforceDeployBoundary) {
+        $devOnly = @(Test-GenAIDeployBoundary)
+        if ($devOnly.Count -eq 0) {
+            Write-Host "  [OK] Deploy boundary: only shipped files are present" -ForegroundColor Green
+        } else {
+            $shown = @($devOnly | Select-Object -First 5) -join ', '
+            if ($devOnly.Count -gt 5) { $shown += " and $($devOnly.Count - 5) more" }
+            Write-Host ("  [WARN] Deploy boundary: dev-only items beside the module: {0}" -f $shown) -ForegroundColor Yellow
+            Write-Host "         expected in a source checkout; on a deployed box, redeploy from 'build.ps1 -Task Package'" -ForegroundColor Gray
+        }
     }
 
     Write-Host ("  [--] Active provider: {0}" -f $providerName) -ForegroundColor Gray

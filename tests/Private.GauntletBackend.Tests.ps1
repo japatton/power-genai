@@ -69,6 +69,37 @@ Describe 'Test-GenAIGauntletBackend — gates 1 and 2' {
         }
     }
 
+    # The account checks only run on Windows, and need the LocalAccounts cmdlets to mock. Verified on
+    # WIN-CI; skipped everywhere else.
+    Context 'account backend: the unprivileged-account check' -Skip:(-not ($IsWindows -and (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) -and (Get-Command Get-LocalGroupMember -ErrorAction SilentlyContinue))) {
+
+        It 'refuses when Administrators membership cannot be read (fails closed, not open)' {
+            # Regression: the read was wrapped in an empty catch, so a failure left an empty member
+            # list and the check passed. Get-LocalGroupMember really does throw on a group holding
+            # an orphaned SID.
+            $env:POWERGENAI_ENABLE_GAUNTLET = '1'
+            InModuleScope PowerGenAI {
+                Mock Get-LocalUser { [pscustomobject]@{ Name = 'gauntlet-x'; Enabled = $true } }
+                Mock Get-LocalGroupMember { throw 'Failed to compare two elements in the array.' }
+                $b = Test-GenAIGauntletBackend -Backend 'account:gauntlet-x'
+                $b.Qualified | Should -BeFalse
+                $b.Reason | Should -Match 'Could not read the Administrators group'
+                $b.Reason | Should -Match 'Failed to compare two elements'
+            }
+        }
+
+        It 'refuses an account that is a member of Administrators' {
+            $env:POWERGENAI_ENABLE_GAUNTLET = '1'
+            InModuleScope PowerGenAI {
+                Mock Get-LocalUser { [pscustomobject]@{ Name = 'gauntlet-x'; Enabled = $true } }
+                Mock Get-LocalGroupMember { [pscustomobject]@{ Name = 'HOST\gauntlet-x' } }
+                $b = Test-GenAIGauntletBackend -Backend 'account:gauntlet-x'
+                $b.Qualified | Should -BeFalse
+                $b.Reason | Should -Match 'member of Administrators'
+            }
+        }
+    }
+
     Context 'dev-unsandboxed' {
 
         It 'demands its own second opt-in' -Skip:($IsWindows) {

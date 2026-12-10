@@ -1,7 +1,10 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Bootstrap', 'Lint', 'Test', 'CI')]
-    [string]$Task = 'CI'
+    [ValidateSet('Bootstrap', 'Lint', 'Test', 'CI', 'Package')]
+    [string]$Task = 'CI',
+
+    # Package only: where the zip and its manifest are written. Defaults to .\dist.
+    [string]$OutputPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,7 +21,7 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
             exit 1
         }
     }
-    & $pwshCmd -NoProfile -File $PSCommandPath -Task $Task
+    & $pwshCmd -NoProfile -File $PSCommandPath -Task $Task -OutputPath $OutputPath
     exit $LASTEXITCODE
 }
 Write-Host ("Runtime: PowerShell " + $PSVersionTable.PSVersion) -ForegroundColor DarkGray
@@ -101,12 +104,115 @@ function Invoke-Test {
     Write-Host ("All {0} test(s) passed." -f $result.PassedCount) -ForegroundColor Green
 }
 
+function Invoke-Package {
+    # Builds the IL5 deployable: ONLY the ship set from Get-GenAIDeployBoundary, staged in a fresh
+    # temp directory, proven importable on its own, then zipped with a checksum manifest beside it.
+    #
+    # Nothing under -OutputPath is ever deleted: the stage lives in a GUID-named temp directory this
+    # function created, and the only two files written to -OutputPath are the ones it names. (An
+    # earlier draft staged into "<OutputPath>\PowerGenAI" and cleared it first - which, pointed at
+    # a Modules directory, would have deleted an installed module.)
+    param([string]$OutputPath)
+    Write-Host '== Package ==' -ForegroundColor Cyan
+    . (Join-Path $repoRoot 'Private' 'Get-GenAIDeployBoundary.ps1')
+    $boundary = Get-GenAIDeployBoundary
+    if ([string]::IsNullOrWhiteSpace($OutputPath)) { $OutputPath = Join-Path $repoRoot 'dist' }
+    $version = [string](Import-PowerShellDataFile -LiteralPath (Join-Path $repoRoot 'PowerGenAI.psd1')).ModuleVersion
+
+    $work = Join-Path ([IO.Path]::GetTempPath()) ('powergenai-package-' + [Guid]::NewGuid().ToString('N'))
+    $stage = Join-Path $work 'PowerGenAI'
+    $null = New-Item -ItemType Directory -Path $stage -Force
+    try {
+        foreach ($name in $boundary.Ship) {
+            $src = Join-Path $repoRoot $name
+            if (-not (Test-Path -LiteralPath $src)) { throw "Ship item '$name' is missing from the repository." }
+            Copy-Item -LiteralPath $src -Destination $stage -Recurse -Force
+        }
+
+        # The copy is driven by the Ship list, so this can only fail if a dev-only name is ever
+        # added to it - which is exactly the mistake worth stopping.
+        $leaked = @(Get-ChildItem -LiteralPath $stage -Force | Where-Object { $boundary.Ship -notcontains $_.Name })
+        if ($leaked.Count -gt 0) { throw "Staged package holds items outside the ship set: $($leaked.Name -join ', ')" }
+
+        # Smoke test in a CLEAN process: the staged copy must import with nothing but itself, so a
+        # dependency on a dev-only file is caught here rather than on the far side of an air gap.
+        # APPDATA is redirected so the import never reads or writes the developer's real store.
+        $smoke = Join-Path $work 'smoke.ps1'
+        Set-Content -LiteralPath $smoke -Encoding utf8 -Value @'
+param([string]$Manifest, [string]$AppData)
+$ErrorActionPreference = 'Stop'
+$env:APPDATA = $AppData
+Import-Module $Manifest
+$m = Get-Module PowerGenAI
+& $m {
+    @{
+        commands = @($script:GenAISlashCommands.Keys).Count
+        skills   = @($script:GenAISkills.Keys).Count
+        exported = @((Get-Module PowerGenAI).ExportedFunctions.Keys).Count
+        devOnly  = @(Test-GenAIDeployBoundary)
+    } | ConvertTo-Json -Compress
+}
+'@
+        $pwshExe = (Get-Process -Id $PID).Path
+        $raw = & $pwshExe -NoProfile -NonInteractive -File $smoke -Manifest (Join-Path $stage 'PowerGenAI.psd1') -AppData (Join-Path $work 'appdata') 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "The staged package failed to import on its own: $(($raw | Out-String).Trim())" }
+        $probe = ($raw | Where-Object { $_ -is [string] -and $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json
+        $builtinSkills = @(Get-ChildItem -LiteralPath (Join-Path $stage 'Skills') -Directory).Count
+        if (-not $probe -or [int]$probe.commands -le 0 -or [int]$probe.exported -le 0) { throw 'The staged package imported but registered no commands.' }
+        if ([int]$probe.skills -lt $builtinSkills) { throw "The staged package loaded $($probe.skills) skill(s); $builtinSkills ship." }
+        if (@($probe.devOnly).Count -gt 0) { throw "The staged package reports dev-only items: $(@($probe.devOnly) -join ', ')" }
+
+        # Provenance: which commit this is, and whether the tree had uncommitted changes.
+        $commit = 'unknown'; $dirty = $false
+        if (Get-Command git -ErrorAction SilentlyContinue) {
+            $rev = & git -C $repoRoot rev-parse --short HEAD 2>$null
+            if ($LASTEXITCODE -eq 0 -and $rev) {
+                $commit = [string]$rev
+                $dirty = [bool](& git -C $repoRoot status --porcelain 2>$null)
+            }
+        }
+
+        $null = New-Item -ItemType Directory -Path $OutputPath -Force
+        $zip = Join-Path $OutputPath "PowerGenAI-$version.zip"
+        $manifest = Join-Path $OutputPath "PowerGenAI-$version.manifest.txt"
+        if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+        Remove-Item -LiteralPath $smoke -Force
+        # ZipFile rather than Compress-Archive: forward-slash entry names on every platform, and
+        # the archive root is the PowerGenAI folder, so it expands straight into a Modules directory.
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+
+        $files = @(Get-ChildItem -LiteralPath $stage -Recurse -File | Sort-Object FullName)
+        $lines = [System.Collections.Generic.List[string]]::new()
+        $lines.Add("PowerGenAI $version")
+        $lines.Add("commit:  $commit$(if ($dirty) { ' (built from a tree with uncommitted changes)' })")
+        $lines.Add("built:   $([datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))")
+        $lines.Add("archive: $(Split-Path -Leaf $zip)")
+        $lines.Add("sha256:  $((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower())")
+        $lines.Add("files:   $($files.Count)")
+        $lines.Add('')
+        foreach ($f in $files) {
+            $rel = [IO.Path]::GetRelativePath($work, $f.FullName).Replace('\', '/')
+            $lines.Add(('{0}  {1}' -f (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLower(), $rel))
+        }
+        Set-Content -LiteralPath $manifest -Value $lines -Encoding utf8
+
+        if ($dirty) { Write-Host 'WARNING: packaged from a tree with uncommitted changes.' -ForegroundColor Yellow }
+        Write-Host ("Package OK: {0} ({1} files, {2} commands, commit {3})" -f $zip, $files.Count, $probe.commands, $commit) -ForegroundColor Green
+        Write-Host ("Manifest:   {0}" -f $manifest) -ForegroundColor Green
+    } finally {
+        # Safe to clear: a GUID-named directory under the temp root that this function created.
+        if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 try {
     switch ($Task) {
         'Bootstrap' { Invoke-Bootstrap }
         'Lint'      { Invoke-Lint }
         'Test'      { Invoke-Test }
         'CI'        { Invoke-Bootstrap; Invoke-Lint; Invoke-Test }
+        'Package'   { Invoke-Package -OutputPath $OutputPath }
     }
 } catch {
     Write-Host ("BUILD FAILED: " + $_.Exception.Message) -ForegroundColor Red

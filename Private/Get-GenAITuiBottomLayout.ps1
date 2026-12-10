@@ -20,18 +20,39 @@ function Get-GenAITuiPromptLabel {
 
 function Get-GenAITuiInputLayout {
     <# .SYNOPSIS Character-wrap the input (prompt + buffer) into 1..5 shown rows with cursor mapping.
-       .DESCRIPTION Pure. innerW = Width - 4 (the box interior). The cursor may sit one past the end
-       (an end-of-text cell), so TotalRows counts len+1 cells. When TotalRows > 5, a 5-row window is
-       shown keeping the cursor row visible (tail-preferred). Rows/CursorRow/CursorCol describe the
-       SHOWN window. .NOTES PowerShell 7.6+. Private (not exported). Pure. #>
+       .DESCRIPTION Pure. innerW = Width - 4 (the box interior). A line break in the buffer starts a
+       new row; each logical line is then character-wrapped on its own. The cursor may sit one past
+       the end of ANY logical line (an end-of-line cell), so each line counts len+1 cells - for a
+       buffer with no line break that is exactly the old single-line arithmetic. When TotalRows > 5,
+       a 5-row window is shown keeping the cursor row visible (tail-preferred). Rows/CursorRow/
+       CursorCol describe the SHOWN window. .NOTES PowerShell 7.6+. Private (not exported). Pure. #>
     [CmdletBinding()]
     param([string]$Prompt = '', [string]$Buffer = '', [int]$Cursor = 0, [Parameter(Mandatory = $true)][int]$Width)
     $innerW = [Math]::Max(1, $Width - 4)
     $text = $Prompt + $Buffer
     $curIdx = $Prompt.Length + [Math]::Max(0, [Math]::Min($Cursor, $Buffer.Length))
-    $total = [Math]::Max(1, [int][Math]::Ceiling(($text.Length + 1) / [double]$innerW))
-    $curRowAbs = [int][Math]::Floor($curIdx / $innerW)
-    $curCol = $curIdx % $innerW
+    # Lay out every logical line. $lineStart is the index in $text of the current line's first
+    # character; a line of length L owns indices lineStart..lineStart+L, the last being its
+    # end-of-line cell (which is also where the line-break character sits in $text).
+    $allRows = [System.Collections.Generic.List[string]]::new()
+    $curRowAbs = 0
+    $curCol = 0
+    $lineStart = 0
+    foreach ($seg in $text.Split([char]10)) {
+        $segRows = [Math]::Max(1, [int][Math]::Ceiling(($seg.Length + 1) / [double]$innerW))
+        if ($curIdx -ge $lineStart -and $curIdx -le ($lineStart + $seg.Length)) {
+            $off = $curIdx - $lineStart
+            $curRowAbs = $allRows.Count + [int][Math]::Floor($off / $innerW)
+            $curCol = $off % $innerW
+        }
+        for ($sr = 0; $sr -lt $segRows; $sr++) {
+            $start = $sr * $innerW
+            $len = [Math]::Max(0, [Math]::Min($innerW, $seg.Length - $start))
+            $allRows.Add($(if ($len -gt 0) { $seg.Substring($start, $len) } else { '' }))
+        }
+        $lineStart += $seg.Length + 1
+    }
+    $total = $allRows.Count
     $shownCount = [Math]::Min(5, $total)
     $winStart = 0
     if ($total -gt 5) {
@@ -40,11 +61,7 @@ function Get-GenAITuiInputLayout {
         if ($curRowAbs -lt $winStart) { $winStart = $curRowAbs }
     }
     $rows = [System.Collections.Generic.List[string]]::new()
-    for ($r = $winStart; $r -lt ($winStart + $shownCount); $r++) {
-        $start = $r * $innerW
-        $len = [Math]::Max(0, [Math]::Min($innerW, $text.Length - $start))
-        $rows.Add($(if ($len -gt 0) { $text.Substring($start, $len) } else { '' }))
-    }
+    for ($r = $winStart; $r -lt ($winStart + $shownCount); $r++) { $rows.Add($allRows[$r]) }
     return @{ Rows = $rows.ToArray(); CursorRow = ($curRowAbs - $winStart); CursorCol = $curCol; TotalRows = $total }
 }
 

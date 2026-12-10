@@ -27,5 +27,9 @@ function Save-GenAIInputHistory {
     $toWrite = @($History | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if ($toWrite.Count -gt $Max) { $toWrite = $toWrite[($toWrite.Count - $Max)..($toWrite.Count - 1)] }
 
+    # The file holds one entry per line, so a multi-line entry stores each of its line breaks as
+    # U+2424 (SYMBOL FOR NEWLINE); Import-GenAIInputHistory turns it back.
+    $toWrite = @($toWrite | ForEach-Object { ([string]$_).Replace("`r`n", "`n").Replace("`r", "`n").Replace("`n", [string][char]0x2424) })
+
     Set-Content -LiteralPath $Path -Value $toWrite -Encoding UTF8
 }

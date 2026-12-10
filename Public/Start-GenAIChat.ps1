@@ -9,6 +9,11 @@
         a guidance notice and exit; use headless (-Prompt) for scripted/one-shot runs.
     .PARAMETER Model
         Model id for the conversation; defaults to (Get-GenAIDefaultModel).
+    .PARAMETER Prompt
+        Headless: run this one turn and write the result. May be a prompt-building slash command
+        ('/summarize-log app.log', a skill, a /triage-* command).
+    .PARAMETER InputObject
+        Headless: text piped in. Attached to -Prompt's turn (200KB cap); with no -Prompt, it is the prompt.
     .EXAMPLE
         Start-GenAIChat
     .EXAMPLE
@@ -16,6 +21,9 @@
     .EXAMPLE
         Start-GenAIChat -Prompt 'Summarize TLS 1.3 in two sentences.' -OutputFormat json
         Headless: runs one turn and writes the result (no banner/TUI/REPL) for scripting.
+    .EXAMPLE
+        Get-Content .\app.log -Tail 200 | Start-GenAIChat -Prompt 'What went wrong here?'
+        Headless with piped input attached to the turn.
     .NOTES
         PowerShell 7.6+. The module's exported entry point. Type /help inside the REPL.
     #>
@@ -25,13 +33,30 @@
         [bool]$Stream = $true,
         [bool]$PersistHistory = $true,
         [string]$Prompt = '',
-        [ValidateSet('text', 'markdown', 'json')][string]$OutputFormat = 'text'
+        [ValidateSet('text', 'markdown', 'json')][string]$OutputFormat = 'text',
+        [Parameter(ValueFromPipeline = $true)][AllowEmptyString()][AllowNull()][string[]]$InputObject
     )
+
+    begin { $pipedLines = [System.Collections.Generic.List[string]]::new() }
+    process {
+        if ($PSBoundParameters.ContainsKey('InputObject') -and $null -ne $InputObject) {
+            foreach ($item in $InputObject) { $pipedLines.Add([string]$item) }
+        }
+    }
+    end {
+    # (Body deliberately not re-indented under `end`: wrapping it was the whole change, and
+    # re-indenting ~120 lines would bury that in the diff.)
 
     # Headless mode: a non-empty -Prompt runs a single turn and writes the result to the pipeline,
     # skipping the banner, TUI, and REPL entirely (for scripting / -OutputFormat json|markdown).
+    # Piped text rides along as an attachment; with no -Prompt, the piped text IS the prompt.
+    $piped = ($pipedLines -join "`n")
+    if ([string]::IsNullOrWhiteSpace($Prompt) -and -not [string]::IsNullOrWhiteSpace($piped)) {
+        $Prompt = $piped
+        $piped = ''
+    }
     if (-not [string]::IsNullOrWhiteSpace($Prompt)) {
-        return (Invoke-GenAIHeadlessChat -Prompt $Prompt -Model $Model -MaxHistoryTokens $MaxHistoryTokens -OutputFormat $OutputFormat)
+        return (Invoke-GenAIHeadlessChat -Prompt $Prompt -Model $Model -MaxHistoryTokens $MaxHistoryTokens -OutputFormat $OutputFormat -PipedInput $piped)
     }
 
     # Active color theme: $POWERGENAI_THEME selects at startup (default 'default'). Resolved BEFORE
@@ -78,7 +103,7 @@
     $script:GenAITuiModalCommands = @()   # modal machinery retained (dormant) for future shell-out-only commands
     # Commands that run UNCAPTURED in the TUI so their progressive output streams live via
     # Write-GenAIOutput and their inline Read-GenAIPrompt prompts render in place.
-    $script:genAIInteractiveCommands = @('buildfeature', 'task')
+    $script:genAIInteractiveCommands = @(Get-GenAIInteractiveCommandName)
     $script:genAIVimEnabled = (Test-GenAITruthy -Value $env:POWERGENAI_VIMODE)   # /vimode toggles it
 
     # Session state - initialized BEFORE the TUI loop so the TUI (which reads genAIInputHistory /
@@ -146,6 +171,7 @@
     # $false = the TUI failed to start/run; persist what we have and show the headless guidance.
     Save-GenAIActiveSession
     Show-GenAITuiUnavailableNotice
+    }   # end
 }
 
 function Resolve-GenAITuiMode {

@@ -154,7 +154,7 @@ function Get-GenAITuiFrame {
             $q = [string]$State.ReverseSearch.Query
             $match = [string]$State.ReverseSearch.Match
             $rsLabel = "(reverse-i-search)``" + $q + "``: "
-            $rsText = $rsLabel + $match
+            $rsText = ($rsLabel + $match).Replace("`n", [string][char]0x21B5)   # one row: show a line break as a glyph
             $rows.Add((& $colorRow (& $padRow $rsText) 'Yellow'))
             return @{ Rows = $rows.ToArray(); CursorCol = [Math]::Min($W, $rsLabel.Length + 1); CursorRow = $H }
         }
@@ -165,6 +165,7 @@ function Get-GenAITuiFrame {
         $viewStart = [Math]::Max(0, $cur - $avail + 1)
         $viewLen = [Math]::Min($buf.Length - $viewStart, $avail)
         $view = if ($viewLen -gt 0) { $buf.Substring($viewStart, $viewLen) } else { '' }
+        $view = $view.Replace("`n", [string][char]0x21B5)   # classic single-row input: same length, so the cursor math holds
         $rows.Add((& $colorRow (& $padRow ($promptLabel + $view)) 'input'))
         $cursorCol = $promptLabel.Length + ($cur - $viewStart) + 1
         $cursorRow = $H
@@ -179,7 +180,7 @@ function Get-GenAITuiFrame {
             $q = [string]$State.ReverseSearch.Query
             $match = [string]$State.ReverseSearch.Match
             $rsLabel = "(reverse-i-search)``" + $q + "``: "
-            $inner = $rsLabel + $match
+            $inner = ($rsLabel + $match).Replace("`n", [string][char]0x21B5)
             if ($inner.Length -gt $innerW) { $inner = $inner.Substring(0, $innerW) }
             $rows.Add((& $colorRow ([string][char]0x2502 + ' ' + $inner.PadRight($innerW) + ' ' + [string][char]0x2502) 'input'))
             $cursorRow = [int]$bottom.BoxTopIdx + 1

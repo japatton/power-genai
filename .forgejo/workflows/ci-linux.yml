@@ -1,0 +1,61 @@
+# PowerGenAI CI on Linux. Runs the same `build.ps1 -Task CI` as ci.yml, on the instance's
+# container runner (label `docker` -> ghcr.io/catthehacker/ubuntu:act-22.04).
+#
+# Why a second platform: Windows is the real target and ci.yml stays the gate that matters, but
+# WIN-CI is a single evaluation-licensed VM that is powered off between runs. When it is down -
+# an expired licence, a wedged host - Forgejo holds its job as "waiting" for 24h rather than
+# failing it, so CI goes dark instead of red. This job keeps a signal alive on a runner with no
+# licence and no VM to boot. It is a separate workflow so each platform reports on its own.
+#
+# What it cannot cover: the Windows-only paths (the gauntlet account backend, the native console
+# layer). What it covers that WIN-CI cannot: the fake-`claude` stream-process tests, which need a
+# script shim on PATH.
+#
+# PowerShell is installed from the official release tarball and pinned, rather than trusting
+# whatever version the runner image happens to carry - the module manifest requires 7.6.
+name: CI (Linux)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: docker
+    env:
+      PWSH_VERSION: '7.6.0'
+      PWSH_HOME: /opt/powergenai-pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PowerShell
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! ldconfig -p | grep -q libicuuc; then
+            apt-get update
+            apt-get install -y --no-install-recommends libicu70 || apt-get install -y --no-install-recommends libicu-dev
+          fi
+          url="https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VERSION}/powershell-${PWSH_VERSION}-linux-x64.tar.gz"
+          mkdir -p "$PWSH_HOME"
+          curl -fsSL --retry 3 -o /tmp/pwsh.tar.gz "$url"
+          tar -xzf /tmp/pwsh.tar.gz -C "$PWSH_HOME"
+          chmod +x "$PWSH_HOME/pwsh"
+          "$PWSH_HOME/pwsh" -NoProfile -Command '"PowerShell " + $PSVersionTable.PSVersion'
+
+      - name: Run build.ps1 CI
+        shell: bash
+        run: |
+          "$PWSH_HOME/pwsh" -NoProfile -File ./build.ps1 -Task CI
+
+      - name: Upload test results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v3
+        with:
+          name: test-results-linux
+          path: testResults.xml

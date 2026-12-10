@@ -47,7 +47,7 @@ function Invoke-GenAIDistillOffer {
         if (@($script:genAIChatHistory).Count -eq 0) { return 0 }
 
         $when = if ($Trigger -eq 'close') { 'before exiting' } else { 'before compacting' }
-        $ans = Read-GenAIPrompt -Prompt "Look for facts worth remembering $when? (y/N) "
+        $ans = Read-GenAIPrompt -Prompt "Look for facts worth remembering ${when}? (y/N) "
         if ([string]$ans -notmatch '^(y|yes)$') { return 0 }
 
         return [int](Invoke-GenAIMemoryDistill -Trigger $Trigger -Root $Root -TimeoutSec $TimeoutSec)

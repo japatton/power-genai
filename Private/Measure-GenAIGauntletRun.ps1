@@ -37,6 +37,7 @@ function Add-GenAIGauntletAuditRecord {
     } catch {
         # Deliberately silent. Losing an audit line is strictly better than aborting a run that has
         # already executed something.
+        Write-Verbose ('gauntlet audit write failed: ' + $_.Exception.Message)
     }
 }
 
