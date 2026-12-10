@@ -29,6 +29,11 @@ function Invoke-GenAIChatTurn {
         Get-GenAIHistoryBudget, which is where the real default lives.
     .PARAMETER OnLine
         Scriptblock invoked as & $OnLine $text $color $segments for each display line (string, ConsoleColor name, optional segment array).
+    .PARAMETER OnPartial
+        Optional. Invoked after every streamed chunk as & $OnPartial $line, where $line is the
+        unfinished line as @{ Text; Color; Segments } (Get-GenAIStreamPartialLine) or $null when
+        nothing provisional should be showing. The finished line still arrives through -OnLine.
+        Only the TUI passes it; without it a reply is delivered a completed line at a time.
     .EXAMPLE
         $reply = Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens 12000 -OnLine { param($Text,$Color) Write-Host $Text -ForegroundColor $Color }
     .NOTES
@@ -38,7 +43,8 @@ function Invoke-GenAIChatTurn {
     param(
         [Parameter(Mandatory = $true)][string]$UserInput,
         [int]$MaxHistoryTokens = 0,
-        [Parameter(Mandatory = $true)][scriptblock]$OnLine
+        [Parameter(Mandatory = $true)][scriptblock]$OnLine,
+        [scriptblock]$OnPartial = $null
     )
 
     # Build the outbound messages with the new user turn, but do NOT commit it to history
@@ -123,6 +129,7 @@ function Invoke-GenAIChatTurn {
                     $rc = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Text $t
                     $script:genAIStreamState = $rc.State
                     foreach ($l in $rc.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
+                    if ($OnPartial) { & $OnPartial (Get-GenAIStreamPartialLine -State $script:genAIStreamState) }
                 }
                 $rEnd = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Flush
                 foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
@@ -169,6 +176,7 @@ function Invoke-GenAIChatTurn {
                 $r = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Text $t
                 $script:genAIStreamState = $r.State
                 foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
+                if ($OnPartial) { & $OnPartial (Get-GenAIStreamPartialLine -State $script:genAIStreamState) }
             }
             $rEnd = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Flush
             foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
