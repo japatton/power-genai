@@ -425,3 +425,63 @@ Additions since the move are at the end, under "Added since".
 - Deploy boundary: `Get-GenAIDeployBoundary` (Ship/DevOnly/Runtime) is read by `build.ps1 -Task
   Package`, by `/doctor` (`Test-GenAIDeployBoundary`, under profile flag `EnforceDeployBoundary`),
   and by a drift guard in `tests/Build.Package.Tests.ps1`.
+- Git engine, byte arrays: a function that returns a `byte[]` MUST use `return , $bytes`. A bare
+  `return $bytes` hands the array to the pipeline, which unrolls it into an `Object[]` one element
+  at a time, and every `[byte[]]` parameter it then meets converts it back the same way. The
+  values are identical, so every content test passes; only the type and the time change.
+  `Get-GenAIGitFileBytesCached` did this with the 2.4 MB pack on every call, cache hits included:
+  156 ms to "return" it and 88 ms per parameter binding, which made `Get-GenAIGitStatus` take
+  5.9 s on a 691-file repo. Four sites were fixed (the byte cache twice, `Expand-GenAIGitZlib`,
+  `Invoke-GenAIGitDelta`, `Format-GenAIGitFramedObject`); `tests/Private.GitByteCache.Tests.ps1`
+  asserts the returned TYPE. `$x = if (...) { $bytes } else { $other }` unrolls the same way.
+- Git status, unchanged files: `Test-GenAIGitIndexEntryFresh` trusts the index's recorded size and
+  mtime for a working file, so an unchanged file is neither read nor hashed. It is git's own
+  shortcut with git's own safety rule: an entry whose mtime is not strictly older (in whole
+  seconds) than the index file's mtime is "racily clean" and is always compared by content. An
+  index written by this engine records no stat data (`Write-GenAIGitIndex` writes zeros), so the
+  memory store's repo is always compared by content, as before. Status on this repo: 5.9 s before
+  both changes, 0.4 s after.
+- Header probes: `Update-GenAITuiHeader -Busy` (a frame drawn in answer to input) reuses a stale
+  battery/git probe and sets `$script:genAITuiProbeDeferred`; the loop redraws on its next idle
+  tick without `-Busy`, so the probe runs in a pause between keystrokes. A frame that took over
+  150 ms sets the paste hold, for the reason the hold exists: keys typed during a slow iteration
+  are typing, not a paste.
+- History budget: `Get-GenAIHistoryBudget` is the ONE owner of the outbound-conversation budget
+  (`-MaxHistoryTokens` > `POWERGENAI_HISTORY_TOKENS` > the provider's `HistoryTokens` > 12000).
+  It was a literal 12000 in five places; `/context` carried its own copy and so could disagree
+  with the trim. 64000 on the gateway holds the largest `/attach` (200 KB) plus a conversation;
+  local providers stay at 12000 because an overrun Ollama context is truncated silently from the
+  front, which loses the system prompt. `Get-GenAIHistoryTrimNotice` (pure) speaks on the first
+  trimmed turn and whenever a turn newly drops an attached file, and recognises a replaced
+  history by the identity of its first message, so none of the ten sites that replace
+  `$script:genAIChatHistory` has to reset anything. `Limit-GenAIHistory` never leaves an orphaned
+  assistant reply at the head of the kept run. There is still no automatic compaction: that
+  would be a model call nobody asked for.
+- System message: `Get-GenAIOutboundSystemPrompt` = `Get-GenAIBasePrompt` + the standing prompt
+  (`Get-GenAISystemPrompt`, whose meaning and `''` contract are unchanged). The base states the
+  date (never the time, so it is stable all day), the shell and platform, that the model cannot
+  run or read anything itself, and - interactive sessions only - how replies are displayed. It
+  carries no path, user name or machine name; a test asserts that.
+- Recalled facts and prompt caching - NOT changed, deliberately. The recalled block changes every
+  turn and sits inside the system message, in front of the whole conversation, so a provider that
+  caches a repeated prefix can reuse nothing past it. Moving it later INSIDE the system message
+  would gain only the role text: the conversation still follows. The placement that would help -
+  a late message after the history - changes what the model is shown, cannot be tried against the
+  gateway from a dev box, and is pointless if the gateway does not cache at all. `/usage` now
+  prints `prompt_tokens_details.cached_tokens` when the provider reports it
+  (`Get-GenAIUsageCachedToken`); decide this once a real session has shown that number.
+- Streaming, the unfinished line: `Get-GenAIStreamPartialLine` (pure) turns the reducer's `Buf`
+  into a display line, or `$null` for whitespace, a possible table row or delimiter, a fence, or
+  while a table is buffered - those are still drawn whole. `Invoke-GenAIChatTurn -OnPartial`
+  receives it after every chunk; finished lines still arrive through `-OnLine`.
+  `Update-GenAITuiStreamTail` is the state transform both loop callbacks call (append / replace
+  in place / take down), tracking the provisional line by object identity so it can never replace
+  a line something else appended; `Set-GenAITuiTailLine` maintains the wrap cache, scroll offset
+  and selection the way `Add-GenAITuiLine` does. Partial draws are capped at ~30 a second.
+  UNVERIFIED on a real console as of 2026-12-10: the state transforms and the frame are tested,
+  the loop that draws them is not.
+- Tests import the module once: `Import-PowerGenAIForTest` snapshots the module's script-scope
+  variables after the first import and restores them for every later test file
+  (`Restore-PowerGenAITestState`), instead of `Import-Module -Force` 233 times. The copy is one
+  level deep. `POWERGENAI_TEST_FRESH_IMPORT=1` restores the old behaviour for bisecting, and
+  `build.ps1 -Task Test` prints what module set-up cost.

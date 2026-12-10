@@ -9,6 +9,10 @@
         a guidance notice and exit; use headless (-Prompt) for scripted/one-shot runs.
     .PARAMETER Model
         Model id for the conversation; defaults to (Get-GenAIDefaultModel).
+    .PARAMETER MaxHistoryTokens
+        Approximate-token budget the conversation is trimmed to before each send. Leave it unset
+        to use the provider's default (64000 on the gateway, 12000 on local providers) or
+        POWERGENAI_HISTORY_TOKENS; /context shows the budget in force.
     .PARAMETER Prompt
         Headless: run this one turn and write the result. May be a prompt-building slash command
         ('/summarize-log app.log', a skill, a /triage-* command).
@@ -29,7 +33,7 @@
     #>
     param (
         [string]$Model = (Get-GenAIDefaultModel),
-        [int]$MaxHistoryTokens = 12000,
+        [int]$MaxHistoryTokens = 0,
         [bool]$Stream = $true,
         [bool]$PersistHistory = $true,
         [string]$Prompt = '',
@@ -50,6 +54,9 @@
     # Headless mode: a non-empty -Prompt runs a single turn and writes the result to the pipeline,
     # skipping the banner, TUI, and REPL entirely (for scripting / -OutputFormat json|markdown).
     # Piped text rides along as an attachment; with no -Prompt, the piped text IS the prompt.
+    # An explicit -MaxHistoryTokens is remembered so /context reports against the budget this
+    # session actually trims to (Get-GenAIHistoryBudget is the one reader). 0 = not specified.
+    $script:genAIHistoryBudgetOverride = [Math]::Max(0, $MaxHistoryTokens)
     $piped = ($pipedLines -join "`n")
     if ([string]::IsNullOrWhiteSpace($Prompt) -and -not [string]::IsNullOrWhiteSpace($piped)) {
         $Prompt = $piped

@@ -70,3 +70,60 @@ Describe 'Get-GenAIGitFileBytesCached' {
         }
     }
 }
+
+Describe 'git byte arrays stay byte arrays across a function return' {
+    # A bare `return $bytes` unrolls the array into an Object[] - same VALUES, so every content
+    # assertion still passes, but each use then costs a per-element conversion. These assert the
+    # TYPE, which is the only thing the bug changes.
+    BeforeEach { InModuleScope PowerGenAI { Clear-GenAIGitByteCache } }
+
+    It 'Get-GenAIGitFileBytesCached returns byte[] on a miss and on a hit' {
+        InModuleScope PowerGenAI {
+            $p = Join-Path $TestDrive 'typed.bin'
+            [System.IO.File]::WriteAllBytes($p, [byte[]](1, 2, 3, 4))
+            $miss = Get-GenAIGitFileBytesCached -Path $p
+            $hit = Get-GenAIGitFileBytesCached -Path $p
+            , $miss | Should -BeOfType ([byte[]])
+            , $hit | Should -BeOfType ([byte[]])
+            [object]::ReferenceEquals($miss, $hit) | Should -BeTrue -Because 'a hit hands back the cached array, not a copy'
+        }
+    }
+    It 'returns byte[] for a file over the cache cap (the uncached path)' {
+        InModuleScope PowerGenAI {
+            $p = Join-Path $TestDrive 'big.bin'
+            [System.IO.File]::WriteAllBytes($p, [byte[]](1, 2, 3, 4, 5, 6, 7, 8))
+            $saved = $script:genAIGitByteCacheMaxBytes
+            $script:genAIGitByteCacheMaxBytes = 4
+            try { , (Get-GenAIGitFileBytesCached -Path $p) | Should -BeOfType ([byte[]]) }
+            finally { $script:genAIGitByteCacheMaxBytes = $saved }
+        }
+    }
+    It 'Format-GenAIGitFramedObject returns byte[]' {
+        InModuleScope PowerGenAI {
+            , (Format-GenAIGitFramedObject -Type 'blob' -Content ([byte[]](65, 66))) | Should -BeOfType ([byte[]])
+        }
+    }
+    It 'Expand-GenAIGitZlib and Invoke-GenAIGitDelta return byte[]' {
+        InModuleScope PowerGenAI {
+            $ms = [System.IO.MemoryStream]::new()
+            $z = [System.IO.Compression.ZLibStream]::new($ms, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+            $plain = [System.Text.Encoding]::ASCII.GetBytes('hello world')
+            $z.Write($plain, 0, $plain.Length); $z.Dispose()
+            $out = Expand-GenAIGitZlib -Buffer $ms.ToArray() -Offset 0 -ExpectedSize $plain.Length
+            , $out | Should -BeOfType ([byte[]])
+            [System.Text.Encoding]::ASCII.GetString($out) | Should -Be 'hello world'
+            # delta: base-size 11, result-size 5, copy offset 0 size 5  ->  'hello'
+            $delta = [byte[]](11, 5, 0x90, 5)
+            $res = Invoke-GenAIGitDelta -Base $plain -Delta $delta
+            , $res | Should -BeOfType ([byte[]])
+            [System.Text.Encoding]::ASCII.GetString($res) | Should -Be 'hello'
+        }
+    }
+    It 'a one-byte result is still an array, not a scalar byte' {
+        InModuleScope PowerGenAI {
+            $p = Join-Path $TestDrive 'one.bin'
+            [System.IO.File]::WriteAllBytes($p, [byte[]](7))
+            , (Get-GenAIGitFileBytesCached -Path $p) | Should -BeOfType ([byte[]])
+        }
+    }
+}

@@ -26,7 +26,8 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 - **Themeable colors** — a semantic-role color model drives markdown (inline code, bold, italics,
   and links included), glyphs, tables, chrome, and the banner accent; switch with `/theme` or
   `POWERGENAI_THEME` (built-ins + user JSON themes).
-- **Token-by-token streaming** with colorized markdown, and a buffered fallback when the
+- **Token-by-token streaming** with colorized markdown — the line being written shows as it
+  arrives (tables and code fences appear once complete) — and a buffered fallback when the
   gateway can't stream.
 - **Multi-provider** — `stark` (the DoD gateway, default), `ollama`, `openwebui`, and
   `claude` (shells out to your logged-in Claude Code CLI in pure-chat mode).
@@ -140,6 +141,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 | `POWERGENAI_OLLAMA_URL` | Ollama base URL (default `http://localhost:11434`) |
 | `POWERGENAI_OPENWEBUI_URL` / `POWERGENAI_OPENWEBUI_KEY` | OpenWebUI base URL + API key (both required for that provider) |
 | `POWERGENAI_CLAUDE_MODEL` | Default model for the `claude` provider when no claude-family `/model` is set (otherwise `sonnet`) |
+| `POWERGENAI_HISTORY_TOKENS` | How much of the conversation is sent each turn, in approximate tokens (1000–2000000). Default: 64000 on the gateway, 12000 on `ollama`/`openwebui`. Older messages past the budget stay in your session but are no longer sent — the chat says so when that starts, and again if it takes an attached file with it. `/context` shows the budget in force; `Start-GenAIChat -MaxHistoryTokens` overrides both |
 | `POWERGENAI_NOCOLOR` | Plain-text mode (also disables the TUI) |
 | `POWERGENAI_NOANIM` | Disable the spinner and shimmer animations |
 | `POWERGENAI_NOSIXEL` | Disable the sixel mascot (use if your terminal prints garbage at launch) |
@@ -208,7 +210,7 @@ footer collapse back to the classic single-row input.)
 | `/stream` | Toggle token streaming |
 | `/theme [name]` | Show or switch the color theme (`default`, `mono`, `high-contrast`, `nord`, `solarized-dark`, + user themes) |
 | `/tokens` | Toggle per-reply token usage display |
-| `/usage`, `/cost` | Show the session token ledger (`/cost` adds a pricing note) |
+| `/usage`, `/cost` | Show the session token ledger, including how many prompt tokens the provider served from its cache when it reports that (`/cost` adds a pricing note) |
 | `/doctor` | Offline environment health check |
 | `/init` | Scaffold a `POWERGENAI.md` standing-instructions file in the current directory |
 | `/vimode [on\|off]` | Toggle vim keybindings (Normal/Insert/Visual) for the input line |
@@ -361,6 +363,10 @@ mechanism; they live in a central registry at
 
 ## Personas & standing context
 
+- Every turn starts with a short **base prompt** the client writes itself: today's date, your
+  shell and platform, that the model cannot run commands or read files on its own, and (in the
+  TUI) how replies are displayed. It contains no path, user name or machine name. Roles and
+  `POWERGENAI.md` follow it, so they take precedence where they speak to the same thing.
 - **Roles** are markdown files whose body becomes a standing system prompt: built-ins live in
   `Roles\`, yours go in `%APPDATA%\PowerGenAI\Roles\<name>.md` (an optional `---` frontmatter
   block can carry a `description:`). The active role is persisted with the session (restored on

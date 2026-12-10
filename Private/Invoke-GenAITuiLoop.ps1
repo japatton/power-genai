@@ -12,14 +12,14 @@
     .PARAMETER MaxHistoryTokens
         Outbound trim budget for AI turns.
     .EXAMPLE
-        Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens 12000
+        Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens 0
     .NOTES
         PowerShell 7.6+. Private (not exported). The loop body is thin glue over tested parts.
     #>
     [CmdletBinding()]
     param(
         [string]$Model = (Get-GenAIDefaultModel),
-        [int]$MaxHistoryTokens = 12000
+        [int]$MaxHistoryTokens = 0
     )
     $state = @{
         Lines = [System.Collections.Generic.List[hashtable]]::new()
@@ -89,14 +89,30 @@
             Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4)))
             $script:genAITuiSpinnerJob = $null
         }
-        if ($script:genAITuiReplyBullet) {
-            $script:genAITuiReplyBullet = $false
-            $bullet = [string][char]0x25CF + ' '
-            if ($Segments) { $Segments = @(@{ Text = $bullet; Color = 'heading' }) + @($Segments) }
-            $Text = $bullet + $Text
-        }
-        Add-GenAITuiLine -State $script:genAITuiState -Text $Text -Color $Color -Segments $Segments
+        # A finished line. It replaces the provisional one $partialLine may have put up for it
+        # (Update-GenAITuiStreamTail), and carries the reply bullet if this is the first line.
+        $script:genAITuiReplyBullet = Update-GenAITuiStreamTail -State $script:genAITuiState -Final -BulletArmed ([bool]$script:genAITuiReplyBullet) `
+            -Line @{ Text = [string]$Text; Color = [string]$Color; Segments = $Segments }
         $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame (Get-GenAITuiFrame -State $script:genAITuiState)
+    }
+
+    # The line a streamed reply is still writing ($Line is $null when nothing provisional should
+    # show). Drawn at most ~30 times a second: chunks can arrive faster than that, each draw is a
+    # full frame, and the state is current either way - the next draw shows all of it.
+    $script:genAITuiPartialClock = [System.Diagnostics.Stopwatch]::StartNew()
+    $partialLine = {
+        param($Line)
+        $showing = [bool]$script:genAITuiState.StreamTail
+        if ($null -eq $Line -and -not $showing) { return }
+        if ($null -ne $Line -and $script:genAITuiSpinnerJob) {
+            Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $script:genAITuiState) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$script:genAITuiState.Width - 4)))
+            $script:genAITuiSpinnerJob = $null
+        }
+        $script:genAITuiReplyBullet = Update-GenAITuiStreamTail -State $script:genAITuiState -Line $Line -BulletArmed ([bool]$script:genAITuiReplyBullet)
+        if ($null -eq $Line -or -not $showing -or $script:genAITuiPartialClock.ElapsedMilliseconds -ge 33) {
+            $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame (Get-GenAITuiFrame -State $script:genAITuiState)
+            $script:genAITuiPartialClock.Restart()
+        }
     }
 
     try {
@@ -111,6 +127,10 @@
         $pasteHold = $false
         $pasteClock = [System.Diagnostics.Stopwatch]::new()
         $pasteReader = { param($ms) Read-GenAITuiEvent -TimeoutMs $ms }
+        # $idleFrame: the frame about to be drawn was asked for by an idle tick, not by input. Only
+        # those run a due header probe (Update-GenAITuiHeader -Busy defers it otherwise).
+        $idleFrame = $false
+        $frameClock = [System.Diagnostics.Stopwatch]::new()
         while ($true) {
             if ($script:genAITuiForceRepaint) {
                 $script:genAITuiPrevRows = @()
@@ -118,7 +138,9 @@
                 $dirty = $true
             }
             if ($dirty) {
-                Update-GenAITuiHeader -State $state
+                $frameClock.Restart()
+                Update-GenAITuiHeader -State $state -Busy:(-not $idleFrame)
+                $idleFrame = $false
                 $hh = Get-GenAITuiHeaderHeight
                 $headerBefore = if ($script:genAITuiPrevRows.Count -ge $hh) { $script:genAITuiPrevRows[0..($hh-1)] -join [char]1 } else { '' }
                 if ([string]$state.SidebarMode -eq 'task') { $state.TaskPanel.Task = Get-GenAITuiTaskSnapshot }
@@ -126,6 +148,9 @@
                 $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame $frame
                 if (($frame.Rows[0..($hh-1)] -join [char]1) -ne $headerBefore) { & $emitLogo }
                 $dirty = $false
+                # A frame that ran a probe is a slow iteration like any other: keys typed while it
+                # ran are typing, not a paste, even though they are all "already waiting".
+                if ($frameClock.ElapsedMilliseconds -gt 150) { $pasteHold = $true }
             }
 
             if ($pasteClock.IsRunning -and $pasteClock.ElapsedMilliseconds -gt 150) { $pasteHold = $true }
@@ -140,7 +165,9 @@
                 if ($nowMin -ne $script:genAITuiClockMinute) {
                     $script:genAITuiClockMinute = $nowMin
                     $dirty = $true
+                    $idleFrame = $true
                 }
+                if ($script:genAITuiProbeDeferred) { $dirty = $true; $idleFrame = $true }
                 if ($state.Selection.Dragging -and [int]$state.Selection.EdgeDir -ne 0) {
                     $edgeRow = if ([int]$state.Selection.EdgeDir -lt 0) { -1 } else { [int](Get-GenAITuiBottomLayout -State $state).ViewH - 1 }
                     $auto = @{ Type = 'SelectExtend'; Row = $edgeRow; Col = [int]$state.Selection.LastCol; EdgeUp = ([int]$state.Selection.EdgeDir -lt 0); EdgeDown = ([int]$state.Selection.EdgeDir -gt 0) }
@@ -276,7 +303,7 @@
                                         $script:genAITuiSpinnerJob = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4))) -Hint $hint
                                         $reply = $null
                                         try {
-                                            $reply = Invoke-GenAIChatTurn -UserInput ([string]$prompt) -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine
+                                            $reply = Invoke-GenAIChatTurn -UserInput ([string]$prompt) -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine -OnPartial $partialLine
                                         } finally {
                                             if ($script:genAITuiSpinnerJob) {
                                                 Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4)))
@@ -284,6 +311,7 @@
                                             }
                                         }
                                         $script:genAITuiReplyBullet = $false
+                                        $state.StreamTail = $null      # whatever the turn left up is an ordinary line now
                                         if ($script:genAILastTurnInterrupted) {
                                             $suffix = if ([string]::IsNullOrEmpty([string]$reply)) { ' Interrupted' } else { ' Interrupted - partial reply kept' }
                                             Add-GenAITuiLine -State $state -Text ([string][char]0x273B + $suffix) -Color 'notice-dim'
@@ -332,7 +360,7 @@
                             $script:genAITuiSpinnerJob = Start-GenAISpinner -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -MaxLen ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4))) -Hint $hint
                             $reply = $null
                             try {
-                                $reply = Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine
+                                $reply = Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens $MaxHistoryTokens -OnLine $appendLine -OnPartial $partialLine
                             } finally {
                                 if ($script:genAITuiSpinnerJob) {
                                     Stop-GenAISpinner -Job $script:genAITuiSpinnerJob -Row (Get-GenAITuiStatusRow -State $state) -Col 3 -Len ([Math]::Max(11, [Math]::Min(44, [int]$state.Width - 4)))
@@ -340,6 +368,7 @@
                                 }
                             }
                             $script:genAITuiReplyBullet = $false
+                            $state.StreamTail = $null      # whatever the turn left up is an ordinary line now
                             if ($script:genAILastTurnInterrupted) {
                                 $suffix = if ([string]::IsNullOrEmpty([string]$reply)) { ' Interrupted' } else { ' Interrupted - partial reply kept' }
                                 Add-GenAITuiLine -State $state -Text ([string][char]0x273B + $suffix) -Color 'notice-dim'

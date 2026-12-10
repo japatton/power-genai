@@ -6,7 +6,7 @@ function Format-GenAIGitFramedObject {
     $framed = New-Object byte[] ($header.Length + $Content.Length)
     [Array]::Copy($header, 0, $framed, 0, $header.Length)
     if ($Content.Length) { [Array]::Copy($Content, 0, $framed, $header.Length, $Content.Length) }
-    return $framed
+    return , $framed
 }
 
 function Get-GenAIGitObjectId {

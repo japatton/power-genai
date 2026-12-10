@@ -1,3 +1,27 @@
+function Get-GenAIUsageCachedToken {
+    <#
+    .SYNOPSIS
+        How many prompt tokens the provider says it served from its cache, or $null if it did not say.
+    .DESCRIPTION
+        Reads usage.prompt_tokens_details.cached_tokens (the OpenAI-compatible spelling). $null -
+        not 0 - when the field is absent, because "the gateway does not report caching" and "the
+        gateway reported zero cached tokens" are different facts and /usage prints them differently.
+        This is the measurement for one open question: whether the gateway caches a repeated
+        prompt prefix at all. Until a real session shows a non-zero figure here, reordering the
+        prompt to protect a cache is guesswork.
+    .PARAMETER Usage
+        The provider usage object, or $null.
+    .NOTES
+        PowerShell 7.6+. Private (not exported). Pure.
+    #>
+    [CmdletBinding()]
+    param($Usage)
+    if ($null -eq $Usage) { return $null }
+    $details = $Usage.prompt_tokens_details
+    if ($null -eq $details -or $null -eq $details.cached_tokens) { return $null }
+    return [int]$details.cached_tokens
+}
+
 function Add-GenAISessionUsage {
     <#
     .SYNOPSIS
@@ -26,5 +50,7 @@ function Add-GenAISessionUsage {
         if ($null -ne $Usage.prompt_tokens)     { $script:genAISessionUsage.prompt_tokens     += [int]$Usage.prompt_tokens }
         if ($null -ne $Usage.completion_tokens) { $script:genAISessionUsage.completion_tokens += [int]$Usage.completion_tokens }
         if ($null -ne $Usage.total_tokens)      { $script:genAISessionUsage.total_tokens      += [int]$Usage.total_tokens }
+        $cached = Get-GenAIUsageCachedToken -Usage $Usage
+        if ($null -ne $cached) { $script:genAISessionUsage.cached_tokens = [int]$script:genAISessionUsage.cached_tokens + $cached }
     }
 }

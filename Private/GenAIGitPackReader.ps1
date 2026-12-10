@@ -16,7 +16,7 @@ function Expand-GenAIGitZlib {
         }
     } finally { $z.Dispose(); $ms.Dispose() }
     if ($read -ne $ExpectedSize) { throw "Zlib underflow: expected $ExpectedSize bytes, got $read." }
-    return $out
+    return , $out
 }
 
 function Invoke-GenAIGitDelta {
@@ -49,7 +49,7 @@ function Invoke-GenAIGitDelta {
     }
     $result = $out.ToArray(); $out.Dispose()
     if ($result.Length -ne [int]$rsize) { throw "Delta result size mismatch: expected $rsize, got $($result.Length)." }
-    return $result
+    return , $result
 }
 
 function Get-GenAIGitPackObjectAt {

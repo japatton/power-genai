@@ -25,19 +25,27 @@ function Invoke-GenAIChatTurn {
     .PARAMETER UserInput
         The user's message (or a Prompt-command's composed prompt).
     .PARAMETER MaxHistoryTokens
-        Approximate token budget for the outbound trim.
+        Approximate token budget for the outbound trim. Zero (the default) asks
+        Get-GenAIHistoryBudget, which is where the real default lives.
     .PARAMETER OnLine
         Scriptblock invoked as & $OnLine $text $color $segments for each display line (string, ConsoleColor name, optional segment array).
+    .PARAMETER OnPartial
+        Optional. Invoked after every streamed chunk as & $OnPartial $line, where $line is the
+        unfinished line as @{ Text; Color; Segments } (Get-GenAIStreamPartialLine) or $null when
+        nothing provisional should be showing. The finished line still arrives through -OnLine.
+        Only the TUI passes it; without it a reply is delivered a completed line at a time.
     .EXAMPLE
         $reply = Invoke-GenAIChatTurn -UserInput $userInput -MaxHistoryTokens 12000 -OnLine { param($Text,$Color) Write-Host $Text -ForegroundColor $Color }
     .NOTES
         PowerShell 7.6+. Private (not exported). Reads/writes the session script-scope chat state.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'OnPartial', Justification = 'OnPartial IS used - invoked inside the two -OnChunk scriptblocks handed to the stream transports; the analyzer does not trace usage into those nested closures.')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$UserInput,
-        [int]$MaxHistoryTokens = 12000,
-        [Parameter(Mandatory = $true)][scriptblock]$OnLine
+        [int]$MaxHistoryTokens = 0,
+        [Parameter(Mandatory = $true)][scriptblock]$OnLine,
+        [scriptblock]$OnPartial = $null
     )
 
     # Build the outbound messages with the new user turn, but do NOT commit it to history
@@ -51,7 +59,18 @@ function Invoke-GenAIChatTurn {
         $effectiveInput = "[Attached file: $($att.Path)]`n$fence`n$($att.Content)`n$fence`n`n$UserInput"
     }
     $outbound = @($script:genAIChatHistory) + @{ role = "user"; content = $effectiveInput }
-    $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens $MaxHistoryTokens)
+    $historyBudget = Get-GenAIHistoryBudget -Requested $MaxHistoryTokens
+    $sendMessages = @(Limit-GenAIHistory -Messages $outbound -MaxApproxTokens $historyBudget)
+    # Say so when the trim starts, and whenever it takes an attached file with it. The full
+    # history is kept locally either way; this is only about what the model can still see. Same
+    # gate as the recall notice below, for the same reason (headless output is a contract).
+    # CLI providers are skipped: the claude CLI is handed the new turn only, never $sendMessages.
+    if (-not ($script:genAIProvider -and $script:genAIProvider.Kind -eq 'cli')) {
+        $script:genAIHistoryTrim = Get-GenAIHistoryTrimNotice -Messages $outbound -Sent $sendMessages -Budget $historyBudget -Previous $script:genAIHistoryTrim
+        if ($script:genAIHistoryTrim.Text -and $script:genAITuiActive -and $script:genAITuiState) {
+            Write-GenAIOutput -Text $script:genAIHistoryTrim.Text -Color 'notice-dim'
+        }
+    }
 
     # Recall runs BEFORE the system prompt is composed, and writes module state rather than taking a
     # parameter - Invoke-GenAIClaudeTurn composes its own prompt further down, and reading state means
@@ -81,7 +100,7 @@ function Invoke-GenAIChatTurn {
         Write-GenAIOutput -Text ("  Recalled: " + (@($script:GenAIRecalledNames) -join ', ')) -Color 'notice-dim'
     }
 
-    $systemPrompt = Get-GenAISystemPrompt
+    $systemPrompt = Get-GenAIOutboundSystemPrompt
     if (-not [string]::IsNullOrWhiteSpace($systemPrompt)) {
         $sendMessages = @(@{ role = 'system'; content = $systemPrompt }) + $sendMessages
     }
@@ -111,6 +130,7 @@ function Invoke-GenAIChatTurn {
                     $rc = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Text $t
                     $script:genAIStreamState = $rc.State
                     foreach ($l in $rc.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
+                    if ($OnPartial) { & $OnPartial (Get-GenAIStreamPartialLine -State $script:genAIStreamState) }
                 }
                 $rEnd = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Flush
                 foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
@@ -157,6 +177,7 @@ function Invoke-GenAIChatTurn {
                 $r = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Text $t
                 $script:genAIStreamState = $r.State
                 foreach ($l in $r.Lines) { & $OnLine $l.Text $l.Color $l.Segments }
+                if ($OnPartial) { & $OnPartial (Get-GenAIStreamPartialLine -State $script:genAIStreamState) }
             }
             $rEnd = ConvertTo-GenAIStreamLine -State $script:genAIStreamState -Flush
             foreach ($l in $rEnd.Lines) { & $OnLine $l.Text $l.Color $l.Segments }

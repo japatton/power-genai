@@ -25,6 +25,40 @@ function Get-GenAIGitWorkingFile {
     return $result.ToArray()
 }
 
+function Test-GenAIGitIndexEntryFresh {
+    <# .SYNOPSIS True when the index's recorded size and mtime prove a working file is unchanged.
+       .DESCRIPTION The shortcut git itself uses, with git's own safety rule. An entry is trusted
+       only when ALL of these hold; anything else returns $false and the caller compares content:
+         - the entry carries stat data (an index written by this engine stores zeros);
+         - the file's length equals the recorded size;
+         - the file's mtime equals the recorded mtime, to the second, and to 100 ns when the
+           index recorded a sub-second part (some git builds store 0 there);
+         - the recorded mtime is strictly OLDER, in whole seconds, than the index file's own
+           mtime. A file written in the same second the index was written could have been edited
+           again inside that second without its size or timestamp moving ("racily clean"), so
+           those are never trusted.
+       Pure: takes the stat values, touches no file.
+       .NOTES PowerShell 7.6+. Private. #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][long]$EntrySize, [Parameter(Mandatory)][long]$EntryMtimeSec,
+        [Parameter(Mandatory)][long]$EntryMtimeNsec, [Parameter(Mandatory)][long]$FileLength,
+        [Parameter(Mandatory)][datetime]$FileMtimeUtc, [Parameter(Mandatory)][datetime]$IndexMtimeUtc
+    )
+    if ($EntryMtimeSec -le 0) { return $false }
+    if ($FileLength -ne $EntrySize) { return $false }
+    $fileTicks = $FileMtimeUtc.Ticks - [datetime]::UnixEpoch.Ticks
+    $fileSec = [long][Math]::Floor($fileTicks / 10000000)
+    if ($fileSec -ne $EntryMtimeSec) { return $false }
+    if ($EntryMtimeNsec -ne 0) {
+        $fileSub = $fileTicks - ($fileSec * 10000000)              # 100 ns units
+        if ($fileSub -ne [long][Math]::Floor($EntryMtimeNsec / 100)) { return $false }
+    }
+    $indexSec = [long][Math]::Floor(($IndexMtimeUtc.Ticks - [datetime]::UnixEpoch.Ticks) / 10000000)
+    return ($EntryMtimeSec -lt $indexSec)
+}
+
 function Get-GenAIGitStatus {
     <# .SYNOPSIS Compare HEAD tree / index / working tree into staged, unstaged, untracked. #>
     [CmdletBinding()]
@@ -37,7 +71,10 @@ function Get-GenAIGitStatus {
         foreach ($e in (Expand-GenAIGitTree -RepoPath $RepoPath -TreeId $commit.Tree)) { $headMap[$e.Path] = $e.Id }
     }
     $idxMap = @{}
-    foreach ($e in (Read-GenAIGitIndex -RepoPath $RepoPath)) { $idxMap[$e.Path] = $e.Id }
+    $idxEntry = @{}
+    foreach ($e in (Read-GenAIGitIndex -RepoPath $RepoPath)) { $idxMap[$e.Path] = $e.Id; $idxEntry[$e.Path] = $e }
+    $indexFile = [System.IO.FileInfo]::new((Join-Path $RepoPath (ConvertTo-GenAINativePath '.git/index')))
+    $indexMtime = if ($indexFile.Exists) { $indexFile.LastWriteTimeUtc } else { [datetime]::MinValue }
 
     $staged = [System.Collections.Generic.List[object]]::new()
     foreach ($p in $idxMap.Keys) {
@@ -52,7 +89,13 @@ function Get-GenAIGitStatus {
     $unstaged = [System.Collections.Generic.List[object]]::new()
     foreach ($p in $idxMap.Keys) {
         $abs = Join-Path $RepoPath (ConvertTo-GenAINativePath $p)
-        if (-not (Test-Path -LiteralPath $abs)) { $unstaged.Add([pscustomobject]@{ Path = $p; State = 'deleted' }); continue }
+        $info = [System.IO.FileInfo]::new($abs)
+        if (-not $info.Exists) { $unstaged.Add([pscustomobject]@{ Path = $p; State = 'deleted' }); continue }
+        # Unchanged since git last looked (same size, same mtime, not racy): skip the read and the
+        # SHA-1. Hashing every tracked file was ~1 s of a status on a 691-file repo.
+        $en = $idxEntry[$p]
+        if (Test-GenAIGitIndexEntryFresh -EntrySize $en.Size -EntryMtimeSec $en.MtimeSec -EntryMtimeNsec $en.MtimeNsec `
+                -FileLength $info.Length -FileMtimeUtc $info.LastWriteTimeUtc -IndexMtimeUtc $indexMtime) { continue }
         $bytes = [System.IO.File]::ReadAllBytes($abs)
         if ((Get-GenAIGitObjectId -Type 'blob' -Content $bytes) -ne $idxMap[$p]) {
             $unstaged.Add([pscustomobject]@{ Path = $p; State = 'modified' })

@@ -6,8 +6,8 @@
         With text, appends a system turn to $script:genAIChatHistory so subsequent AI replies take the
         given context into account (persists for the session until /clear). With NO text, prints the
         context-window meter (Get-GenAIContextMeter) as three labelled lines: history (used/budget
-        tokens across the trimmed message count, plus a percent bar), standing (POWERGENAI.md +
-        memory index + recalled facts + role), and total. Standing context is reported BESIDE the
+        tokens across the trimmed message count, plus a percent bar), standing (the base prompt +
+        POWERGENAI.md + memory index + recalled facts + role), and total. Standing context is reported BESIDE the
         history budget, not inside it, because it is prepended to every outbound turn but never
         trimmed and never counted against the history budget. Read-only in that mode.
 
@@ -31,8 +31,11 @@
     param ([string]$ContextDescription = '')
 
     if ([string]::IsNullOrWhiteSpace($ContextDescription)) {
-        $standing = Get-GenAISystemPrompt
-        $m = Get-GenAIContextMeter -Messages @($script:genAIChatHistory) -Budget 12000 -StandingPrompt $standing
+        $standing = Get-GenAIOutboundSystemPrompt
+        # The same budget the trim uses (Get-GenAIHistoryBudget is its one owner): this line used to
+        # carry its own 12000 and so disagreed with any -MaxHistoryTokens the session was started with.
+        $budget = Get-GenAIHistoryBudget -Requested ([int]$script:genAIHistoryBudgetOverride)
+        $m = Get-GenAIContextMeter -Messages @($script:genAIChatHistory) -Budget $budget -StandingPrompt $standing
         $barWidth = 20
         $filled = [Math]::Min($barWidth, [int][Math]::Round($barWidth * $m.Percent / 100.0))
         $bar = ('#' * $filled) + ('-' * ($barWidth - $filled))
@@ -43,7 +46,7 @@
         # Name recall explicitly: it is up to 6000 chars (~1500 tokens) of this figure, and /context
         # being honest about it is the stated reason that cost was accepted. The value is last turn's
         # recall (only Invoke-GenAIChatTurn writes the block), hence the label.
-        Write-Host ("  standing: ~{0} tokens (POWERGENAI.md + memory index + last turn's recalled facts + role; never trimmed)" -f $m.StandingTokens) -ForegroundColor Gray
+        Write-Host ("  standing: ~{0} tokens (base prompt + POWERGENAI.md + memory index + last turn's recalled facts + role; never trimmed)" -f $m.StandingTokens) -ForegroundColor Gray
         Write-Host ("  total:    ~{0} tokens`n" -f $m.TotalTokens) -ForegroundColor Gray
         return
     }

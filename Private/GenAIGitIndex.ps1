@@ -1,5 +1,8 @@
 function Read-GenAIGitIndex {
-    <# .SYNOPSIS Parse the git index (DIRC v2/v3) into @{ Path; Mode; Id; Size; Stage } entries. #>
+    <# .SYNOPSIS Parse the git index (DIRC v2/v3) into @{ Path; Mode; Id; Size; Stage; MtimeSec; MtimeNsec } entries.
+       .DESCRIPTION MtimeSec/MtimeNsec are the working file's modification time as git recorded it
+       when the entry was last refreshed. An index written by Write-GenAIGitIndex stores zero for
+       both, which Test-GenAIGitIndexEntryFresh reads as "no stat data - compare the content". #>
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RepoPath)
     $file = Join-Path $RepoPath '.git\index'
@@ -15,6 +18,8 @@ function Read-GenAIGitIndex {
     $entries = [System.Collections.Generic.List[object]]::new()
     for ($e = 0; $e -lt $count; $e++) {
         $start = $p
+        $mtimeSec = Read-GenAIGitUInt32BE -Bytes $b -Offset ($p + 8)
+        $mtimeNsec = Read-GenAIGitUInt32BE -Bytes $b -Offset ($p + 12)
         $mode = Read-GenAIGitUInt32BE -Bytes $b -Offset ($p + 24)
         $size = Read-GenAIGitUInt32BE -Bytes $b -Offset ($p + 36)
         $id = [Convert]::ToHexStringLower($b, $p + 40, 20)
@@ -29,6 +34,7 @@ function Read-GenAIGitIndex {
         $p = $start + $contentLen + (8 - ($contentLen % 8))   # 8-byte align (>=1 NUL pad)
         $entries.Add([pscustomobject]@{
             Path = $path; Mode = [System.Convert]::ToString($mode, 8); Id = $id; Size = [int]$size; Stage = $stage
+            MtimeSec = [long]$mtimeSec; MtimeNsec = [long]$mtimeNsec
         })
     }
     return $entries.ToArray()

@@ -6,6 +6,13 @@ function Get-GenAIProviderRegistry {
         stark (the DoD gateway, DEFAULT), ollama and openwebui (OpenAI-compatible HTTP), and
         claude (the Claude Code CLI, process kind). Entries are templates; Resolve-GenAIProvider
         materializes one with live env config. No endpoint constants exist outside this file.
+
+        HistoryTokens is the default outbound-conversation budget for the provider, read only by
+        Get-GenAIHistoryBudget. The gateway's models have large windows, and 64000 holds the
+        biggest /attach (200 KB, ~50000 by the chars/4 estimate) plus a working conversation, so
+        a follow-up question still has the file. Local and self-hosted backends keep 12000: an
+        Ollama model's window is whatever num_ctx it was started with, often 8K or less, and it
+        truncates silently from the FRONT when overrun - which loses the system prompt.
     .EXAMPLE
         (Get-GenAIProviderRegistry).ollama.ChatPath
     .NOTES
@@ -19,18 +26,21 @@ function Get-GenAIProviderRegistry {
             BaseUrl = 'https://api.genai.mil/v1'
             ChatPath = '/chat/completions'; ModelsPath = '/models'
             Description = 'DoD api.genai.mil gateway (default)'
+            HistoryTokens = 64000
         }
         ollama = @{
             Name = 'ollama'; Kind = 'http'
             BaseUrl = 'http://localhost:11434'
             ChatPath = '/v1/chat/completions'; ModelsPath = '/v1/models'
             Description = 'Local Ollama (POWERGENAI_OLLAMA_URL overrides http://localhost:11434)'
+            HistoryTokens = 12000
         }
         openwebui = @{
             Name = 'openwebui'; Kind = 'http'
             BaseUrl = $null
             ChatPath = '/api/chat/completions'; ModelsPath = '/api/models'
             Description = 'OpenWebUI (requires POWERGENAI_OPENWEBUI_URL + POWERGENAI_OPENWEBUI_KEY)'
+            HistoryTokens = 12000
         }
         claude = @{
             Name = 'claude'; Kind = 'cli'

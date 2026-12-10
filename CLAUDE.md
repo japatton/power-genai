@@ -82,6 +82,13 @@ that are not visible from the code alone. This section is the map and the rules 
 - **TUI.** `Get-GenAITuiBottomLayout` is the single geometry source for the bottom region. Command
   output goes through `Write-GenAIOutput`. An Esc interrupt is data, never an exception.
 - **Skills** take `context` from a fixed read-only allowlist and never run arbitrary commands.
+- **Byte arrays.** A git-engine function that returns a `byte[]` uses `return , $bytes`. A bare
+  `return` unrolls it into an `Object[]` - same values, so tests of content pass, and a 2.4 MB pack
+  then costs 250 ms per use.
+- **The history budget** has one owner, `Get-GenAIHistoryBudget`. Never write a token budget
+  literal on the chat path; `/context` and the trim must read the same number.
+- **The system message** is built by `Get-GenAIOutboundSystemPrompt`. `Get-GenAIBasePrompt` stays
+  stable for a whole day and carries no path, user name or machine name.
 - **The deploy boundary** is defined once, in `Get-GenAIDeployBoundary` (see the last section).
 
 ## Develop
@@ -127,6 +134,11 @@ pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 6.0; Invoke-Peste
   runs it under `'Continue'`. A bare `Write-Error`, or a cmdlet's non-terminating error, behaves
   differently in each - so run `./build.ps1 -Task CI` before calling something done, not just the
   one file, and give `Write-Error` an explicit `-ErrorAction` in a test that depends on which it is.
+- **Test files share one module import.** `Import-PowerGenAIForTest` imports once per run and
+  restores a snapshot of the module's script-scope variables for each later file, so a file still
+  starts from fresh-import state. The copy is one level deep: a test that mutates an object INSIDE
+  a module collection in place must put it back. Set `POWERGENAI_TEST_FRESH_IMPORT=1` to import
+  per file again when a failure looks order-dependent.
 - **Never hit the network or the real host.** Mock `Invoke-RestMethod` (for the gateway wrapper) or
   `Invoke-GenAIRestCall` (for anything above it). `tests/_helpers/TestHelpers.psm1` provides
   `Import-PowerGenAIForTest` and `New-GatewayResponse`.

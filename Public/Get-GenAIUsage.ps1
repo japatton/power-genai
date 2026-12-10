@@ -32,6 +32,12 @@ function Get-GenAIUsage {
     Write-Host ("  Prompt tokens:     {0}" -f [int]$u.prompt_tokens) -ForegroundColor Gray
     Write-Host ("  Completion tokens: {0}" -f [int]$u.completion_tokens) -ForegroundColor Gray
     Write-Host ("  Total tokens:      {0}" -f [int]$u.total_tokens) -ForegroundColor Gray
+    # Printed only when the provider reported it at least once this session (the key is absent
+    # otherwise): a "0" here must mean "reported, and nothing was cached", never "not reported".
+    if ($u.ContainsKey('cached_tokens')) {
+        $pct = if ([int]$u.prompt_tokens -gt 0) { [int][Math]::Round(100.0 * [int]$u.cached_tokens / [int]$u.prompt_tokens) } else { 0 }
+        Write-Host ("  Cached prompt:     {0} ({1}% of prompt tokens served from the provider's cache)" -f [int]$u.cached_tokens, $pct) -ForegroundColor Gray
+    }
 
     $last = Format-GenAITokenUsage -Usage $script:genAILastUsage
     if ($last) {
