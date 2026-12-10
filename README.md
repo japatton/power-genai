@@ -277,8 +277,21 @@ Run a single turn non-interactively (no banner, TUI, or REPL) and write the resu
 ```powershell
 Start-GenAIChat -Prompt 'Summarize TLS 1.3 in two sentences.'                    # plain text
 Start-GenAIChat -Prompt 'List three IL5 logging tips' -OutputFormat markdown      # markdown
-Start-GenAIChat -Prompt 'What is STIG?' -OutputFormat json                         # { model, reply, usage, ok }
+Start-GenAIChat -Prompt 'What is STIG?' -OutputFormat json                         # { model, reply, usage, ok, error }
+Get-Content .\app.log -Tail 200 | Start-GenAIChat -Prompt 'What went wrong here?'   # piped text is attached
+Start-GenAIChat -Prompt '/summarize-log C:\logs\app.log'                            # a prompt-building command
 ```
+
+- **Piped input** is attached to the turn (same 200KB cap as `/attach`). With no `-Prompt`, the piped
+  text is the prompt.
+- **Slash commands:** only commands that *build a prompt* run headless — skills, the `/triage-*`
+  bundle, `/summarize-log`, `/explain-error`, `/vet-command`. Commands that change something
+  (`/remember`, `/session`, `/memory` …) and the interactive ones (`/buildfeature`, `/task`) are
+  refused with a reason, because headless input may come from a script rather than a person. A
+  mistyped `/command` is an error, not a message to the model.
+- **Failures** set `$LASTEXITCODE` to 1 and say why — the gateway's own error, or the reason a
+  command was refused — on the error stream for `text`/`markdown` and in `error` for `json`.
+  Standard output stays empty, so a failure never looks like an empty answer.
 
 ---
 
