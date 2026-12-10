@@ -56,6 +56,85 @@ Describe 'Invoke-GenAIChatTurn' {
             $script:genAIChatHistory.Count | Should -Be 0
         }
     }
+    # --- Transient gateway failures: one bounded, announced retry -------------------------------
+    It 'retries ONCE after a <Code>, waits, announces it, and commits the reply' -ForEach @(
+        @{ Code = 429; RetryAfter = '7'; Wait = 7 }
+        @{ Code = 429; RetryAfter = $null; Wait = 2 }
+        @{ Code = 502; RetryAfter = $null; Wait = 2 }
+        @{ Code = 503; RetryAfter = $null; Wait = 2 }
+    ) {
+        InModuleScope PowerGenAI -Parameters @{ Code = $Code; RetryAfter = $RetryAfter; Wait = $Wait } {
+            param($Code, $RetryAfter, $Wait)
+            $script:genAIStreamEnabled = $false
+            $script:rtCalls = 0
+            $script:rtCode = $Code; $script:rtRetryAfter = $RetryAfter
+            Mock Start-Sleep { }
+            Mock Invoke-GenAIRestCall {
+                $script:rtCalls++
+                if ($script:rtCalls -eq 1) {
+                    $hdrs = @{}
+                    if ($script:rtRetryAfter) { $hdrs['Retry-After'] = $script:rtRetryAfter }
+                    $resp = [pscustomobject]@{ StatusCode = $script:rtCode; Headers = $hdrs }
+                    throw ([System.Exception]::new("status $($script:rtCode)") | Add-Member -NotePropertyName Response -NotePropertyValue $resp -PassThru)
+                }
+                New-GatewayResponse -Content 'second time lucky'
+            }
+            $script:rtLines = [System.Collections.Generic.List[string]]::new()
+            $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) $script:rtLines.Add("$Color|$Text") }
+            $r | Should -Be 'second time lucky'
+            Should -Invoke Invoke-GenAIRestCall -Times 2 -Exactly
+            Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq $Wait }
+            @($script:rtLines | Where-Object { $_ -match "^DarkGray\|Gateway busy \($Code\) - retrying once in ${Wait}s" }).Count | Should -Be 1
+            @($script:rtLines | Where-Object { $_ -match '^Red\|' }).Count | Should -Be 0 -Because 'a turn that succeeded on retry reported no error'
+            $script:genAIChatHistory.Count | Should -Be 2
+        }
+    }
+
+    It 'gives up after the single retry and reports the error' {
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            Mock Start-Sleep { }
+            Mock Invoke-GenAIRestCall {
+                $resp = [pscustomobject]@{ StatusCode = 429; Headers = @{} }
+                throw ([System.Exception]::new('status 429') | Add-Member -NotePropertyName Response -NotePropertyValue $resp -PassThru)
+            }
+            $script:rtLines = [System.Collections.Generic.List[string]]::new()
+            $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) $script:rtLines.Add("$Color|$Text") }
+            $r | Should -BeNullOrEmpty
+            Should -Invoke Invoke-GenAIRestCall -Times 2 -Exactly -Because 'the retry is bounded at one'
+            @($script:rtLines | Where-Object { $_ -match '^Red\|Gateway error: rate limited \(429\)' }).Count | Should -Be 1
+            $script:genAIChatHistory.Count | Should -Be 0
+        }
+    }
+
+    It 'does NOT retry a <Code> - waiting cannot fix it' -ForEach @(@{ Code = 400 }, @{ Code = 401 }, @{ Code = 403 }, @{ Code = 404 }) {
+        InModuleScope PowerGenAI -Parameters @{ Code = $Code } {
+            param($Code)
+            $script:genAIStreamEnabled = $false
+            $script:rtCode = $Code
+            Mock Start-Sleep { }
+            Mock Invoke-GenAIRestCall {
+                $resp = [pscustomobject]@{ StatusCode = $script:rtCode; Headers = @{} }
+                throw ([System.Exception]::new("status $($script:rtCode)") | Add-Member -NotePropertyName Response -NotePropertyValue $resp -PassThru)
+            }
+            $r = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+            $r | Should -BeNullOrEmpty
+            Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly
+            Should -Invoke Start-Sleep -Times 0 -Exactly
+        }
+    }
+
+    It 'does not retry a plain transport failure with no status' {
+        InModuleScope PowerGenAI {
+            $script:genAIStreamEnabled = $false
+            Mock Start-Sleep { }
+            Mock Invoke-GenAIRestCall { throw 'connection reset' }
+            $null = Invoke-GenAIChatTurn -UserInput 'hi' -MaxHistoryTokens 12000 -OnLine { param($Text, $Color) }
+            Should -Invoke Invoke-GenAIRestCall -Times 1 -Exactly
+            Should -Invoke Start-Sleep -Times 0 -Exactly
+        }
+    }
+
     It 'respects streaming-disabled (buffered only)' {
         InModuleScope PowerGenAI {
             $script:genAIStreamEnabled = $false

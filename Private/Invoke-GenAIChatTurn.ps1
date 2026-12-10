@@ -177,15 +177,34 @@ function Invoke-GenAIChatTurn {
     }
 
     if (-not $streamed) {
-        try {
-            $response = Invoke-GenAIRestCall -Endpoint "chat/completions" -Method "Post" -Body $body
-        } catch {
-            $errMsg = $_.Exception.Message
-            try { $hint = Get-GenAIGatewayErrorHint -ErrorRecord $_ } catch { $hint = $null }
-            if ($hint) { $errMsg = $hint.Hint }
-            & $OnLine ("Gateway error: " + $errMsg) 'Red'
-            & $requeueForced
-            return $null
+        # ONE bounded retry for the failures that mean "try again shortly", not "this request is
+        # wrong": 429 (the gateway throttles tokens/requests per window) and 502/503 (the upstream
+        # model or the gateway itself hiccuped). /buildfeature has always waited out a 429; a plain
+        # chat turn used to give up on the first one and make the human retype. The wait honours
+        # Retry-After (Get-GenAIGatewayErrorHint caps it at 30s) and is announced, so a paused turn
+        # never looks hung. Everything else (400/401/403/404) fails at once - waiting cannot fix it.
+        # A throttled STREAM lands here too: its throw falls back to this buffered call.
+        $response = $null
+        $retried = $false
+        while ($true) {
+            try {
+                $response = Invoke-GenAIRestCall -Endpoint "chat/completions" -Method "Post" -Body $body
+                break
+            } catch {
+                $errMsg = $_.Exception.Message
+                try { $hint = Get-GenAIGatewayErrorHint -ErrorRecord $_ } catch { $hint = $null }
+                if ($hint) { $errMsg = $hint.Hint }
+                if (-not $retried -and $hint -and ([int]$hint.Status -in @(429, 502, 503))) {
+                    $retried = $true
+                    $waitSeconds = if ([int]$hint.RetryAfterSeconds -gt 0) { [int]$hint.RetryAfterSeconds } else { 2 }
+                    & $OnLine ("Gateway busy ($([int]$hint.Status)) - retrying once in ${waitSeconds}s...") 'DarkGray'
+                    Start-Sleep -Seconds $waitSeconds
+                    continue
+                }
+                & $OnLine ("Gateway error: " + $errMsg) 'Red'
+                & $requeueForced
+                return $null
+            }
         }
         if ($response -and $response.choices) {
             $aiText = $response.choices[0].message.content
