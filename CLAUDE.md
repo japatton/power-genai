@@ -122,6 +122,11 @@ pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 6.0; Invoke-Peste
   `finally`) before its block ends**: Pester's TestDrive cleanup follows directory links on Windows,
   so a surviving loop recurses until OutOfMemory (this cost every WIN-CI run 97-590s; Linux never
   shows it). See the symlink fixture test in `tests/Private.GauntletBackend.Tests.ps1`.
+- **The suite must pass in both error modes.** `build.ps1` runs it under `$ErrorActionPreference =
+  'Stop'` (the script is run with `-File`, so its preference is global); a direct `Invoke-Pester`
+  runs it under `'Continue'`. A bare `Write-Error`, or a cmdlet's non-terminating error, behaves
+  differently in each - so run `./build.ps1 -Task CI` before calling something done, not just the
+  one file, and give `Write-Error` an explicit `-ErrorAction` in a test that depends on which it is.
 - **Never hit the network or the real host.** Mock `Invoke-RestMethod` (for the gateway wrapper) or
   `Invoke-GenAIRestCall` (for anything above it). `tests/_helpers/TestHelpers.psm1` provides
   `Import-PowerGenAIForTest` and `New-GatewayResponse`.
