@@ -69,6 +69,7 @@ function New-GenAIProjectContext {
         PowerShell 7.6+. Registered as /init (Type 'Action'). Never overwrites an existing file.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Writes a single scaffold file in the cwd; refuses to overwrite an existing file.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'CommandInput', Justification = 'Slash-command contract: the dispatcher always passes the argument text, even to a command that takes none.')]
     [CmdletBinding()]
     param([string]$CommandInput)
 

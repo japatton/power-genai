@@ -29,7 +29,7 @@ function ConvertFrom-GenAITaskPlanResponse {
                 })
             if ($out.Count -gt 0) { return $out }
         }
-    } catch { }
+    } catch { Write-Verbose ('plan response is not JSON; falling back to the line parser: ' + $_.Exception.Message) }
 
     # 2) fallback: numbered / bulleted lines
     $out = [System.Collections.Generic.List[string]]::new()

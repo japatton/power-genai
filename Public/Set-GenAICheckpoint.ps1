@@ -71,7 +71,7 @@ function Set-GenAICheckpoint {
                 $id = 0; if ($rest.Trim() -match '^\d+') { $id = [int]($rest.Trim() -replace '\D.*$', '') }
                 if ($id -le 0) { Write-GenAIOutput -Text "`n* Usage: /checkpoint rm <id>`n" -Color 'Yellow'; break }
                 if (-not (Get-GenAICheckpointRecord -CheckpointDir $cpDir -Id $id)) { Write-GenAIOutput -Text "`n* No checkpoint #$id`n" -Color 'Red'; break }
-                $ans = Read-GenAIPrompt -Prompt "Delete checkpoint #$id? (y/N)"
+                $ans = Read-GenAIPrompt -Prompt "Delete checkpoint #${id}? (y/N)"
                 if ($ans -notmatch '^(y|yes)$') { Write-GenAIOutput -Text "`n* Cancelled`n" -Color 'Yellow'; break }
                 [void](Remove-GenAICheckpointRecord -CheckpointDir $cpDir -Id $id)
                 Write-GenAIOutput -Text "`n* Removed checkpoint #$id`n" -Color 'Yellow'

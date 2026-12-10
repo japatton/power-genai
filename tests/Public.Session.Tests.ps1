@@ -297,6 +297,50 @@ Describe 'Switch-GenAISessionTo rehydrates role/provider' {
             $script:genAIProvider | Should -BeNullOrEmpty
         }
     }
+    It 'says so when the stored provider will not load, naming the one still in use' {
+        InModuleScope PowerGenAI {
+            Mock Write-GenAIOutput { }
+            Mock Resolve-GenAIProvider { throw 'POWERGENAI_OPENWEBUI_URL is not set' }
+            $rec = New-GenAISessionRecord -Name 'badprov' -WorkingDir 'C:\x' -Model 'm1' -Role '' -Provider 'openwebui' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            Should -Invoke Write-GenAIOutput -Times 1 -Exactly -ParameterFilter {
+                $Text -match "provider 'openwebui'" -and $Text -match 'POWERGENAI_OPENWEBUI_URL is not set' -and $Text -match 'Still using stale-prov'
+            }
+        }
+    }
+    It 'drops the PREVIOUS project context when the new one cannot be loaded, and says so' {
+        InModuleScope PowerGenAI {
+            Mock Write-GenAIOutput { }
+            Mock Import-GenAIProjectContext { throw 'access denied' }
+            $script:genAIProjectContext = 'rules for the OTHER workspace'
+            $rec = New-GenAISessionRecord -Name 'ctxfail' -WorkingDir 'C:\x' -Model 'm1' -Role '' -Provider '' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $script:genAIProjectContext | Should -BeNullOrEmpty -Because 'an empty context is wrong by omission; the previous workspace''s is wrong by substitution'
+            Should -Invoke Write-GenAIOutput -Times 1 -Exactly -ParameterFilter { $Text -match 'POWERGENAI\.md' -and $Text -match 'access denied' }
+        }
+    }
+    It 'empties the memory cache when the re-key fails, rather than keep the previous workspace''s facts' {
+        InModuleScope PowerGenAI {
+            Mock Write-GenAIOutput { }
+            Mock Import-GenAIMemoryStore { throw 'store unreadable' }
+            $script:GenAIMemory = @(@{ Name = 'other-workspace-fact' })
+            $script:GenAIMemoryIndex = '- other-workspace-fact: a fact from the previous workspace'
+            $rec = New-GenAISessionRecord -Name 'memfail' -WorkingDir 'C:\x' -Model 'm1' -Role '' -Provider '' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            @($script:GenAIMemory).Count | Should -Be 0
+            $script:GenAIMemoryIndex | Should -BeNullOrEmpty
+            (Get-GenAISystemPrompt) | Should -Not -Match 'other-workspace-fact'
+            Should -Invoke Write-GenAIOutput -Times 1 -Exactly -ParameterFilter { $Text -match 'memory' -and $Text -match 'store unreadable' }
+        }
+    }
+    It 'a clean switch prints no warning' {
+        InModuleScope PowerGenAI {
+            Mock Write-GenAIOutput { }
+            $rec = New-GenAISessionRecord -Name 'clean' -WorkingDir 'C:\x' -Model 'm1' -Role 'ops-analyst' -Provider 'ollama' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            Should -Invoke Write-GenAIOutput -Times 0 -Exactly
+        }
+    }
     It 'survives a missing role/provider without aborting the switch' {
         InModuleScope PowerGenAI {
             Mock Get-GenAIRole { throw 'no such role' }

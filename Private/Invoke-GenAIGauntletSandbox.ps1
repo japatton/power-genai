@@ -164,7 +164,7 @@ exit `$LASTEXITCODE
             $proc = [Diagnostics.Process]::Start($psi)
             if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
                 $timedOut = $true
-                try { $proc.Kill($true) } catch { }
+                try { $proc.Kill($true) } catch { Write-Verbose ('sandbox kill: ' + $_.Exception.Message) }
             } else { $code = $proc.ExitCode }
         }
         else {

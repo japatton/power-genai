@@ -46,17 +46,17 @@ function Invoke-GenAIVerifyCommand {
         $errTask = $p.StandardError.ReadToEndAsync()
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
             $timedOut = $true
-            try { $p.Kill($true) } catch { }
-            try { [void]$p.WaitForExit(5000) } catch { }
+            try { $p.Kill($true) } catch { Write-Verbose ('verify kill: ' + $_.Exception.Message) }
+            try { [void]$p.WaitForExit(5000) } catch { Write-Verbose ('verify wait after kill: ' + $_.Exception.Message) }
         }
-        try { [void][System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($outTask, $errTask), 5000) } catch { }
+        try { [void][System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($outTask, $errTask), 5000) } catch { Write-Verbose ('verify output drain: ' + $_.Exception.Message) }
         if ($outTask.IsCompletedSuccessfully) { $out = $outTask.Result }
         if ($errTask.IsCompletedSuccessfully) { $err = $errTask.Result }
         if (-not $timedOut) { try { $exit = $p.ExitCode } catch { $exit = -1 } }
     } catch {
         return @{ Passed = $false; ExitCode = -1; Output = ('failed to start verify command: ' + $_.Exception.Message); TimedOut = $false }
     } finally {
-        try { $p.Dispose() } catch { }
+        try { $p.Dispose() } catch { Write-Verbose ('verify dispose: ' + $_.Exception.Message) }
     }
     @{ Passed = (($exit -eq 0) -and (-not $timedOut)); ExitCode = [int]$exit; Output = ([string]$out + [string]$err); TimedOut = $timedOut }
 }

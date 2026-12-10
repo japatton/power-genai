@@ -26,5 +26,6 @@ function Add-GenAITaskAuditRecord {
         Add-Content -Path (Join-Path $dir 'task-audit.jsonl') -Value ($Record | ConvertTo-Json -Depth 6 -Compress) -Encoding utf8
     } catch {
         # Audit must never abort a task command.
+        Write-Verbose ('task audit write failed: ' + $_.Exception.Message)
     }
 }

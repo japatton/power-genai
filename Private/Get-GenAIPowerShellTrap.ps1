@@ -60,7 +60,11 @@ function Get-GenAIPowerShellTrap {
     if ($errors -and $errors.Count -gt 0) { return @() }
     if (-not $ast) { return @() }
 
-    $find = { param($Type) @($ast.FindAll({ param($n) $n -is $Type }, $true)) }
+    $find = {
+        param($Type)
+        $wanted = $Type   # read here so the nested predicate's use is visible to the analyzer
+        @($ast.FindAll({ param($n) $n -is $wanted }, $true))
+    }
 
     # ---- ref-null-init ------------------------------------------------------------------------
     # Variables assigned a bare $null, then handed to something as [ref].

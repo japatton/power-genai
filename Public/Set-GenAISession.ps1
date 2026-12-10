@@ -263,7 +263,13 @@ function Switch-GenAISessionTo {
         $script:genAIActiveRole = $null
     }
     if ([string]$Session.Provider) {
-        try { $script:genAIProvider = Resolve-GenAIProvider -Name ([string]$Session.Provider) } catch { }
+        try { $script:genAIProvider = Resolve-GenAIProvider -Name ([string]$Session.Provider) } catch {
+            # The session names a provider that will not resolve (unknown name, or its URL/key env var
+            # is unset on this box). The provider from BEFORE the switch stays active, so say which
+            # one - otherwise this session's turns go somewhere its record does not say.
+            $stillOn = if ($script:genAIProvider) { [string]$script:genAIProvider.Name } else { 'the default' }
+            Write-GenAIOutput -Text ("* Session '" + [string]$Session.Name + "' is set to provider '" + [string]$Session.Provider + "', which could not be loaded (" + $_.Exception.Message + "). Still using " + $stillOn + " - check with /provider.") -Color 'Yellow'
+        }
     } else {
         $script:genAIProvider = $null
     }
@@ -271,16 +277,27 @@ function Switch-GenAISessionTo {
     $Session.LastUsed = (Get-Date).ToString('o')
     $script:genAIActiveSession = $Session
     Save-GenAISession -Session $Session
+    # Clear FIRST: if the load below fails, an empty context is wrong by omission, but the previous
+    # session's POWERGENAI.md left in the standing prompt would be wrong by substitution.
+    $script:genAIProjectContext = $null
     try {
         $local = Join-Path ([string]$Session.WorkingDir) 'POWERGENAI.md'
         $script:genAIProjectContext = (Import-GenAIProjectContext -LocalPath $local).Context
-    } catch { }
+    } catch {
+        Write-GenAIOutput -Text ("* Could not load POWERGENAI.md for this session (" + $_.Exception.Message + "). No project context is being sent.") -Color 'Yellow'
+    }
     # Re-key the memory store to THIS session's working dir. The cached index
     # ($script:GenAIMemoryIndex) is injected into the standing prompt on every turn, so a switch that
     # only moved POWERGENAI.md would keep feeding the model the PREVIOUS workspace's facts while
     # /memory list (which re-reads by working dir) showed the new ones - a silent, invisible mismatch.
     # Every startup activation path also funnels through here, so the launch case is covered too.
-    try { Import-GenAIMemoryStore -WorkingDir ([string]$Session.WorkingDir) } catch { }
+    # If the re-key fails, EMPTY the cache rather than keep it: the stale index is exactly the
+    # previous-workspace leak described above, and it would be invisible.
+    try { Import-GenAIMemoryStore -WorkingDir ([string]$Session.WorkingDir) } catch {
+        $script:GenAIMemory = @()
+        $script:GenAIMemoryIndex = ''
+        Write-GenAIOutput -Text ("* Could not load this session's memory (" + $_.Exception.Message + "). No remembered facts are being sent until /reload succeeds.") -Color 'Yellow'
+    }
     # The recall state is workspace-scoped for the same reason. It is recomputed every turn, so this is
     # not a prompt leak - but the LAST turn's block is what /context reports as the standing cost, so a
     # stale one attributes workspace A's fact body to workspace B; and a queued but unconsumed /recall

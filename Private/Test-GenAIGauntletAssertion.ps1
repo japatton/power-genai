@@ -41,6 +41,7 @@ function Test-GenAIGauntletAssertion {
     .NOTES
         PowerShell 7.6+. Private (not exported).
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'WorkDir', Justification = 'Used by the nested Resolve-CasePath function, which the rule cannot see into.')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][hashtable]$Assertion,

@@ -23,6 +23,7 @@ function Get-GenAIDoctor {
         Get-GenAITerminalCapability. No model id is hardcoded - the default comes from
         (Get-GenAIDefaultModel).
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'CommandInput', Justification = 'Slash-command contract: the dispatcher always passes the argument text, even to a command that takes none.')]
     [CmdletBinding()]
     param([string]$CommandInput)
 

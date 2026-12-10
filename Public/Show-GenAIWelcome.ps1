@@ -11,6 +11,7 @@ function Show-GenAIWelcome {
     .NOTES
         PowerShell 7.6+. Registered as /welcome.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'CommandInput', Justification = 'Slash-command contract: the dispatcher always passes the argument text, even to a command that takes none.')]
     [CmdletBinding()]
     param([string]$CommandInput)
     Write-GenAIHelpRows -Rows (Format-GenAIWelcomeText -Categories (Get-GenAIHelpCategories))

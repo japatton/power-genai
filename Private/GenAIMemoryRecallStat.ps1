@@ -266,5 +266,6 @@ function Save-GenAIMemoryRecallStat {
             Set-Content -LiteralPath (Join-Path $dir '.recall-stats.json') -Encoding UTF8
     } catch {
         # An advisory statistic must never disturb an exit.
+        Write-Verbose ('recall-stats write failed: ' + $_.Exception.Message)
     }
 }

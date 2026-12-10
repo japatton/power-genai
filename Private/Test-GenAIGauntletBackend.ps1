@@ -127,8 +127,15 @@ function Test-GenAIGauntletBackend {
 
             # An administrator sandbox is not a sandbox. Checked rather than assumed, because the
             # whole containment argument rests on this account being unprivileged.
+            # Fail CLOSED when membership cannot be read. This used to swallow the error and carry on
+            # with an empty list, so the one check the containment argument rests on passed whenever
+            # it could not run - and Get-LocalGroupMember is known to throw on a group holding an
+            # orphaned SID, which is common on a domain-joined box.
             $admins = @()
-            try { $admins = @(Get-LocalGroupMember -Group 'Administrators' -ErrorAction Stop) } catch { }
+            try { $admins = @(Get-LocalGroupMember -Group 'Administrators' -ErrorAction Stop) } catch {
+                $result.Reason = "Could not read the Administrators group to confirm '$name' is unprivileged ($($_.Exception.Message)). Refusing: an unverified sandbox account is not a sandbox."
+                return [pscustomobject]$result
+            }
             if ($admins | Where-Object { $_.Name -like "*\$name" }) {
                 $result.Reason = "Local account '$name' is a member of Administrators. Refusing: an administrative sandbox provides no containment."
                 return [pscustomobject]$result
@@ -137,7 +144,7 @@ function Test-GenAIGauntletBackend {
             # The account-scoped outbound block is the network control. Its absence is a refusal,
             # not a warning - on an air-gapped network it still governs lateral movement.
             $sid = $null
-            try { $sid = (New-Object System.Security.Principal.NTAccount($name)).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }
+            try { $sid = (New-Object System.Security.Principal.NTAccount($name)).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { Write-Verbose ("SID lookup for '$name' failed: " + $_.Exception.Message) }
             if (-not $sid) {
                 $result.Reason = "Could not resolve a SID for '$name'."
                 return [pscustomobject]$result

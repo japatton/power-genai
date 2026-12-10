@@ -35,5 +35,6 @@ function Add-GenAIMemoryAuditRecord {
         Add-Content -Path $Path -Value ($Record | ConvertTo-Json -Depth 6 -Compress) -Encoding utf8
     } catch {
         # Audit must never abort a distillation the user already confirmed.
+        Write-Verbose ('memory audit write failed: ' + $_.Exception.Message)
     }
 }
