@@ -144,11 +144,22 @@ Describe 'Invoke-GenAIPromptCommand' {
         }
     }
 
+    # The -ErrorAction is explicit in both: a bare Write-Error is non-terminating or terminating
+    # depending on the caller's $ErrorActionPreference, and build.ps1 runs the suite under 'Stop'
+    # while a direct Invoke-Pester runs it under 'Continue'. The reason must be visible either way.
     It 'flags a non-terminating error as a failure and keeps the record for display' {
         InModuleScope PowerGenAI {
-            $r = Invoke-GenAIPromptCommand -Name 'warny' -Action { Write-Error 'could not read the log' }
+            $r = Invoke-GenAIPromptCommand -Name 'warny' -Action { Write-Error 'could not read the log' -ErrorAction Continue }
             $r.Failed | Should -BeTrue
             @($r.Notices | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }).Count | Should -Be 1
+        }
+    }
+
+    It 'flags the same error as a failure when it terminates, and carries its text in the message' {
+        InModuleScope PowerGenAI {
+            $r = Invoke-GenAIPromptCommand -Name 'warny' -Action { Write-Error 'could not read the log' -ErrorAction Stop }
+            $r.Failed | Should -BeTrue
+            $r.Message | Should -Match 'could not read the log'
         }
     }
 

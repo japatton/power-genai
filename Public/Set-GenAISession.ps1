@@ -281,7 +281,12 @@ function Switch-GenAISessionTo {
     # session's POWERGENAI.md left in the standing prompt would be wrong by substitution.
     $script:genAIProjectContext = $null
     try {
-        $local = Join-Path ([string]$Session.WorkingDir) 'POWERGENAI.md'
+        # Path.Combine, not Join-Path: Join-Path asks the provider to resolve the drive and errors
+        # when it is gone (a session bound to an unplugged or unmapped drive). That is not a failure
+        # to load context - there is simply no per-directory file - and the GLOBAL POWERGENAI.md must
+        # still load. Whether that error even surfaced used to depend on $ErrorActionPreference.
+        $wd = [string]$Session.WorkingDir
+        $local = if ($wd) { [System.IO.Path]::Combine($wd, 'POWERGENAI.md') } else { '' }
         $script:genAIProjectContext = (Import-GenAIProjectContext -LocalPath $local).Context
     } catch {
         Write-GenAIOutput -Text ("* Could not load POWERGENAI.md for this session (" + $_.Exception.Message + "). No project context is being sent.") -Color 'Yellow'

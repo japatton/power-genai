@@ -333,6 +333,23 @@ Describe 'Switch-GenAISessionTo rehydrates role/provider' {
             Should -Invoke Write-GenAIOutput -Times 1 -Exactly -ParameterFilter { $Text -match 'memory' -and $Text -match 'store unreadable' }
         }
     }
+    It 'loads the global context and stays quiet when the working dir is on a drive that is gone (<Pref>)' -ForEach @(
+        @{ Pref = 'Stop' }, @{ Pref = 'Continue' }
+    ) {
+        # Join-Path used to error here ("Cannot find drive"), and whether that surfaced depended on
+        # the caller's $ErrorActionPreference. An unreachable working dir means "no local file".
+        InModuleScope PowerGenAI -Parameters @{ Pref = $Pref } {
+            param($Pref)
+            Mock Write-GenAIOutput { }
+            Mock Import-GenAIProjectContext { @{ Context = "global rules; local=$LocalPath"; Loaded = @(); Truncated = $false } }
+            $ErrorActionPreference = $Pref
+            $rec = New-GenAISessionRecord -Name 'gone' -WorkingDir 'Q:\unplugged\proj' -Model 'm1' -Role '' -Provider '' -Now '2026-06-01T00:00:00'
+            Switch-GenAISessionTo -Session $rec
+            $script:genAIProjectContext | Should -Match '^global rules'
+            $script:genAIProjectContext | Should -Match 'POWERGENAI\.md$'
+            Should -Invoke Write-GenAIOutput -Times 0 -Exactly
+        }
+    }
     It 'a clean switch prints no warning' {
         InModuleScope PowerGenAI {
             Mock Write-GenAIOutput { }
