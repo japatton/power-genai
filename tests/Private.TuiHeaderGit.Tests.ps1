@@ -52,3 +52,69 @@ Describe 'Format-GenAITuiHeaderPanel renders the git span' {
         }
     }
 }
+
+Describe 'Update-GenAITuiHeader -Busy defers a due probe to an idle frame' {
+    BeforeEach {
+        InModuleScope PowerGenAI {
+            $script:genAISessionWorkingDir = 'C:\repo'
+            $script:genAITuiProbeDeferred = $false
+        }
+    }
+    It 'reuses a stale git probe while busy, flags it, and runs it on the next idle frame' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIBatteryStatus { @{ Percent = 50; Charging = $false; Present = $true } }
+            Mock Test-GenAIGitRepo { @{ IsRepo = $true } }
+            Mock Get-GenAIGitStatus { @{ Branch = 'fresh'; Staged = @(); Unstaged = @(); Untracked = @() } }
+            $script:genAIBatteryProbe = @{ At = (Get-Date); Status = @{ Present = $true; Percent = 50; Charging = $false } }
+            $script:genAIGitProbe = @{ At = (Get-Date).AddSeconds(-90); RepoPath = 'C:\repo'; Span = @{ Text = 'git stale'; Role = 'header-meta' } }
+            $state = @{ Header = @{} }
+            Update-GenAITuiHeader -State $state -Busy
+            Should -Invoke Get-GenAIGitStatus -Times 0 -Exactly
+            $state.Header.GitText | Should -Be 'git stale'
+            $script:genAITuiProbeDeferred | Should -BeTrue
+
+            Update-GenAITuiHeader -State $state
+            Should -Invoke Get-GenAIGitStatus -Times 1 -Exactly
+            $state.Header.GitText | Should -Match 'git fresh'
+            $script:genAITuiProbeDeferred | Should -BeFalse
+        }
+    }
+    It 'runs the probe even while busy when there is no cached value to reuse' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIBatteryStatus { @{ Percent = 50; Charging = $false; Present = $true } }
+            Mock Test-GenAIGitRepo { @{ IsRepo = $true } }
+            Mock Get-GenAIGitStatus { @{ Branch = 'main'; Staged = @(); Unstaged = @(); Untracked = @() } }
+            $script:genAIBatteryProbe = $null
+            $script:genAIGitProbe = $null
+            $state = @{ Header = @{} }
+            Update-GenAITuiHeader -State $state -Busy
+            Should -Invoke Get-GenAIGitStatus -Times 1 -Exactly
+            Should -Invoke Get-GenAIBatteryStatus -Times 1 -Exactly
+            $script:genAITuiProbeDeferred | Should -BeFalse
+        }
+    }
+    It 'runs the probe while busy when the session moved to another repo' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIBatteryStatus { @{ Percent = 50; Charging = $false; Present = $true } }
+            Mock Test-GenAIGitRepo { @{ IsRepo = $true } }
+            Mock Get-GenAIGitStatus { @{ Branch = 'other'; Staged = @(); Unstaged = @(); Untracked = @() } }
+            $script:genAIBatteryProbe = @{ At = (Get-Date); Status = @{ Present = $true; Percent = 50; Charging = $false } }
+            $script:genAIGitProbe = @{ At = (Get-Date); RepoPath = 'C:\elsewhere'; Span = @{ Text = 'git elsewhere'; Role = 'header-meta' } }
+            $state = @{ Header = @{} }
+            Update-GenAITuiHeader -State $state -Busy
+            $state.Header.GitText | Should -Match 'git other'
+        }
+    }
+    It 'defers a stale battery probe while busy' {
+        InModuleScope PowerGenAI {
+            Mock Get-GenAIBatteryStatus { @{ Percent = 99; Charging = $true; Present = $true } }
+            Mock Test-GenAIGitRepo { @{ IsRepo = $false } }
+            $script:genAIBatteryProbe = @{ At = (Get-Date).AddSeconds(-60); Status = @{ Present = $true; Percent = 50; Charging = $false } }
+            $script:genAIGitProbe = @{ At = (Get-Date); RepoPath = 'C:\repo'; Span = @{ Text = ''; Role = 'header-meta' } }
+            $state = @{ Header = @{} }
+            Update-GenAITuiHeader -State $state -Busy
+            Should -Invoke Get-GenAIBatteryStatus -Times 0 -Exactly
+            $script:genAITuiProbeDeferred | Should -BeTrue
+        }
+    }
+}

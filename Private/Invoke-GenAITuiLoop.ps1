@@ -111,6 +111,10 @@
         $pasteHold = $false
         $pasteClock = [System.Diagnostics.Stopwatch]::new()
         $pasteReader = { param($ms) Read-GenAITuiEvent -TimeoutMs $ms }
+        # $idleFrame: the frame about to be drawn was asked for by an idle tick, not by input. Only
+        # those run a due header probe (Update-GenAITuiHeader -Busy defers it otherwise).
+        $idleFrame = $false
+        $frameClock = [System.Diagnostics.Stopwatch]::new()
         while ($true) {
             if ($script:genAITuiForceRepaint) {
                 $script:genAITuiPrevRows = @()
@@ -118,7 +122,9 @@
                 $dirty = $true
             }
             if ($dirty) {
-                Update-GenAITuiHeader -State $state
+                $frameClock.Restart()
+                Update-GenAITuiHeader -State $state -Busy:(-not $idleFrame)
+                $idleFrame = $false
                 $hh = Get-GenAITuiHeaderHeight
                 $headerBefore = if ($script:genAITuiPrevRows.Count -ge $hh) { $script:genAITuiPrevRows[0..($hh-1)] -join [char]1 } else { '' }
                 if ([string]$state.SidebarMode -eq 'task') { $state.TaskPanel.Task = Get-GenAITuiTaskSnapshot }
@@ -126,6 +132,9 @@
                 $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows $script:genAITuiPrevRows -Frame $frame
                 if (($frame.Rows[0..($hh-1)] -join [char]1) -ne $headerBefore) { & $emitLogo }
                 $dirty = $false
+                # A frame that ran a probe is a slow iteration like any other: keys typed while it
+                # ran are typing, not a paste, even though they are all "already waiting".
+                if ($frameClock.ElapsedMilliseconds -gt 150) { $pasteHold = $true }
             }
 
             if ($pasteClock.IsRunning -and $pasteClock.ElapsedMilliseconds -gt 150) { $pasteHold = $true }
@@ -140,7 +149,9 @@
                 if ($nowMin -ne $script:genAITuiClockMinute) {
                     $script:genAITuiClockMinute = $nowMin
                     $dirty = $true
+                    $idleFrame = $true
                 }
+                if ($script:genAITuiProbeDeferred) { $dirty = $true; $idleFrame = $true }
                 if ($state.Selection.Dragging -and [int]$state.Selection.EdgeDir -ne 0) {
                     $edgeRow = if ([int]$state.Selection.EdgeDir -lt 0) { -1 } else { [int](Get-GenAITuiBottomLayout -State $state).ViewH - 1 }
                     $auto = @{ Type = 'SelectExtend'; Row = $edgeRow; Col = [int]$state.Selection.LastCol; EdgeUp = ([int]$state.Selection.EdgeDir -lt 0); EdgeDown = ([int]$state.Selection.EdgeDir -gt 0) }

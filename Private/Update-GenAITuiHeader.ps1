@@ -9,8 +9,17 @@ function Update-GenAITuiHeader {
         and not touched here. Also refreshes BatteryText/BatteryRole from a 30s-throttled
         Get-GenAIBatteryStatus probe (no-op-safe when no battery), and populates State.FooterData
         (session/model/provider/git/task) for the boxed input area's footer strip.
+
+        The battery and git probes are the only slow part (git status walks the working tree). A
+        frame drawn in response to a keystroke passes -Busy: a probe that has come due is then NOT
+        run - the cached value is reused and $script:genAITuiProbeDeferred is set, which the loop
+        reads on its next idle tick to redraw without -Busy. So the probe runs in a pause between
+        keystrokes instead of in the middle of a word. A probe with no cached value at all (first
+        frame, or the session's repo changed) always runs: there is nothing to reuse.
     .PARAMETER State
         The TUI state hashtable (mutates State.Header).
+    .PARAMETER Busy
+        The frame answers input; defer a due probe to the next idle tick (see DESCRIPTION).
     .EXAMPLE
         Update-GenAITuiHeader -State $state
     .NOTES
@@ -18,7 +27,7 @@ function Update-GenAITuiHeader {
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Mutates only the in-memory TUI state hashtable; no system or persistent state is changed, so ShouldProcess does not apply.')]
     [CmdletBinding()]
-    param([Parameter(Mandatory = $true)][hashtable]$State)
+    param([Parameter(Mandatory = $true)][hashtable]$State, [switch]$Busy)
 
     $providerPrefix = ''
     if ($script:genAIProvider -and $script:genAIProvider.Name -ne 'stark') {
@@ -35,8 +44,12 @@ function Update-GenAITuiHeader {
 
     # Battery: re-probe at most every 30s (the probe is comparatively slow); reuse the cache otherwise.
     $now = Get-Date
-    if (-not $script:genAIBatteryProbe -or -not $script:genAIBatteryProbe.At -or (($now - $script:genAIBatteryProbe.At).TotalSeconds -ge 30)) {
+    $script:genAITuiProbeDeferred = $false
+    if (-not $script:genAIBatteryProbe -or -not $script:genAIBatteryProbe.At) {
         $script:genAIBatteryProbe = @{ At = $now; Status = (Get-GenAIBatteryStatus) }
+    } elseif (($now - $script:genAIBatteryProbe.At).TotalSeconds -ge 30) {
+        if ($Busy) { $script:genAITuiProbeDeferred = $true }
+        else { $script:genAIBatteryProbe = @{ At = $now; Status = (Get-GenAIBatteryStatus) } }
     }
     $s = $script:genAIBatteryProbe.Status
     $batt = Format-GenAIBattery -Percent ([int]$s.Percent) -Charging ([bool]$s.Charging) -Present ([bool]$s.Present)
@@ -45,7 +58,10 @@ function Update-GenAITuiHeader {
 
     # Git span: re-probe the active session repo at most every 30s (status hashing is comparatively slow).
     $repo = [string]$script:genAISessionWorkingDir
-    if (-not $script:genAIGitProbe -or $script:genAIGitProbe.RepoPath -ne $repo -or -not $script:genAIGitProbe.At -or (($now - $script:genAIGitProbe.At).TotalSeconds -ge 30)) {
+    $gitMissing = (-not $script:genAIGitProbe -or $script:genAIGitProbe.RepoPath -ne $repo -or -not $script:genAIGitProbe.At)
+    $gitDue = (-not $gitMissing -and (($now - $script:genAIGitProbe.At).TotalSeconds -ge 30))
+    if ($gitDue -and $Busy) { $script:genAITuiProbeDeferred = $true }
+    if ($gitMissing -or ($gitDue -and -not $Busy)) {
         $span = @{ Text = ''; Role = 'header-meta' }
         try {
             if ($repo -and (Test-GenAIGitRepo -RepoPath $repo).IsRepo) {
