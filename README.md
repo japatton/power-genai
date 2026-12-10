@@ -146,6 +146,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 | `POWERGENAI_THEME` | Startup color theme: `default`, `mono`, `high-contrast`, `nord`, `solarized-dark`, or a user theme name |
 | `POWERGENAI_VIMODE` | Start with vim keybindings enabled (same as `/vimode on`) |
 | `POWERGENAI_NO_PICKER` | Skip the launch session picker and resume the most-recent session |
+| `POWERGENAI_NO_PASTE` | Turn off paste handling in the input row (pasted text then arrives as individual keystrokes, and each pasted line break sends) |
 | `POWERGENAI_NO_WELCOME` | Skip the first-run capability overview |
 | `POWERGENAI_NO_DISTILL` | Disable the automatic distillation offers before `/compact` and at exit (`/memory distill` still works) |
 | `POWERGENAI_NO_MEMORY_GIT` | Stop committing memory changes: `/memory undo` refuses (nothing trustworthy to revert to) and `/memory history` stops gaining new entries; reads, `/memory list`, and staleness are unaffected |
@@ -165,6 +166,14 @@ Type a message to chat; the reply streams in. Type `/help` (or `?`) for the comm
 Prefix a line with **`!`** to run native PowerShell, or **`#`** to remember the rest of the line as
 standing context. **Up/Down** recalls input
 history (persisted across sessions); **Ctrl+R** reverse-searches it; **Tab** completes `/commands`.
+
+**Enter** sends. **Shift+Enter** (or Ctrl+Enter, or Ctrl+J — terminals differ in which they pass
+through) starts a new line instead, so a message can run to several lines; the input box grows to
+five rows and scrolls with the cursor beyond that. **Pasting** inserts the whole clipboard as one
+block, line breaks included, and never sends by itself — you press Enter when it reads right.
+`!` and `/run` execute a single line only: a multi-line input there is refused rather than run,
+because the box cannot show all of a long paste. Set `POWERGENAI_NO_PASTE` to turn the paste
+handling off and have pasted text arrive as plain keystrokes, as it did before.
 
 Typing **`/`** opens a live command dropdown, and typing **`@`** opens a file-path dropdown
 (arrow keys to move, Tab/Enter to accept, Esc to dismiss; directories drill in).

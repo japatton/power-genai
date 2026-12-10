@@ -21,6 +21,8 @@ function Import-GenAIInputHistory {
         Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 
     if ($lines.Count -gt $Max) { $lines = $lines[($lines.Count - $Max)..($lines.Count - 1)] }
+    # A multi-line entry was stored with U+2424 standing in for each line break (see Save-).
+    $lines = @($lines | ForEach-Object { ([string]$_).Replace([string][char]0x2424, "`n") })
     # Return the lines; callers wrap in @(...) so a single entry is still treated as a list.
     return $lines
 }

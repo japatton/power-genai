@@ -27,6 +27,16 @@ function Convert-GenAITuiEvent {
     )
 
     switch ([string]$RawEvent.Kind) {
+        'Paste' {
+            # A collapsed paste burst (ConvertTo-GenAITuiPasteEvent). It goes to the editor only when
+            # the editor owns the keyboard; a focused panel or reverse-search drops it, exactly as
+            # those modes swallow typed characters they have no use for.
+            $tpP = $State.TaskPanel
+            $spP = $State.SessionPanel
+            if (($tpP -and [bool]$tpP.Focused) -or ($spP -and [bool]$spP.Focused)) { return @{ Type = 'None' } }
+            if ($State.ReverseSearch -and $State.ReverseSearch.Active) { return @{ Type = 'None' } }
+            return @{ Type = 'EditorInsert'; Text = [string]$RawEvent.Text }
+        }
         'Resize' { return @{ Type = 'Resize'; Width = [int]$RawEvent.Width; Height = [int]$RawEvent.Height } }
         'Mouse' {
             $wd = [int]$RawEvent.WheelDelta
@@ -122,6 +132,13 @@ function Convert-GenAITuiEvent {
                 $ch = [string]$RawEvent.Char
                 if ($ch.Length -ge 1 -and [int][char]$ch[0] -ge 32) { return @{ Type = 'ReverseSearchType'; Char = $ch[0] } }
                 return @{ Type = 'None' }
+            }
+
+            # Shift+Enter, Ctrl+Enter or Ctrl+J add a line break instead of sending. Three spellings
+            # because terminals disagree about which they pass through. Checked before the dropdown
+            # so that "start a new line" never turns into "accept a completion".
+            if (($vk -eq 13 -and ([bool]$RawEvent.Shift -or $ctrl)) -or ($ctrl -and $vk -eq 74)) {
+                return @{ Type = 'EditorInsert'; Text = "`n" }
             }
 
             # While the slash-command dropdown is open, a few keys drive the popup instead of the

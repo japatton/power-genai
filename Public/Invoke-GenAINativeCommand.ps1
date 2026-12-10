@@ -25,6 +25,16 @@
         return
     }
 
+    # One line only. The input row can now hold a multi-line paste, of which the box shows five rows;
+    # executing it would run text the human may never have seen. Before multi-line input existed
+    # this could not happen (only the first line of a paste reached here), so refusing removes
+    # nothing - and a script belongs in a file anyway.
+    $commandLines = @(($CommandLine -split "\r?\n") | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($commandLines.Count -gt 1) {
+        Write-Host ("• Not run: ! and /run take one line and this input has {0}. Nothing was executed. To run a script, save it to a file and run the file." -f $commandLines.Count) -ForegroundColor Yellow
+        return
+    }
+
     $pushed = $false
     try {
         if (-not [string]::IsNullOrWhiteSpace($WorkingDirectory) -and (Test-Path -LiteralPath $WorkingDirectory -PathType Container)) {

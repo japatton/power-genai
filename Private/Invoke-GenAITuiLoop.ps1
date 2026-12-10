@@ -104,6 +104,13 @@
         $script:genAITuiPrevRows = Invoke-GenAITuiRender -PreviousRows @() -Frame (Get-GenAITuiFrame -State $state)
         & $emitLogo
         $dirty = $false
+        # Paste handling (Private/GenAITuiPaste.ps1). $pasteHold suppresses it for the read that
+        # follows a slow iteration: after a turn or a command, keys the human typed AHEAD are also
+        # "already waiting", and those must stay ordinary typing whose Enter submits.
+        $pasteEnabled = [string]::IsNullOrWhiteSpace($env:POWERGENAI_NO_PASTE)
+        $pasteHold = $false
+        $pasteClock = [System.Diagnostics.Stopwatch]::new()
+        $pasteReader = { param($ms) Read-GenAITuiEvent -TimeoutMs $ms }
         while ($true) {
             if ($script:genAITuiForceRepaint) {
                 $script:genAITuiPrevRows = @()
@@ -121,7 +128,13 @@
                 $dirty = $false
             }
 
-            $ev = if ($state.PendingEvents -and $state.PendingEvents.Count -gt 0) { $state.PendingEvents.Dequeue() } else { Read-GenAITuiEvent -TimeoutMs 100 }
+            if ($pasteClock.IsRunning -and $pasteClock.ElapsedMilliseconds -gt 150) { $pasteHold = $true }
+            $evFromQueue = ($state.PendingEvents -and $state.PendingEvents.Count -gt 0)
+            $ev = if ($evFromQueue) { $state.PendingEvents.Dequeue() } else { Read-GenAITuiEvent -TimeoutMs 100 }
+            if ($null -eq $ev) { $pasteHold = $false; $pasteClock.Reset() } else { $pasteClock.Restart() }
+            if ($null -ne $ev -and $pasteEnabled -and -not $evFromQueue -and -not $pasteHold) {
+                $ev = Expand-GenAITuiPasteBurst -First $ev -Queue $state.PendingEvents -ReadEvent $pasteReader
+            }
             if ($null -eq $ev) {
                 $nowMin = (Get-Date).ToString('HH:mm')
                 if ($nowMin -ne $script:genAITuiClockMinute) {
@@ -193,7 +206,7 @@
                         if ($state.Lines.Count -gt 0 -and -not [string]::IsNullOrEmpty([string]$state.Lines[$state.Lines.Count - 1].Text)) {
                             Add-GenAITuiLine -State $state -Text '' -Color 'text'
                         }
-                        Add-GenAITuiLine -State $state -Text ([string][char]0x276F + ' ' + $userInput) -Color 'user-echo'
+                        foreach ($echoLine in @(Get-GenAITuiEchoLine -Text $userInput)) { Add-GenAITuiLine -State $state -Text $echoLine -Color 'user-echo' }
 
                         # --- Dispatch ---
                         # Get-GenAIDispatchRoute is the ONE place a line is classified (pure, unit-tested,
