@@ -7,14 +7,19 @@ function Limit-GenAIHistory {
         (1) always keeping every 'system' message (user-set /context that should persist),
         (2) keeping the most recent contiguous run of non-system turns that fits the remaining budget,
         (3) always keeping the newest message even if it alone exceeds the budget,
-        (4) preserving the original message order.
+        (4) preserving the original message order,
+        (5) never starting the kept run on an assistant reply: when the trim boundary falls
+            between a question and its answer, the orphaned answer is dropped too. A reply with
+            no question in front of it is context the model cannot use, and stricter backends
+            reject a conversation whose first turn is the assistant's.
         Token size is approximated as ceil(content.Length / 4) + 4 per message (no tokenizer needed).
         Does not mutate the input. Callers keep the full history for the session and send the trimmed
         view returned here.
     .PARAMETER Messages
         The ordered conversation (each item a hashtable/object with 'role' and 'content').
     .PARAMETER MaxApproxTokens
-        Approximate token budget for the returned subset (default 12000).
+        Approximate token budget for the returned subset (default 12000). Callers on the chat
+        path pass Get-GenAIHistoryBudget; this default exists only for direct use.
     .EXAMPLE
         $send = Limit-GenAIHistory -Messages (@($history) + $newTurn) -MaxApproxTokens 12000
     .NOTES
@@ -66,6 +71,18 @@ function Limit-GenAIHistory {
         else {
             break                                                       # older turns won't fit
         }
+    }
+
+    # (5) The oldest kept turn must not be an orphaned assistant reply. Only when something was
+    # actually cut in front of it, and never the newest message (rule 3 outranks this one).
+    $oldest = -1; $newest = -1; $cutBefore = $false
+    for ($i = 0; $i -lt $Messages.Count; $i++) {
+        if ([string]$Messages[$i].role -eq 'system') { continue }
+        if ($keep.Contains($i)) { if ($oldest -lt 0) { $oldest = $i }; $newest = $i }
+        elseif ($oldest -lt 0) { $cutBefore = $true }
+    }
+    if ($cutBefore -and $oldest -ge 0 -and $oldest -ne $newest -and [string]$Messages[$oldest].role -eq 'assistant') {
+        [void]$keep.Remove($oldest)
     }
 
     # Reassemble in original order.

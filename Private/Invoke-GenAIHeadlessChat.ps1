@@ -52,7 +52,7 @@ function Invoke-GenAIHeadlessChat {
     param(
         [Parameter(Mandatory = $true)][string]$Prompt,
         [string]$Model = (Get-GenAIDefaultModel),
-        [int]$MaxHistoryTokens = 12000,
+        [int]$MaxHistoryTokens = 0,
         [ValidateSet('text', 'markdown', 'json')][string]$OutputFormat = 'text',
         [AllowEmptyString()][AllowNull()][string]$PipedInput = ''
     )

@@ -140,6 +140,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 | `POWERGENAI_OLLAMA_URL` | Ollama base URL (default `http://localhost:11434`) |
 | `POWERGENAI_OPENWEBUI_URL` / `POWERGENAI_OPENWEBUI_KEY` | OpenWebUI base URL + API key (both required for that provider) |
 | `POWERGENAI_CLAUDE_MODEL` | Default model for the `claude` provider when no claude-family `/model` is set (otherwise `sonnet`) |
+| `POWERGENAI_HISTORY_TOKENS` | How much of the conversation is sent each turn, in approximate tokens (1000–2000000). Default: 64000 on the gateway, 12000 on `ollama`/`openwebui`. Older messages past the budget stay in your session but are no longer sent — the chat says so when that starts, and again if it takes an attached file with it. `/context` shows the budget in force; `Start-GenAIChat -MaxHistoryTokens` overrides both |
 | `POWERGENAI_NOCOLOR` | Plain-text mode (also disables the TUI) |
 | `POWERGENAI_NOANIM` | Disable the spinner and shimmer animations |
 | `POWERGENAI_NOSIXEL` | Disable the sixel mascot (use if your terminal prints garbage at launch) |

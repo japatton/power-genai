@@ -12,14 +12,14 @@
     .PARAMETER MaxHistoryTokens
         Outbound trim budget for AI turns.
     .EXAMPLE
-        Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens 12000
+        Invoke-GenAITuiLoop -Model $Model -MaxHistoryTokens 0
     .NOTES
         PowerShell 7.6+. Private (not exported). The loop body is thin glue over tested parts.
     #>
     [CmdletBinding()]
     param(
         [string]$Model = (Get-GenAIDefaultModel),
-        [int]$MaxHistoryTokens = 12000
+        [int]$MaxHistoryTokens = 0
     )
     $state = @{
         Lines = [System.Collections.Generic.List[hashtable]]::new()

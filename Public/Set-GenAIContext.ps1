@@ -32,7 +32,10 @@
 
     if ([string]::IsNullOrWhiteSpace($ContextDescription)) {
         $standing = Get-GenAISystemPrompt
-        $m = Get-GenAIContextMeter -Messages @($script:genAIChatHistory) -Budget 12000 -StandingPrompt $standing
+        # The same budget the trim uses (Get-GenAIHistoryBudget is its one owner): this line used to
+        # carry its own 12000 and so disagreed with any -MaxHistoryTokens the session was started with.
+        $budget = Get-GenAIHistoryBudget -Requested ([int]$script:genAIHistoryBudgetOverride)
+        $m = Get-GenAIContextMeter -Messages @($script:genAIChatHistory) -Budget $budget -StandingPrompt $standing
         $barWidth = 20
         $filled = [Math]::Min($barWidth, [int][Math]::Round($barWidth * $m.Percent / 100.0))
         $bar = ('#' * $filled) + ('-' * ($barWidth - $filled))
