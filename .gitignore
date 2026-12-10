@@ -9,5 +9,6 @@ PROGRESS.md
 PowerGenAI-bundle-tools.ps1
 
 # Test / build artifacts
+dist/
 testResults.xml
 coverage.xml

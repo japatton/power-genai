@@ -96,11 +96,22 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
        Public\
        Private\
        Skills\
+       Gauntlet\
        Roles\
    ```
 
-   Those six items are the complete deployment — nothing else from the repo is needed on a
-   target box.
+   Those seven items are the complete deployment — nothing else from the repo is needed on a
+   target box. Rather than copying them by hand, build the deployable from a checkout:
+
+   ```powershell
+   ./build.ps1 -Task Package     # -> dist\PowerGenAI-<version>.zip + .manifest.txt
+   ```
+
+   The zip holds exactly those seven items under one `PowerGenAI` folder, so it expands straight
+   into a `Modules` directory. The task proves the staged copy imports on its own before zipping
+   it, and the manifest lists a SHA-256 for every file and for the archive, plus the commit it was
+   built from — so what arrives on the far side of an air gap can be checked against what left.
+   On the target, `/doctor` warns if any dev-only file is sitting beside the module.
 
 2. Import and start:
 
@@ -631,6 +642,7 @@ Dev tooling (tests, lint, CI) lives in the repo but is **not** part of the deplo
 ./build.ps1 -Task Test        # the Pester suite
 ./build.ps1 -Task Lint        # PSScriptAnalyzer (fails only on Error severity)
 ./build.ps1 -Task CI          # all of the above
+./build.ps1 -Task Package     # build the IL5 deployable into dist\ (see Installation)
 ```
 
 `build.ps1` re-executes itself under pwsh if launched from Windows PowerShell. The TUI's
