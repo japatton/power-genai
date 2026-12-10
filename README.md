@@ -26,7 +26,8 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 - **Themeable colors** — a semantic-role color model drives markdown (inline code, bold, italics,
   and links included), glyphs, tables, chrome, and the banner accent; switch with `/theme` or
   `POWERGENAI_THEME` (built-ins + user JSON themes).
-- **Token-by-token streaming** with colorized markdown, and a buffered fallback when the
+- **Token-by-token streaming** with colorized markdown — the line being written shows as it
+  arrives (tables and code fences appear once complete) — and a buffered fallback when the
   gateway can't stream.
 - **Multi-provider** — `stark` (the DoD gateway, default), `ollama`, `openwebui`, and
   `claude` (shells out to your logged-in Claude Code CLI in pure-chat mode).
@@ -362,6 +363,10 @@ mechanism; they live in a central registry at
 
 ## Personas & standing context
 
+- Every turn starts with a short **base prompt** the client writes itself: today's date, your
+  shell and platform, that the model cannot run commands or read files on its own, and (in the
+  TUI) how replies are displayed. It contains no path, user name or machine name. Roles and
+  `POWERGENAI.md` follow it, so they take precedence where they speak to the same thing.
 - **Roles** are markdown files whose body becomes a standing system prompt: built-ins live in
   `Roles\`, yours go in `%APPDATA%\PowerGenAI\Roles\<name>.md` (an optional `---` frontmatter
   block can carry a `description:`). The active role is persisted with the session (restored on
