@@ -137,7 +137,7 @@ AI-assisted **`/apply`** code changes, a durable **`/task`** orchestrator, and a
 | `POWERGENAI_GAUNTLET_BACKEND` | Gate 2: names the required isolation (`account:<name>`, or `dev-unsandboxed` on a dev box). No default — unset means refuse |
 | `POWERGENAI_GAUNTLET_DEV_UNSANDBOXED` | Second opt-in for the no-isolation dev backend; refused outright on Windows |
 | `POWERGENAI_GAUNTLET_SECRET` / `POWERGENAI_GAUNTLET_VAULT` | Secret name and vault for the sandbox account credential (SecretManagement). Never prompts; a failed lookup is a refusal |
-| `POWERGENAI_PROVIDER` | Startup provider: `stark` (default), `ollama`, `openwebui`, `claude` |
+| `POWERGENAI_PROVIDER` | The provider for any session that has not chosen its own with `/provider`: `stark` (default), `ollama`, `openwebui`, `claude`. A session keeps the provider it last used |
 | `POWERGENAI_OLLAMA_URL` | Ollama base URL (default `http://localhost:11434`) |
 | `POWERGENAI_OPENWEBUI_URL` / `POWERGENAI_OPENWEBUI_KEY` | OpenWebUI base URL + API key (both required for that provider) |
 | `POWERGENAI_CLAUDE_MODEL` | Default model for the `claude` provider when no claude-family `/model` is set (otherwise `sonnet`) |
@@ -330,7 +330,8 @@ anything else. The other providers exist for development and testing away from I
 | `claude` | The Claude Code CLI installed and logged in | Shells out per turn in **pure-chat mode** (all tools disabled: `--tools "" --disallowedTools mcp__* --safe-mode`); session-threaded for cheap follow-ups; buffered (no token streaming). |
 
 Switch with `/provider <name>`; the header shows `provider:model` whenever you're off the
-default. `/buildfeature` works under any provider, including `claude`: the structured JSON
+default. The choice is saved with the session. A session that has never chosen starts on
+`POWERGENAI_PROVIDER`, or on the gateway when that is unset. `/buildfeature` works under any provider, including `claude`: the structured JSON
 envelope needs an HTTP provider, and under a CLI provider it uses the fence contract instead.
 
 ## Sessions / workspaces

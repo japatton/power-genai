@@ -100,6 +100,42 @@ function Resolve-GenAIProvider {
     return $p
 }
 
+function Get-GenAIDefaultProvider {
+    <#
+    .SYNOPSIS
+        The provider a session uses when it has not chosen one: POWERGENAI_PROVIDER, else the gateway.
+    .DESCRIPTION
+        The ONE reader of POWERGENAI_PROVIDER. Returns @{ Provider; Name; Error }:
+        Provider is the materialized entry, or $null for the gateway (the gateway is "no provider"
+        everywhere - Get-GenAIProviderRequest materializes stark on the fly); Name is what to show
+        a person; Error is why the variable's value could not be used, or ''.
+
+        A value that will not resolve (an unknown name, or a provider whose own URL/key variable is
+        unset) falls back to the gateway rather than blocking the session, and Error says why so
+        the caller that owns the screen can report it.
+
+        This exists because start-up used to read the variable itself and then activate a session.
+        A session with no provider of its own reset the provider to the gateway, so the variable
+        was honoured for the banner and for nothing after it: the first message went to the
+        gateway and failed for want of a key. Session activation now asks here instead.
+    .EXAMPLE
+        $script:genAIProvider = (Get-GenAIDefaultProvider).Provider
+    .NOTES
+        PowerShell 7.6+. Private (not exported). Reads one environment variable; no other state.
+    #>
+    [CmdletBinding()]
+    param()
+    $result = @{ Provider = $null; Name = 'stark'; Error = '' }
+    if ([string]::IsNullOrWhiteSpace($env:POWERGENAI_PROVIDER)) { return $result }
+    try {
+        $result.Provider = Resolve-GenAIProvider -Name $env:POWERGENAI_PROVIDER
+        $result.Name = [string]$result.Provider.Name
+    } catch {
+        $result.Error = $_.Exception.Message
+    }
+    return $result
+}
+
 function Get-GenAIProviderRequest {
     <#
     .SYNOPSIS

@@ -485,3 +485,12 @@ Additions since the move are at the end, under "Added since".
   (`Restore-PowerGenAITestState`), instead of `Import-Module -Force` 233 times. The copy is one
   level deep. `POWERGENAI_TEST_FRESH_IMPORT=1` restores the old behaviour for bisecting, and
   `build.ps1 -Task Test` prints what module set-up cost.
+- The default provider has one reader, `Get-GenAIDefaultProvider`, and session activation asks it.
+  Start-up used to read `POWERGENAI_PROVIDER` itself and then activate a session;
+  `Switch-GenAISessionTo` set the provider to the gateway for any session with none stored, so on
+  a first launch the banner named the provider from the variable and the first message went to
+  the gateway and failed for want of a key. Headless never activates a session, which is why the
+  variable looked fine in every scripted check. A stored provider still wins, and the previous
+  session's provider still never carries over - the fallback is the variable, then the gateway.
+  Found on 2026-12-11 by the first interactive run on a clean Windows profile; no test had ever
+  set the variable and then activated a session.
