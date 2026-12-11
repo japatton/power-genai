@@ -49,7 +49,7 @@ function Set-GenAISession {
             }
             $dir = [string]$rec.WorkingDir
             $dirMark = if ([string]::IsNullOrWhiteSpace($dir) -or -not (Test-Path -LiteralPath $dir)) { ' [missing]' } else { '' }
-            $prov = if ([string]::IsNullOrWhiteSpace([string]$rec.Provider)) { 'stark' } else { [string]$rec.Provider }
+            $prov = if ([string]::IsNullOrWhiteSpace([string]$rec.Provider)) { (Get-GenAIDefaultProvider).Name } else { [string]$rec.Provider }
             $model = if ([string]$rec.Model) { [string]$rec.Model } else { '(default)' }
             $count = @($rec.Messages).Count
             $createdDt = Get-GenAISessionStampDate -Value $rec.Created
@@ -271,7 +271,10 @@ function Switch-GenAISessionTo {
             Write-GenAIOutput -Text ("* Session '" + [string]$Session.Name + "' is set to provider '" + [string]$Session.Provider + "', which could not be loaded (" + $_.Exception.Message + "). Still using " + $stillOn + " - check with /provider.") -Color 'Yellow'
         }
     } else {
-        $script:genAIProvider = $null
+        # No provider of its own: the start-up default (POWERGENAI_PROVIDER, else the gateway), never
+        # whatever the PREVIOUS session was on. Setting $null here sent every new session to the
+        # gateway and made the variable a no-op in the interactive client.
+        $script:genAIProvider = (Get-GenAIDefaultProvider).Provider
     }
     $script:genAISessionWorkingDir = [string]$Session.WorkingDir
     $Session.LastUsed = (Get-Date).ToString('o')

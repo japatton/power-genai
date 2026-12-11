@@ -1,6 +1,14 @@
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '_helpers\TestHelpers.psm1') -Force -Global
     Import-PowerGenAIForTest
+    # A session with no provider of its own follows POWERGENAI_PROVIDER, so a developer who has it
+    # set would see every "no provider means the gateway" test below fail. Each test that wants it
+    # sets it and clears it again.
+    $script:savedStartupProvider = $env:POWERGENAI_PROVIDER
+    $env:POWERGENAI_PROVIDER = $null
+}
+AfterAll {
+    $env:POWERGENAI_PROVIDER = $script:savedStartupProvider
 }
 Describe 'Set-GenAISession list/pin' {
     BeforeEach {
@@ -175,6 +183,20 @@ Describe 'Set-GenAISession new/switch' {
             Should -Invoke Write-Host -ParameterFilter { $Object -match 'Switched to session' -and $Object -match 'provider stark' } -Times 1
         }
     }
+    It 'switch confirmation names the start-up provider for a session with none of its own' {
+        InModuleScope PowerGenAI {
+            Mock Resolve-GenAIProvider { @{ Name = $Name; Kind = 'http' } }
+            $p = (Get-Item $TestDrive).FullName
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'noprovenv' -WorkingDir $p -Model 'gpt-x' -Now '2026-06-01T00:00:00')
+            try {
+                $env:POWERGENAI_PROVIDER = 'ollama'
+                Set-GenAISession -CommandInput 'switch noprovenv'
+            } finally { $env:POWERGENAI_PROVIDER = $null }
+            # What it says must be what it did: the notice and the live provider agree.
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Switched to session' -and $Object -match 'provider ollama' } -Times 1
+            $script:genAIProvider.Name | Should -Be 'ollama'
+        }
+    }
 }
 
 Describe 'Set-GenAISession rename/rm' {
@@ -294,6 +316,41 @@ Describe 'Switch-GenAISessionTo rehydrates role/provider' {
             $rec = New-GenAISessionRecord -Name 'norp' -WorkingDir 'C:\x' -Model 'm1' -Role '' -Provider '' -Now '2026-06-01T00:00:00'
             Switch-GenAISessionTo -Session $rec
             $script:genAIActiveRole | Should -BeNullOrEmpty
+            $script:genAIProvider | Should -BeNullOrEmpty
+        }
+    }
+    It 'the first session of a fresh install keeps the start-up provider' {
+        # The bug this pins: Start-GenAIChat resolved POWERGENAI_PROVIDER, then activated a brand-new
+        # 'default' session, and activation reset the provider to the gateway because the record had
+        # none. The banner said ollama; the first message went to the gateway and failed for a key.
+        InModuleScope PowerGenAI {
+            $rec = New-GenAISessionRecord -Name 'default' -WorkingDir 'C:\x' -Model 'm1' -Now '2026-06-01T00:00:00'
+            try {
+                $env:POWERGENAI_PROVIDER = 'ollama'
+                Switch-GenAISessionTo -Session $rec
+            } finally { $env:POWERGENAI_PROVIDER = $null }
+            $script:genAIProvider.Name | Should -Be 'ollama'
+        }
+    }
+    It 'a provider the session chose wins over the start-up provider' {
+        InModuleScope PowerGenAI {
+            $rec = New-GenAISessionRecord -Name 'own' -WorkingDir 'C:\x' -Model 'm1' -Provider 'claude' -Now '2026-06-01T00:00:00'
+            try {
+                $env:POWERGENAI_PROVIDER = 'ollama'
+                Switch-GenAISessionTo -Session $rec
+            } finally { $env:POWERGENAI_PROVIDER = $null }
+            $script:genAIProvider.Name | Should -Be 'claude'
+        }
+    }
+    It 'falls back to the gateway, never the previous session, when the start-up provider will not load' {
+        InModuleScope PowerGenAI {
+            Mock Resolve-GenAIProvider { throw 'POWERGENAI_OPENWEBUI_URL is not set' }
+            $rec = New-GenAISessionRecord -Name 'norp2' -WorkingDir 'C:\x' -Model 'm1' -Now '2026-06-01T00:00:00'
+            try {
+                $env:POWERGENAI_PROVIDER = 'openwebui'
+                Switch-GenAISessionTo -Session $rec
+            } finally { $env:POWERGENAI_PROVIDER = $null }
+            # BeforeEach seeded 'stale-prov' as the live provider; it must not survive.
             $script:genAIProvider | Should -BeNullOrEmpty
         }
     }
@@ -456,6 +513,20 @@ Describe 'Set-GenAISession show' {
             Set-GenAISession -CommandInput 'show alpha'
             Should -Invoke Write-Host -ParameterFilter { $Object -match 'Created:\s+2026-06-01 00:00$' } -Times 1
             Should -Invoke Write-Host -ParameterFilter { $Object -match 'Last used:\s+2026-06-01 00:00 \(5d ago\)$' } -Times 1
+        }
+    }
+    It 'show names the start-up provider for a session with none of its own' {
+        InModuleScope PowerGenAI {
+            Mock Resolve-GenAIProvider { @{ Name = $Name; Kind = 'http' } }
+            $p = (Get-Item $TestDrive).FullName
+            Save-GenAISession -Session (New-GenAISessionRecord -Name 'bare' -WorkingDir $p -Model 'gpt-x' -Now '2026-06-01T00:00:00')
+            Set-GenAISession -CommandInput 'show bare'
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Provider' -and $Object -match 'stark' } -Times 1
+            try {
+                $env:POWERGENAI_PROVIDER = 'ollama'
+                Set-GenAISession -CommandInput 'show bare'
+            } finally { $env:POWERGENAI_PROVIDER = $null }
+            Should -Invoke Write-Host -ParameterFilter { $Object -match 'Provider' -and $Object -match 'ollama' } -Times 1
         }
     }
     It 'show renders an empty model as (default)' {

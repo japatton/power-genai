@@ -75,11 +75,13 @@
     # a reporting step that runs before the state it reports on can only be wrong.
     # Active backend: POWERGENAI_PROVIDER selects at startup (default stark); bad config
     # falls back to stark with a notice rather than blocking the session.
+    # Get-GenAIDefaultProvider is the one reader of the variable; session activation below asks it
+    # again for a session with no provider of its own, so the two cannot disagree.
     if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_PROVIDER)) {
-        try { $script:genAIProvider = Resolve-GenAIProvider -Name $env:POWERGENAI_PROVIDER }
-        catch {
-            Write-Host "`n• Provider '$($env:POWERGENAI_PROVIDER)' unavailable ($($_.Exception.Message)) - using stark." -ForegroundColor Yellow
-            $script:genAIProvider = $null
+        $defaultProvider = Get-GenAIDefaultProvider
+        $script:genAIProvider = $defaultProvider.Provider
+        if ($defaultProvider.Error) {
+            Write-Host "`n• Provider '$($env:POWERGENAI_PROVIDER)' unavailable ($($defaultProvider.Error)) - using stark." -ForegroundColor Yellow
         }
     }
 

@@ -71,6 +71,69 @@ Describe 'Get-GenAIProviderRegistry / Resolve-GenAIProvider' {
     }
 }
 
+Describe 'Get-GenAIDefaultProvider' {
+    BeforeEach {
+        $script:savedDefaultEnv = @{
+            P = $env:POWERGENAI_PROVIDER; OURL = $env:POWERGENAI_OLLAMA_URL
+            WURL = $env:POWERGENAI_OPENWEBUI_URL; WKEY = $env:POWERGENAI_OPENWEBUI_KEY
+        }
+        $env:POWERGENAI_PROVIDER = $null; $env:POWERGENAI_OLLAMA_URL = $null
+        $env:POWERGENAI_OPENWEBUI_URL = $null; $env:POWERGENAI_OPENWEBUI_KEY = $null
+    }
+    AfterEach {
+        $env:POWERGENAI_PROVIDER = $script:savedDefaultEnv.P
+        $env:POWERGENAI_OLLAMA_URL = $script:savedDefaultEnv.OURL
+        $env:POWERGENAI_OPENWEBUI_URL = $script:savedDefaultEnv.WURL
+        $env:POWERGENAI_OPENWEBUI_KEY = $script:savedDefaultEnv.WKEY
+    }
+    It 'is the gateway, as no provider at all, when the variable is unset' {
+        InModuleScope PowerGenAI {
+            $d = Get-GenAIDefaultProvider
+            $d.Provider | Should -BeNullOrEmpty
+            $d.Name | Should -Be 'stark'
+            $d.Error | Should -Be ''
+        }
+    }
+    It 'treats a blank value as unset' {
+        InModuleScope PowerGenAI {
+            $env:POWERGENAI_PROVIDER = '   '
+            $d = Get-GenAIDefaultProvider
+            $d.Provider | Should -BeNullOrEmpty
+            $d.Name | Should -Be 'stark'
+            $d.Error | Should -Be ''
+        }
+    }
+    It 'materializes the named provider, with its own overrides applied' {
+        InModuleScope PowerGenAI {
+            $env:POWERGENAI_PROVIDER = 'OLLAMA'
+            $env:POWERGENAI_OLLAMA_URL = 'http://box:11434/'
+            $d = Get-GenAIDefaultProvider
+            $d.Provider.Name | Should -Be 'ollama'
+            $d.Provider.BaseUrl | Should -Be 'http://box:11434'
+            $d.Name | Should -Be 'ollama'
+            $d.Error | Should -Be ''
+        }
+    }
+    It 'falls back to the gateway and says why for an unknown name' {
+        InModuleScope PowerGenAI {
+            $env:POWERGENAI_PROVIDER = 'nope'
+            $d = Get-GenAIDefaultProvider
+            $d.Provider | Should -BeNullOrEmpty
+            $d.Name | Should -Be 'stark'
+            $d.Error | Should -Match "Unknown provider 'nope'"
+        }
+    }
+    It 'falls back to the gateway and says why when the provider lacks its own configuration' {
+        InModuleScope PowerGenAI {
+            $env:POWERGENAI_PROVIDER = 'openwebui'
+            $d = Get-GenAIDefaultProvider
+            $d.Provider | Should -BeNullOrEmpty
+            $d.Name | Should -Be 'stark'
+            $d.Error | Should -Match 'POWERGENAI_OPENWEBUI_URL'
+        }
+    }
+}
+
 Describe 'Get-GenAIProviderRequest' {
     BeforeEach {
         InModuleScope PowerGenAI {

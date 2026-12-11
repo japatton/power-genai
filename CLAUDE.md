@@ -89,6 +89,8 @@ that are not visible from the code alone. This section is the map and the rules 
   literal on the chat path; `/context` and the trim must read the same number.
 - **The system message** is built by `Get-GenAIOutboundSystemPrompt`. `Get-GenAIBasePrompt` stays
   stable for a whole day and carries no path, user name or machine name.
+- **The default provider** has one reader, `Get-GenAIDefaultProvider`. A session with no provider of
+  its own gets it on activation; never set `$script:genAIProvider = $null` to mean "the default".
 - **The deploy boundary** is defined once, in `Get-GenAIDeployBoundary` (see the last section).
 
 ## Develop

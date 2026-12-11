@@ -58,7 +58,7 @@ function Invoke-GenAIHeadlessChat {
     )
 
     if (-not [string]::IsNullOrWhiteSpace($env:POWERGENAI_PROVIDER)) {
-        try { $script:genAIProvider = Resolve-GenAIProvider -Name $env:POWERGENAI_PROVIDER } catch { $script:genAIProvider = $null }
+        $script:genAIProvider = (Get-GenAIDefaultProvider).Provider
     }
 
     try { $script:genAIProjectContext = (Import-GenAIProjectContext).Context } catch { $script:genAIProjectContext = $null }

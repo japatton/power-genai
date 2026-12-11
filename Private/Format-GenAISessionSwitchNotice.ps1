@@ -27,7 +27,7 @@ function Format-GenAISessionSwitchNotice {
     param([Parameter(Mandatory = $true)][hashtable]$Session)
 
     $bullet = [char]0x2022
-    $provDisp = if ([string]::IsNullOrWhiteSpace([string]$Session.Provider)) { 'stark' } else { [string]$Session.Provider }
+    $provDisp = if ([string]::IsNullOrWhiteSpace([string]$Session.Provider)) { (Get-GenAIDefaultProvider).Name } else { [string]$Session.Provider }
     $delta = " - model " + [string]$Session.Model + ", provider " + $provDisp
     if (-not [string]::IsNullOrWhiteSpace([string]$Session.Role)) { $delta += ", role " + [string]$Session.Role }
     $dir = [string]$Session.WorkingDir
